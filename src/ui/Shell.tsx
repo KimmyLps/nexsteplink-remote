@@ -23,23 +23,16 @@ export function TopBar() {
   return (
     <header className="top">
       <div className="brand">
-        <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="1" y="3" width="22" height="18" rx="4" fill="var(--acc)" />
-          <path
-            d="M6 16V8l6 8V8M15.500 16H19"
-            fill="none"
-            stroke="var(--accInk)"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+        <svg width="24" height="24" viewBox="44 44 168 168" aria-hidden="true">
+          <path d="M60 196V60h36l56 86v50h-14L96 131v65z" fill="var(--acc)" />
+          <rect x="159" y="60" width="37" height="136" rx="4" fill="var(--prod)" />
         </svg>
         <span>Nex Remote</span>
       </div>
       <div className="tabs">
         {tabs.map((tab) => {
           const contents = tab.panes.flatMap((id) => panes[id] ?? []);
-          const current = screen === "tabs" && tab.id === state.activeTab;
+          const current = (screen === "tabs" || screen === "monitor") && tab.id === state.activeTab;
           return (
             <div key={tab.id} ref={current ? active : undefined} className={`tab ${current ? "on" : ""}`}>
               <button onClick={() => showTab(tab.id)} aria-current={current ? "page" : undefined}>
