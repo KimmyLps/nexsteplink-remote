@@ -32,6 +32,8 @@ for (const name of readdirSync(join(here, "assets")).sort()) {
   files.push({ name: `assets/${name}`, data: readFileSync(join(here, "assets", name)) });
 }
 
+files.push({ name: "licenses/fonts.txt", data: readFileSync(join(root, "packaging/licenses/fonts.txt")) });
+
 const escapes = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 const manifest = readFileSync(join(here, "AppxManifest.xml"), "utf8").replace(/\{\{(\w+)\}\}/g, (_, name) => {
   if (!values[name]) fail(`${name} is missing from store.json`);

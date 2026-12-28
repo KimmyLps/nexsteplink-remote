@@ -88,9 +88,9 @@ export function ServerTable(props: {
           <tr>
             <th scope="col" style={{ width: "35%" }}>{t("ชื่อ", "Name")}</th>
             <th scope="col" style={{ width: "15%" }}>{t("สภาพแวดล้อม", "Environment")}</th>
-            <th scope="col" style={{ width: "18%" }}>{t("แท็ก", "Tags")}</th>
+            <th scope="col" style={{ width: "12%" }}>{t("แท็ก", "Tags")}</th>
             <th scope="col" style={{ width: "15%" }}>{t("30 วันล่าสุด", "Last 30 days")}</th>
-            <th scope="col" style={{ width: "17%" }} aria-label={t("คำสั่ง", "Actions")} />
+            <th scope="col" style={{ width: "23%" }} aria-label={t("คำสั่ง", "Actions")} />
           </tr>
         </thead>
         <tbody onPointerDown={grouped ? onPointerDown : undefined}>

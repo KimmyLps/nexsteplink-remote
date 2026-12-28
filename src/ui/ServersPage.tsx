@@ -100,7 +100,7 @@ export function ServersPage() {
             style={{ minWidth: 200, maxWidth: 320 }}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder={t("กรองด้วยชื่อ กลุ่ม หรือแท็ก", "Filter by name, group or tag")}
+            placeholder={t("กรองด้วยชื่อ กลุ่ม หรือแท็ก", "Name, group or tag")}
             aria-label={t("กรองเซิร์ฟเวอร์", "Filter servers")}
           />
           {filters.map((filter) => (

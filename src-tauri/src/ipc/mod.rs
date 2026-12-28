@@ -79,6 +79,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         data::workspace_save,
         data::settings_load,
         data::settings_save,
+        data::font_list,
         data::history_list,
         data::history_activity,
         data::history_clear,

@@ -8,6 +8,7 @@ use crate::{
         workspace::WorkspaceTab,
     },
     error::AppResult,
+    infrastructure::platform::fonts,
 };
 use tauri::{AppHandle, Runtime};
 
@@ -53,6 +54,15 @@ pub async fn settings_load(core: Core<'_>) -> AppResult<AppSettings> {
 #[tauri::command]
 pub async fn settings_save(core: Core<'_>, settings: AppSettings) -> AppResult<AppSettings> {
     core.library.save_settings(settings).await
+}
+
+/// The names of the monospaced fonts on this computer.
+#[tauri::command]
+pub async fn font_list() -> AppResult<Vec<String>> {
+    // Reads every font file, so it stays off the threads that carry connections.
+    Ok(tokio::task::spawn_blocking(fonts::monospaced)
+        .await
+        .unwrap_or_default())
 }
 
 #[tauri::command]

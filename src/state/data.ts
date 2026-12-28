@@ -2,6 +2,7 @@
 import type { AppSettings } from "../ipc/bindings/AppSettings";
 import type { WorkspaceTab } from "../ipc/bindings/WorkspaceTab";
 import { ipc } from "../ipc/client";
+import { fontsLoaded, terminalFont } from "../lib/fonts";
 import { attempt } from "./errors";
 import { checkVault, handleEvent, newPane } from "./sessions";
 import { get, set, useStore, type Pane, type State, type Tab } from "./store";
@@ -80,6 +81,8 @@ export async function start(): Promise<void> {
     ipc.listHostKeys(),
     ipc.listTransfers(),
   ]);
+  // Terminals measure their font as soon as they open.
+  await fontsLoaded(terminalFont(settings.terminal.fontFamily));
   orphans.forEach((session) => void ipc.closeTerminal(session.id));
   const { servers } = catalog;
   const restored = restoreTabs(workspace, new Set(servers.map((server) => server.id)));
