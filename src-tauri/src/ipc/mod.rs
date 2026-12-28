@@ -1,0 +1,80 @@
+//! The desktop shell's side of the contract in `docs/specs/06-IPC-Contract-Specification.md`.
+//! Commands only translate; every rule lives in the use cases.
+
+mod catalog;
+mod connection;
+mod data;
+mod dialogs;
+mod files;
+mod terminal;
+
+use crate::{app::AppState, events::Subscription};
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, Runtime, ipc::Invoke};
+
+type Core<'a> = tauri::State<'a, Arc<AppState>>;
+
+/// The only event name the UI listens to. Event types travel inside the payload.
+pub const EVENT: &str = "app-event";
+
+pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
+    tauri::generate_handler![
+        catalog::catalog_load,
+        catalog::server_create,
+        catalog::server_update,
+        catalog::server_delete,
+        catalog::group_create,
+        catalog::group_update,
+        catalog::group_delete,
+        catalog::tag_create,
+        catalog::tag_update,
+        catalog::tag_delete,
+        catalog::identity_pick,
+        connection::connection_cancel,
+        connection::auth_prompt_respond,
+        connection::host_key_trust,
+        connection::host_key_list,
+        connection::host_key_delete,
+        terminal::terminal_open,
+        terminal::local_terminal_open,
+        terminal::terminal_write,
+        terminal::terminal_ack,
+        terminal::terminal_resize,
+        terminal::terminal_close,
+        files::files_open,
+        files::files_close,
+        files::files_list,
+        files::files_mkdir,
+        files::files_rename,
+        files::files_delete,
+        files::transfer_upload,
+        files::transfer_download,
+        files::transfer_resolve,
+        files::transfer_cancel,
+        files::transfer_list,
+        files::transfer_clear,
+        data::snippet_list,
+        data::snippet_create,
+        data::snippet_update,
+        data::snippet_delete,
+        data::workspace_load,
+        data::workspace_save,
+        data::settings_load,
+        data::settings_save,
+        data::history_list,
+        data::history_clear,
+        terminal::session_list,
+        data::backup_create,
+        data::backup_restore,
+        data::app_restart,
+    ]
+}
+
+/// Passes core events to the UI until the core goes away.
+pub async fn forward_events<R: Runtime>(app: AppHandle<R>, mut events: Subscription) {
+    while let Some(event) = events.next().await {
+        if let Err(error) = app.emit(EVENT, event) {
+            tracing::warn!(%error, "an event did not reach the window");
+        }
+    }
+}
