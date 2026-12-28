@@ -1,0 +1,53 @@
+import type { AppError } from "../ipc/bindings/AppError";
+import type { ErrorCode } from "../ipc/bindings/ErrorCode";
+import { asAppError } from "../ipc/client";
+import { get, say } from "./store";
+
+const THAI: Record<ErrorCode, string> = {
+  VALIDATION_FAILED: "ข้อมูลที่กรอกยังไม่ถูกต้อง",
+  NOT_FOUND: "ไม่พบรายการนี้แล้ว",
+  CONFLICT: "มีชื่อนี้อยู่แล้ว หรือรายการนี้ยังถูกใช้อยู่",
+  LIMIT_REACHED: "ถึงจำนวนสูงสุดที่เปิดพร้อมกันได้แล้ว ปิดบางรายการแล้วลองใหม่",
+  CANCELLED: "ยกเลิกแล้ว",
+  SHUTTING_DOWN: "Nex Remote กำลังปิด",
+  INTERNAL: "เกิดข้อผิดพลาดในโปรแกรม ลองอีกครั้ง",
+  SSH_DNS_FAILED: "หาเซิร์ฟเวอร์ชื่อนี้ไม่พบ ตรวจชื่อโฮสต์และเครือข่ายหรือ VPN",
+  SSH_TIMEOUT: "เซิร์ฟเวอร์ไม่ตอบภายในเวลาที่กำหนด",
+  SSH_UNREACHABLE: "เซิร์ฟเวอร์ปฏิเสธการเชื่อมต่อ หรือเข้าถึงพอร์ตนี้ไม่ได้",
+  SSH_HOST_KEY_UNKNOWN: "ยังไม่รู้จักเซิร์ฟเวอร์นี้",
+  SSH_HOST_KEY_CHANGED: "ตัวตนของเซิร์ฟเวอร์เปลี่ยนไป",
+  SSH_HOST_KEY_REVOKED: "คุณยกเลิกคีย์ของเซิร์ฟเวอร์นี้ไว้",
+  SSH_CREDENTIAL_REQUIRED: "ต้องใส่รหัสก่อนเชื่อมต่อ",
+  SSH_AUTH_FAILED: "เซิร์ฟเวอร์ไม่รับชื่อผู้ใช้ รหัสผ่าน หรือคีย์นี้",
+  SSH_KEY_UNREADABLE: "เปิดไฟล์คีย์ SSH ไม่ได้ เลือกไฟล์ใหม่ในหน้าแก้ไขเซิร์ฟเวอร์",
+  SSH_AGENT_UNAVAILABLE: "ไม่พบ SSH agent บนเครื่องนี้ หรือ agent ยังไม่มีคีย์",
+  SSH_PROTOCOL: "คุยกับเซิร์ฟเวอร์ไม่เข้าใจกัน เซิร์ฟเวอร์อาจไม่รองรับวิธีเข้ารหัสที่ปลอดภัย",
+  SSH_CONNECTION_LOST: "การเชื่อมต่อหลุด",
+  SFTP_PERMISSION_DENIED: "คุณไม่มีสิทธิ์ใช้ไฟล์หรือโฟลเดอร์นี้บนเซิร์ฟเวอร์",
+  SFTP_NOT_FOUND: "ไม่พบไฟล์หรือโฟลเดอร์นี้บนเซิร์ฟเวอร์แล้ว",
+  SFTP_UNAVAILABLE: "เซิร์ฟเวอร์นี้ไม่ได้เปิดให้ใช้ไฟล์ผ่าน SFTP",
+  SFTP_FAILED: "เซิร์ฟเวอร์ทำรายการนี้กับไฟล์ไม่สำเร็จ ลบได้เฉพาะโฟลเดอร์ว่าง",
+  TRANSFER_INTERRUPTED: "การโอนถูกขัดจังหวะ โอนใหม่อีกครั้ง",
+  TRANSFER_INCOMPLETE: "ไฟล์ปลายทางไม่สมบูรณ์ โอนใหม่อีกครั้ง",
+  LOCAL_FILE_FAILED: "อ่านหรือเขียนไฟล์บนเครื่องนี้ไม่ได้ ตรวจสิทธิ์และพื้นที่ว่าง",
+  DB_BUSY: "ฐานข้อมูลกำลังถูกใช้อยู่ ลองอีกครั้ง",
+  DB_FAILED: "บันทึกข้อมูลไม่สำเร็จ",
+  BACKUP_INVALID: "ไฟล์นี้ไม่ใช่ไฟล์สำรองของ Nex Remote หรือไฟล์เสียหาย",
+  VAULT_ACCESS_DENIED: "ที่เก็บรหัสของระบบล็อกอยู่ ปลดล็อกแล้วลองใหม่",
+  VAULT_UNAVAILABLE: "ที่เก็บรหัสของระบบใช้ไม่ได้ จึงไม่ได้บันทึกรหัส",
+};
+
+export function errorText({ code, message }: Pick<AppError, "code" | "message">): string {
+  return get().settings.appearance.language === "th" ? (THAI[code] ?? message) : message;
+}
+
+/** Runs a user action and shows its failure, if any. Resolves to whether it worked. */
+export async function attempt(action: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await action();
+    return true;
+  } catch (error) {
+    say(errorText(asAppError(error)));
+    return false;
+  }
+}

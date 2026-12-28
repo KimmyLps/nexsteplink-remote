@@ -1,0 +1,362 @@
+// Opening, closing and following sessions. Rust owns them; this mirrors what it reports.
+import type { AppEvent } from "../ipc/bindings/AppEvent";
+import type { ConnectionState } from "../ipc/bindings/ConnectionState";
+import type { SessionCloseReason } from "../ipc/bindings/SessionCloseReason";
+import { asAppError, ipc } from "../ipc/client";
+import { terminals } from "../terminal/terminals";
+import { loadActivity } from "./data";
+import { attempt } from "./errors";
+import { focusedPane, get, patchPane, say, serverOf, set, tr, type Pane, type PaneStatus, type Tab } from "./store";
+
+export const MAX_PANES = 4;
+const STAGES: Partial<Record<ConnectionState["status"], number>> = {
+  resolving: 0,
+  connecting: 1,
+  verifyingHost: 2,
+  authenticating: 3,
+};
+/** Sessions that ended before the command that opened them returned. */
+const endedEarly = new Map<string, { reason: SessionCloseReason; exitCode: number | null }>();
+
+/** `crypto.randomUUID` is missing where the webview doesn't treat the app as a secure page. */
+export function newId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+}
+
+export function newPane(serverId: string | null, kind: Pane["kind"], folder: string | null = null): Pane {
+  return {
+    id: newId(),
+    serverId,
+    kind,
+    status: "idle",
+    attemptId: null,
+    sessionId: null,
+    stage: 0,
+    stageStartedAt: 0,
+    stageTimes: [],
+    error: null,
+    credential: null,
+    prompt: null,
+    folder,
+    exitCode: null,
+  };
+}
+
+function statusFor(error: ReturnType<typeof asAppError>, pane: Pane): PaneStatus {
+  switch (error.code) {
+    case "CANCELLED":
+      return "idle";
+    case "SSH_HOST_KEY_UNKNOWN":
+      return "unknownHost";
+    case "SSH_HOST_KEY_CHANGED":
+      return "changedHost";
+    case "SSH_HOST_KEY_REVOKED":
+      return "revokedHost";
+    case "SSH_CREDENTIAL_REQUIRED":
+      return "credential";
+    case "SSH_AUTH_FAILED":
+      return serverOf(get(), pane.serverId)?.authMethod === "password" ? "credential" : "failed";
+    default:
+      return "failed";
+  }
+}
+
+export async function connect(paneId: string, secret: string | null = null, remember = false): Promise<void> {
+  const attemptId = newId();
+  const isCurrent = () => get().panes[paneId]?.attemptId === attemptId;
+  patchPane(paneId, {
+    status: "connecting",
+    attemptId,
+    stage: 0,
+    stageStartedAt: Date.now(),
+    stageTimes: [],
+    error: null,
+    prompt: null,
+    exitCode: null,
+  });
+  const pane = get().panes[paneId];
+  if (!pane) return;
+  let sessionId: string;
+  let home: string | null = null;
+  try {
+    if (pane.serverId === null) {
+      sessionId = await ipc.openLocalTerminal(terminals.size(paneId), terminals.output(paneId));
+    } else {
+      const request = { serverId: pane.serverId, attemptId, secret, remember };
+      if (pane.kind === "files") ({ sessionId, home } = await ipc.openFiles(request));
+      else sessionId = await ipc.openTerminal(request, terminals.size(paneId), terminals.output(paneId));
+    }
+  } catch (reason) {
+    if (!isCurrent()) return;
+    const error = asAppError(reason);
+    const credential = error.details?.kind === "credential" ? error.details.credential : "password";
+    const status = statusFor(error, pane);
+    if (status === "credential") void checkVault();
+    patchPane(paneId, { status, error, credential, attemptId: null, prompt: null });
+    void loadActivity();
+    return;
+  }
+  if (!isCurrent()) {
+    void ipc.closeTerminal(sessionId);
+    return;
+  }
+  if (pane.kind === "terminal") terminals.started(paneId, sessionId);
+  patchPane(paneId, { status: "ready", sessionId, attemptId: null, prompt: null, folder: pane.folder ?? home });
+  const ended = endedEarly.get(sessionId);
+  if (ended) {
+    endedEarly.delete(sessionId);
+    onSessionClosed(sessionId, ended.reason, ended.exitCode);
+  }
+  if (remember) void refreshServers();
+  if (pane.serverId) void loadActivity();
+}
+
+async function refreshServers(): Promise<void> {
+  const { servers } = await ipc.loadCatalog();
+  set({ servers });
+}
+
+export async function checkVault(): Promise<boolean> {
+  const vaultAvailable = await ipc.checkVault().then(
+    () => true,
+    () => false,
+  );
+  set({ vaultAvailable });
+  return vaultAvailable;
+}
+
+export function cancelConnect(paneId: string): void {
+  const pane = get().panes[paneId];
+  if (pane?.attemptId) void ipc.cancelConnection(pane.attemptId);
+  patchPane(paneId, { status: "idle", attemptId: null, stage: 0, stageTimes: [], error: null, prompt: null });
+}
+
+export async function trustAndConnect(paneId: string): Promise<void> {
+  const details = get().panes[paneId]?.error?.details;
+  if (details?.kind !== "hostKey" || !details.pendingId) return;
+  const { pendingId } = details;
+  if (await attempt(() => ipc.trustHostKey(pendingId))) {
+    set({ hostKeys: await ipc.listHostKeys().catch(() => get().hostKeys) });
+    await connect(paneId);
+  }
+}
+
+export async function answerPrompt(paneId: string, answers: string[]): Promise<void> {
+  const prompt = get().panes[paneId]?.prompt;
+  if (!prompt) return;
+  patchPane(paneId, { status: "connecting", prompt: null });
+  await attempt(() => ipc.answerPrompt(prompt.promptId, answers));
+}
+
+export function disconnect(paneId: string): void {
+  const sessionId = get().panes[paneId]?.sessionId;
+  if (sessionId) void ipc.closeTerminal(sessionId);
+}
+
+function release(pane: Pane): void {
+  if (pane.attemptId) void ipc.cancelConnection(pane.attemptId);
+  if (pane.sessionId) void ipc.closeTerminal(pane.sessionId);
+  terminals.dispose(pane.id);
+}
+
+/** The panel's files session would otherwise keep the connection open after the last terminal. */
+function releasePanel(serverId: string | null): void {
+  const { panes, panelSessions } = get();
+  if (serverId === null || !panelSessions[serverId]) return;
+  const inUse = Object.values(panes).some((pane) => pane.serverId === serverId && pane.status === "ready");
+  if (!inUse) void ipc.closeFiles(panelSessions[serverId].sessionId);
+}
+
+export async function openPanelSession(serverId: string): Promise<void> {
+  if (get().panelSessions[serverId]) return;
+  const { sessionId, home } = await ipc.openFiles({ serverId, attemptId: newId(), secret: null, remember: false });
+  set(({ panelSessions }) => ({ panelSessions: { ...panelSessions, [serverId]: { sessionId, home } } }));
+  releasePanel(serverId);
+}
+
+function addTab(title: string, panes: Pane[]): void {
+  const tab: Tab = { id: newId(), title, panes: panes.map((pane) => pane.id), focus: panes[0]!.id };
+  set((state) => ({
+    tabs: [...state.tabs, tab],
+    panes: { ...state.panes, ...Object.fromEntries(panes.map((pane) => [pane.id, pane])) },
+    activeTab: tab.id,
+    screen: "tabs",
+    palette: false,
+    dialog: null,
+  }));
+}
+
+export function serverName(serverId: string | null): string {
+  if (serverId === null) return tr("เครื่องนี้", "This computer");
+  return serverOf(get(), serverId)?.name ?? tr("เซิร์ฟเวอร์ที่ลบไปแล้ว", "Deleted server");
+}
+
+const RESTING: PaneStatus[] = ["idle", "closed", "failed", "changedHost", "revokedHost"];
+
+/** Goes to the server's tab, or opens one, and connects. */
+export function openServer(serverId: string | null, kind: Pane["kind"] = "terminal"): void {
+  const { tabs, panes } = get();
+  const matches = (id: string) => panes[id]?.serverId === serverId && panes[id]?.kind === kind;
+  const tab = serverId === null ? undefined : tabs.find((tab) => tab.panes.some(matches));
+  if (tab) {
+    const paneId = tab.panes.find(matches)!;
+    showTab(tab.id, paneId);
+    if (RESTING.includes(panes[paneId]!.status)) void connect(paneId);
+    return;
+  }
+  const pane = newPane(serverId, kind);
+  addTab(serverName(serverId), [pane]);
+  void connect(pane.id);
+}
+
+/** Opens a session beside the focused one. */
+export function openBeside(serverId: string | null): void {
+  const state = get();
+  const tab = state.tabs.find((tab) => tab.id === state.activeTab);
+  if (!tab || state.panes[tab.focus]?.kind !== "terminal") return openServer(serverId);
+  if (tab.panes.length >= MAX_PANES) {
+    say(tr(`แบ่งได้สูงสุด ${MAX_PANES} ช่องต่อแท็บ`, `Up to ${MAX_PANES} panes per tab`));
+    return;
+  }
+  const pane = newPane(serverId, "terminal");
+  const panes = tab.panes.flatMap((id) => (id === tab.focus ? [id, pane.id] : [id]));
+  set({
+    panes: { ...state.panes, [pane.id]: pane },
+    tabs: state.tabs.map((other) => (other.id === tab.id ? { ...tab, panes, focus: pane.id } : other)),
+    screen: "tabs",
+    palette: false,
+  });
+  void connect(pane.id);
+}
+
+export function showTab(tabId: string, focus?: string): void {
+  set((state) => ({
+    activeTab: tabId,
+    screen: "tabs",
+    palette: false,
+    dialog: null,
+    tabs: state.tabs.map((tab) => (tab.id === tabId && focus ? { ...tab, focus } : tab)),
+  }));
+}
+
+export function focusPane(paneId: string): void {
+  const { tabs } = get();
+  const tab = tabs.find((tab) => tab.panes.includes(paneId));
+  if (tab && tab.focus !== paneId) {
+    set({ tabs: tabs.map((other) => (other === tab ? { ...tab, focus: paneId } : other)) });
+  }
+}
+
+export function closeTab(tabId: string): void {
+  const { tabs, panes, activeTab, screen } = get();
+  const index = tabs.findIndex((tab) => tab.id === tabId);
+  const closing = tabs[index]?.panes.flatMap((id) => panes[id] ?? []) ?? [];
+  const left = tabs.filter((tab) => tab.id !== tabId);
+  const next = activeTab === tabId ? (left[Math.min(index, left.length - 1)]?.id ?? null) : activeTab;
+  const ids = new Set(closing.map((pane) => pane.id));
+  set({
+    tabs: left,
+    panes: Object.fromEntries(Object.entries(panes).filter(([id]) => !ids.has(id))),
+    activeTab: next,
+    screen: screen === "tabs" && !next ? "servers" : screen,
+  });
+  closing.forEach(release);
+  closing.forEach((pane) => releasePanel(pane.serverId));
+}
+
+export function closePane(paneId: string): void {
+  const { tabs, panes } = get();
+  const tab = tabs.find((tab) => tab.panes.includes(paneId));
+  const pane = panes[paneId];
+  if (!tab || !pane) return;
+  if (tab.panes.length === 1) return closeTab(tab.id);
+  const left = tab.panes.filter((id) => id !== paneId);
+  const { [paneId]: _closed, ...others } = panes;
+  const focus = tab.focus === paneId ? left[0]! : tab.focus;
+  set({ panes: others, tabs: tabs.map((other) => (other === tab ? { ...tab, panes: left, focus } : other)) });
+  release(pane);
+  releasePanel(pane.serverId);
+}
+
+function onSessionClosed(sessionId: string, reason: SessionCloseReason, exitCode: number | null): void {
+  const state = get();
+  const panel = Object.entries(state.panelSessions).find(([, panel]) => panel.sessionId === sessionId);
+  if (panel) {
+    const { [panel[0]]: _closed, ...panelSessions } = state.panelSessions;
+    set({ panelSessions });
+    return;
+  }
+  const pane = Object.values(state.panes).find((pane) => pane.sessionId === sessionId);
+  if (!pane) {
+    endedEarly.set(sessionId, { reason, exitCode });
+    // Usually a tab the user closed, so don't let these pile up.
+    if (endedEarly.size > 50) endedEarly.delete(endedEarly.keys().next().value!);
+    return;
+  }
+  if (pane.kind === "terminal") terminals.ended(pane.id);
+  const error =
+    reason === "connectionLost"
+      ? {
+          code: "SSH_CONNECTION_LOST" as const,
+          message: "The connection was lost.",
+          retryable: true,
+          details: null,
+        }
+      : null;
+  patchPane(pane.id, { status: "closed", sessionId: null, error, exitCode });
+  releasePanel(pane.serverId);
+}
+
+export function handleEvent(event: AppEvent): void {
+  switch (event.eventType) {
+    case "connection.state_changed": {
+      const { attemptId, state } = event.payload;
+      const pane = Object.values(get().panes).find((pane) => pane.attemptId === attemptId);
+      const stage = STAGES[state.status];
+      if (!pane || stage === undefined) return;
+      const stageTimes =
+        stage > 0 ? [...pane.stageTimes, Math.max(0, event.occurredAt - pane.stageStartedAt)] : pane.stageTimes;
+      patchPane(pane.id, { stage, stageTimes, stageStartedAt: event.occurredAt });
+      return;
+    }
+    case "auth.prompt": {
+      const { attemptId } = event.payload;
+      const pane = Object.values(get().panes).find((pane) => pane.attemptId === attemptId);
+      if (pane) patchPane(pane.id, { status: "prompt", prompt: event.payload });
+      else void ipc.cancelConnection(attemptId);
+      return;
+    }
+    case "session.closed":
+      onSessionClosed(event.payload.sessionId, event.payload.reason, event.payload.exitCode);
+      return;
+    case "transfer.updated": {
+      const job = event.payload;
+      set(({ transfers }) => ({ transfers: { ...transfers, [job.id]: job } }));
+      return;
+    }
+    case "events.missed":
+      void resync();
+      return;
+    case "session.created":
+  }
+}
+
+/** Compares with Rust after events were lost. */
+async function resync(): Promise<void> {
+  const [sessions, jobs] = await Promise.all([ipc.listSessions(), ipc.listTransfers()]);
+  const live = new Set(sessions.map((session) => session.id));
+  const { panes, panelSessions } = get();
+  const known = [...Object.values(panes), ...Object.values(panelSessions)].flatMap(({ sessionId }) => sessionId ?? []);
+  known.filter((id) => !live.has(id)).forEach((id) => onSessionClosed(id, "connectionLost", null));
+  set({ transfers: Object.fromEntries(jobs.map((job) => [job.id, job])) });
+}
+
+/** The terminal that snippets go to. */
+export function snippetTarget(): Pane | undefined {
+  const pane = focusedPane(get());
+  return pane?.kind === "terminal" ? pane : undefined;
+}

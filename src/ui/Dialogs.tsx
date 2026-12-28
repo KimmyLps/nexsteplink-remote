@@ -1,0 +1,97 @@
+import { useState, type FormEvent } from "react";
+import { asAppError } from "../ipc/client";
+import { errorText } from "../state/errors";
+import { useStore, useText, type Dialog, type Question } from "../state/store";
+import { closeOverlays, Modal } from "./parts";
+import { ServerDialog } from "./ServerDialog";
+import { SnippetDialog } from "./SnippetsPage";
+
+export function Dialogs() {
+  const dialog = useStore((state) => state.dialog);
+  switch (dialog?.kind) {
+    case "server":
+      return <ServerDialog server={dialog.server} command={dialog.command} />;
+    case "snippet":
+      return <SnippetDialog snippet={dialog.snippet} />;
+    case "name":
+      return <NameDialog dialog={dialog} />;
+    case "question":
+      return <QuestionDialog question={dialog.question} />;
+    default:
+      return null;
+  }
+}
+
+function QuestionDialog({ question }: { question: Question }) {
+  const t = useText();
+  const { title, detail, command, confirm, cancel, dangerous, onConfirm } = question;
+  return (
+    <Modal label={title} alert width={460}>
+      <div className="col" style={{ padding: "22px 24px", gap: 14 }}>
+        <h1>{title}</h1>
+        <p>{detail}</p>
+        {command && (
+          <div className="fp mono" style={{ whiteSpace: "pre-wrap", maxHeight: 200, overflow: "auto" }}>{command}</div>
+        )}
+        <div className="row" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
+          <button className={dangerous ? "btn pri" : "btn"} data-autofocus onClick={closeOverlays}>
+            {cancel ?? t("ยกเลิก", "Cancel")}
+          </button>
+          <button
+            className={dangerous ? "btn bad" : "btn pri"}
+            onClick={() => {
+              closeOverlays();
+              onConfirm();
+            }}
+          >
+            {confirm}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function NameDialog({ dialog }: { dialog: Extract<Dialog, { kind: "name" }> }) {
+  const t = useText();
+  const [name, setName] = useState(dialog.value);
+  const [error, setError] = useState<string | null>(null);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!name.trim()) return;
+    dialog.onSubmit(name.trim()).then(closeOverlays, (reason: unknown) => setError(errorText(asAppError(reason))));
+  };
+  return (
+    <Modal label={dialog.title} width={460}>
+      <form className="col" style={{ padding: "22px 24px", gap: 14 }} onSubmit={submit}>
+        <h1>{dialog.title}</h1>
+        <label className="fld">
+          <span>{dialog.label}</span>
+          <input
+            className="inp"
+            data-autofocus
+            spellCheck={false}
+            value={name}
+            onChange={(event) => {
+              setName(event.target.value);
+              setError(null);
+            }}
+          />
+        </label>
+        {error && (
+          <p className="err" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="row" style={{ justifyContent: "flex-end" }}>
+          <button type="button" className="btn" onClick={closeOverlays}>
+            {t("ยกเลิก", "Cancel")}
+          </button>
+          <button className="btn pri" disabled={!name.trim()}>
+            {dialog.confirm}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

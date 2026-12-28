@@ -1,0 +1,84 @@
+import { useEffect, useLayoutEffect, useState } from "react";
+import { focusPane, showTab } from "../state/sessions";
+import { get, set, useStore } from "../state/store";
+import { configureTerminals, terminals } from "../terminal/terminals";
+import { CredentialsPage } from "./CredentialsPage";
+import { Dialogs } from "./Dialogs";
+import { Palette } from "./Palette";
+import { ServersPage } from "./ServersPage";
+import { SettingsPage } from "./SettingsPage";
+import { Sidebar, StatusBar, TopBar } from "./Shell";
+import { SnippetsPage } from "./SnippetsPage";
+import { Workspace } from "./Workspace";
+
+/** Handles the shortcuts that work everywhere, terminals included. */
+function onAppKey(event: KeyboardEvent): boolean {
+  const palette = event.code === "KeyK" && (event.metaKey || (event.ctrlKey && event.shiftKey));
+  const digit = event.altKey && !event.ctrlKey && !event.metaKey && /^Digit([1-9])$/.exec(event.code);
+  if (!palette && !digit) return false;
+  if (event.type !== "keydown" || event.defaultPrevented) return true;
+  event.preventDefault();
+  if (palette) {
+    set((state) => ({ palette: !state.palette, dialog: null }));
+  } else if (digit) {
+    const tab = get().tabs[Number(digit[1]) - 1];
+    if (tab) showTab(tab.id);
+  }
+  return true;
+}
+
+function useSystemIsLight(): boolean {
+  const [light, setLight] = useState(() => matchMedia("(prefers-color-scheme: light)").matches);
+  useEffect(() => {
+    const query = matchMedia("(prefers-color-scheme: light)");
+    const update = () => setLight(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return light;
+}
+
+export function App() {
+  const loaded = useStore((state) => state.loaded);
+  const screen = useStore((state) => state.screen);
+  const toast = useStore((state) => state.toast);
+  const { appearance, terminal } = useStore((state) => state.settings);
+  const systemIsLight = useSystemIsLight();
+  const light = appearance.theme === "light" || (appearance.theme === "system" && systemIsLight);
+
+  useEffect(() => {
+    configureTerminals({ onFocus: focusPane, onAppKey });
+    const listener = (event: KeyboardEvent) => void onAppKey(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
+  // After the class changes, because terminals read their colours from the page.
+  useLayoutEffect(() => terminals.refresh(), [light, terminal]);
+  useEffect(() => {
+    document.documentElement.lang = appearance.language;
+  }, [appearance.language]);
+
+  return (
+    <div className={`nx ${light ? "light" : ""} ${appearance.density === "compact" ? "compact" : ""}`}>
+      <TopBar />
+      <div className="body">
+        <Sidebar />
+        <main className="main">
+          {loaded && screen === "servers" && <ServersPage />}
+          {loaded && screen === "tabs" && <Workspace />}
+          {loaded && screen === "snippets" && <SnippetsPage />}
+          {loaded && screen === "credentials" && <CredentialsPage />}
+          {loaded && screen === "settings" && <SettingsPage />}
+        </main>
+      </div>
+      <StatusBar light={light} />
+      <Palette light={light} />
+      <Dialogs />
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

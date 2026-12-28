@@ -1,0 +1,191 @@
+import { ShieldCheck } from "lucide-react";
+import type { ReactNode } from "react";
+import type { AppearanceSettings } from "../ipc/bindings/AppearanceSettings";
+import { ipc } from "../ipc/client";
+import { changeSettings, loadActivity } from "../state/data";
+import { attempt } from "../state/errors";
+import { ask, say, useStore, useText } from "../state/store";
+import { Segments } from "./parts";
+
+function Setting(props: { name: string; detail: string; children: ReactNode }) {
+  return (
+    <div className="set">
+      <h2>{props.name}</h2>
+      <p>{props.detail}</p>
+      <div className="ctl">{props.children}</div>
+    </div>
+  );
+}
+
+export function SettingsPage() {
+  const t = useText();
+  const settings = useStore((state) => state.settings);
+  const { appearance, terminal, history } = settings;
+  const look = (part: Partial<AppearanceSettings>) =>
+    changeSettings((settings) => ({ ...settings, appearance: { ...settings.appearance, ...part } }));
+  const setTerminal = (part: Partial<typeof terminal>) =>
+    changeSettings((settings) => ({ ...settings, terminal: { ...settings.terminal, ...part } }));
+
+  const backUp = () =>
+    void attempt(async () => {
+      if (await ipc.createBackup()) say(t("บันทึกไฟล์สำรองแล้ว", "Backup saved"));
+    });
+  const restore = () =>
+    void attempt(async () => {
+      if (!(await ipc.restoreBackup())) return;
+      ask({
+        title: t("พร้อมกู้คืนแล้ว", "Ready to restore"),
+        detail: t(
+          "ข้อมูลจากไฟล์สำรองจะเข้ามาแทนเมื่อเปิดโปรแกรมใหม่ ข้อมูลเดิมจะเก็บไว้ให้อีกชุด การเชื่อมต่อที่เปิดอยู่จะปิด",
+          "The backup replaces your data when the app restarts. A copy of the current data is kept. Open connections will close.",
+        ),
+        confirm: t("เปิดโปรแกรมใหม่ตอนนี้", "Restart now"),
+        cancel: t("ไว้ทีหลัง", "Later"),
+        onConfirm: () => void attempt(() => ipc.restart()),
+      });
+    });
+  const clearHistory = () =>
+    ask({
+      title: t("ลบประวัติการเชื่อมต่อ", "Clear connection history"),
+      detail: t("กราฟและเวลาที่ใช้ล่าสุดของทุกเซิร์ฟเวอร์จะเริ่มนับใหม่", "Charts and last-used times start over for every server."),
+      confirm: t("ลบประวัติ", "Clear history"),
+      dangerous: true,
+      onConfirm: () =>
+        void attempt(async () => {
+          await ipc.clearHistory();
+          await loadActivity();
+        }),
+    });
+
+  return (
+    <section className="page">
+      <div className="col" style={{ width: "100%", maxWidth: 760 }}>
+        <h1 style={{ paddingBottom: 10 }}>{t("ตั้งค่า", "Settings")}</h1>
+        <Setting name={t("ธีม", "Theme")} detail={t("ใช้กับทั้งโปรแกรมรวมถึงเทอร์มินัล", "Applies to the whole app, terminal included")}>
+          <Segments
+            label={t("ธีม", "Theme")}
+            value={appearance.theme}
+            options={[
+              ["system", t("ตามระบบ", "System")],
+              ["light", t("สว่าง", "Light")],
+              ["dark", t("มืด", "Dark")],
+            ]}
+            onChange={(theme) => look({ theme })}
+          />
+        </Setting>
+        <Setting name={t("ภาษา", "Language")} detail={t("เปลี่ยนได้ทันที ไม่ต้องเปิดโปรแกรมใหม่", "Changes right away, no restart")}>
+          <Segments
+            label={t("ภาษา", "Language")}
+            value={appearance.language}
+            options={[
+              ["th", "ไทย"],
+              ["en", "English"],
+            ]}
+            onChange={(language) => look({ language })}
+          />
+        </Setting>
+        <Setting
+          name={t("ความแน่นของรายการ", "List density")}
+          detail={t("แบบกระชับเห็นเซิร์ฟเวอร์ได้มากขึ้นในหน้าจอเดียว", "Compact fits more servers on one screen")}
+        >
+          <Segments
+            label={t("ความแน่นของรายการ", "List density")}
+            value={appearance.density}
+            options={[
+              ["cozy", t("สบายตา", "Comfortable")],
+              ["compact", t("กระชับ", "Compact")],
+            ]}
+            onChange={(density) => look({ density })}
+          />
+        </Setting>
+        <Setting
+          name={t("เก็บประวัติการเชื่อมต่อ", "Keep connection history")}
+          detail={t("เก็บเฉพาะเวลาและผลการเชื่อมต่อ ไม่เก็บคำสั่งที่พิมพ์", "Times and results only, never what you type")}
+        >
+          <div className="row">
+            <button className="btn ghost" onClick={clearHistory}>
+              {t("ลบตอนนี้", "Clear now")}
+            </button>
+            <Segments
+              label={t("เก็บประวัติการเชื่อมต่อ", "Keep connection history")}
+              value={String(history.retentionDays)}
+              options={["7", "30", "90"].map((days) => [days, t(`${days} วัน`, `${days} days`)])}
+              onChange={(days) =>
+                changeSettings((settings) => ({ ...settings, history: { retentionDays: Number(days) } }))
+              }
+            />
+          </div>
+        </Setting>
+        <Setting name={t("ขนาดตัวอักษรในเทอร์มินัล", "Terminal font size")} detail={`JetBrains Mono ${terminal.fontSize}px`}>
+          <input
+            type="range"
+            min="11"
+            max="20"
+            style={{ width: 200 }}
+            aria-label={t("ขนาดตัวอักษร", "Font size")}
+            value={terminal.fontSize}
+            onChange={(event) => setTerminal({ fontSize: Number(event.target.value) })}
+          />
+        </Setting>
+        <div
+          className="mono"
+          aria-hidden="true"
+          style={{
+            fontSize: terminal.fontSize,
+            background: "var(--term)",
+            border: "1px solid var(--line)",
+            borderRadius: 8,
+            padding: "12px 14px",
+            lineHeight: 1.5,
+          }}
+        >
+          <span className="g">deploy@web-01</span>:<span className="b">/var/www/shop</span>$ systemctl is-active nginx
+          <br />
+          <span className="g">active</span>
+        </div>
+        <Setting
+          name={t("เคอร์เซอร์กะพริบ", "Blinking cursor")}
+          detail={t("ปิดไว้ถ้ารบกวนสายตา", "Turn it off if it distracts you")}
+        >
+          <Segments
+            label={t("เคอร์เซอร์กะพริบ", "Blinking cursor")}
+            value={terminal.cursorBlink ? "on" : "off"}
+            options={[
+              ["on", t("เปิด", "On")],
+              ["off", t("ปิด", "Off")],
+            ]}
+            onChange={(value) => setTerminal({ cursorBlink: value === "on" })}
+          />
+        </Setting>
+        <Setting
+          name={t("ตรวจตัวตนของเซิร์ฟเวอร์", "Verify server identity")}
+          detail={t(
+            "เปิดอยู่เสมอ ปิดไม่ได้ เพื่อกันคนดักกลางทาง",
+            "Always on, to protect you from someone intercepting the connection",
+          )}
+        >
+          <span className="row ok">
+            <ShieldCheck size={18} />
+            {t("เปิดเสมอ", "Always on")}
+          </span>
+        </Setting>
+        <Setting
+          name={t("ไฟล์สำรอง", "Backup")}
+          detail={t(
+            "มีรายชื่อเซิร์ฟเวอร์และการตั้งค่า ไม่มีรหัสผ่าน ไฟล์นี้ไม่ได้เข้ารหัส เก็บไว้ในที่ปลอดภัย",
+            "Holds your servers and settings, never passwords. The file is not encrypted, so keep it somewhere safe.",
+          )}
+        >
+          <div className="row">
+            <button className="btn" onClick={backUp}>
+              {t("สำรองข้อมูล", "Back up")}
+            </button>
+            <button className="btn" onClick={restore}>
+              {t("กู้คืน", "Restore")}
+            </button>
+          </div>
+        </Setting>
+      </div>
+    </section>
+  );
+}
