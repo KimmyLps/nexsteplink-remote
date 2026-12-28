@@ -38,7 +38,6 @@
       "dangerousDisableAssetCspModification": [
         "style-src"
       ],
-      "freezePrototype": true,
       "capabilities": [
         "main"
       ]

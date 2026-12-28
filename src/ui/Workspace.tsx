@@ -120,6 +120,7 @@ function TerminalScreen({ paneId, hidden, focused }: { paneId: string; hidden: b
   useEffect(() => terminals.attach(paneId, inner.current!), [paneId]);
   useEffect(() => {
     if (focused) terminals.focus(paneId);
+    else terminals.blur(paneId);
   }, [focused, paneId]);
   // Hidden without `display: none`, so the terminal knows its size before the session opens.
   return (

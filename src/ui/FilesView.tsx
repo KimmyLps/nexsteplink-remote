@@ -28,17 +28,16 @@ export function FilesView({ pane }: { pane: Pane }) {
   const sessionId = pane.sessionId!;
   const path = pane.folder ?? "/";
   const remote = useRemoteFolder(sessionId, path);
-  const [remoteNames, setRemoteNames] = useState<string[]>([]);
+  // Belongs to one folder, so nothing stays selected after moving to another.
+  const [selection, setSelection] = useState<{ path: string; names: string[] }>({ path, names: [] });
+  const remoteNames = selection.path === path ? selection.names : [];
   const [local, setLocal] = useState<LocalView | null>(null);
   const [localNames, setLocalNames] = useState<string[]>([]);
   const localList = useLocalFolder(local);
   const place = local && { folderId: local.folder.id, path: local.path };
   const server = serverName(pane.serverId);
 
-  const goRemote = (folder: string) => {
-    patchPane(pane.id, { folder });
-    setRemoteNames([]);
-  };
+  const goRemote = (folder: string) => patchPane(pane.id, { folder });
   const goLocal = (next: LocalView) => {
     setLocal(next);
     setLocalNames([]);
@@ -57,7 +56,7 @@ export function FilesView({ pane }: { pane: Pane }) {
   const download = () =>
     void attempt(async () => {
       const started = await ipc.download(sessionId, remoteNames.map((name) => joinPath(path, name)), place);
-      if (started) setRemoteNames([]);
+      if (started) setSelection({ path, names: [] });
     });
   const count = (names: string[]) =>
     names.length
@@ -153,7 +152,7 @@ export function FilesView({ pane }: { pane: Pane }) {
               canGoUp={path !== "/"}
               onUp={() => goRemote(parentPath(path))}
               onOpen={(name) => goRemote(joinPath(path, name))}
-              onSelect={(name) => setRemoteNames((names) => toggle(names, name))}
+              onSelect={(name) => setSelection({ path, names: toggle(remoteNames, name) })}
             />
           </div>
           <div className="foot row" style={{ flexDirection: "row", background: "var(--panel)" }}>

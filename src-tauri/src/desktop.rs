@@ -3,6 +3,7 @@
 use crate::{
     app::{Adapters, AppState},
     application::config::CoreConfig,
+    domain::settings::Language,
     error::{AppError, AppResult},
     infrastructure::{
         credential_vault::OsCredentialStore, logging, platform::local_shell::NativeShell,
@@ -36,7 +37,7 @@ pub fn run() {
                 let app = window.app_handle();
                 if app.state::<Arc<AppState>>().transfers.active_count() > 0 {
                     api.prevent_close();
-                    confirm_exit(app);
+                    tauri::async_runtime::spawn(confirm_exit(app.clone()));
                 }
             }
         })
@@ -80,24 +81,44 @@ fn open_window(app: &App, core: Arc<AppState>) -> tauri::Result<()> {
 fn refuse_to_start(app: &AppHandle<Wry>, reason: &str) {
     let handle = app.clone();
     app.dialog()
-        .message(format!("{reason}\n\nYour data was not changed."))
-        .title("Nex Remote could not start")
+        // The chosen language is in the data that could not be opened.
+        .message(format!(
+            "ข้อมูลของคุณไม่ถูกเปลี่ยนแปลง\n\n{reason} Your data was not changed."
+        ))
+        .title("เปิด Nex Remote ไม่ได้ / Nex Remote could not start")
         .kind(MessageDialogKind::Error)
         .show(move |_| handle.exit(1));
 }
 
-fn confirm_exit(app: &AppHandle<Wry>) {
+async fn confirm_exit(app: AppHandle<Wry>) {
+    let core = Arc::clone(&app.state::<Arc<AppState>>());
+    let language = match core.library.load_settings().await {
+        Ok(settings) => settings.appearance.language,
+        Err(_) => Language::Th,
+    };
+    let (message, quit, stay) = match language {
+        Language::Th => (
+            "ยังโอนไฟล์ไม่เสร็จ ปิดโปรแกรมและยกเลิกการโอนหรือไม่",
+            "ปิดและยกเลิก",
+            "โอนต่อ",
+        ),
+        Language::En => (
+            "Files are still being transferred. Quit and cancel them?",
+            "Quit",
+            "Keep transferring",
+        ),
+    };
     let handle = app.clone();
     app.dialog()
-        .message("Files are still being transferred. Quit and cancel them?")
+        .message(message)
         .title("Nex Remote")
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(
-            "Quit".into(),
-            "Keep transferring".into(),
+            quit.into(),
+            stay.into(),
         ))
-        .show(move |quit| {
-            if quit {
+        .show(move |confirmed| {
+            if confirmed {
                 handle.exit(0);
             }
         });

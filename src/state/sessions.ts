@@ -198,17 +198,19 @@ export function serverName(serverId: string | null): string {
 const RESTING: PaneStatus[] = ["idle", "closed", "failed", "changedHost", "revokedHost"];
 
 /** Goes to the server's tab, or opens one, and connects. */
-export function openServer(serverId: string | null, kind: Pane["kind"] = "terminal"): void {
+/** Goes to the server's tab, or opens one. `folder` is where a files tab should be. */
+export function openServer(serverId: string | null, kind: Pane["kind"] = "terminal", folder: string | null = null): void {
   const { tabs, panes } = get();
   const matches = (id: string) => panes[id]?.serverId === serverId && panes[id]?.kind === kind;
   const tab = serverId === null ? undefined : tabs.find((tab) => tab.panes.some(matches));
   if (tab) {
     const paneId = tab.panes.find(matches)!;
+    if (folder) patchPane(paneId, { folder });
     showTab(tab.id, paneId);
     if (RESTING.includes(panes[paneId]!.status)) void connect(paneId);
     return;
   }
-  const pane = newPane(serverId, kind);
+  const pane = newPane(serverId, kind, folder);
   addTab(serverName(serverId), [pane]);
   void connect(pane.id);
 }

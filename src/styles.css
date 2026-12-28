@@ -71,7 +71,7 @@ body{margin:0}
 .nx .chip{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 11px;border-radius:7px;color:var(--mut);border:1px solid transparent;font-weight:500;white-space:nowrap}
 .nx .chip:hover{color:var(--ink)}.nx .chip.on{background:var(--raise);color:var(--ink);border-color:var(--line)}
 .insp{width:312px;flex:none;border-left:1px solid var(--line);padding:24px 20px;overflow:auto;display:flex;flex-direction:column;gap:18px}
-.dl{display:grid;grid-template-columns:104px minmax(0,1fr);gap:7px 10px;margin:0}.dl dt{color:var(--mut)}.dl dd{margin:0;overflow-wrap:anywhere}
+.dl{display:grid;grid-template-columns:88px minmax(0,1fr);gap:7px 10px;margin:0}.dl dt{color:var(--mut)}.dl dd{margin:0;overflow-wrap:anywhere}
 .box{border:1px solid var(--line);border-radius:10px;padding:14px 16px}
 /* workspace */
 .work{flex:1 1 0;min-width:0;display:flex;flex-direction:column}
@@ -80,8 +80,6 @@ body{margin:0}
 .pane.wide{grid-column:1/-1}
 .nx .bad{background:none;border-color:var(--err);color:var(--err)}
 .pane.foc{box-shadow:0 0 0 2px var(--e)}
-.pane{container-type:inline-size}
-@container (max-width:330px){.ph .nm span,.ph .mut{display:none}.ph .nm{flex:1 1 0;min-width:0;overflow:hidden}}
 .page>*{flex-shrink:0}
 .ph{display:flex;align-items:center;gap:9px;height:32px;padding:0 5px 0 0;flex:none;background:var(--panel);min-width:0}
 .ph .nm{align-self:stretch;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--e);color:var(--tape);font-weight:700;white-space:nowrap}
@@ -140,7 +138,7 @@ html,body,#root{height:100%}
 .nx textarea{font:inherit;color:inherit;width:100%;padding:8px 11px;border-radius:7px;background:var(--field);border:1px solid var(--mut);resize:vertical}
 .nx textarea.mono{font-family:"JetBrains Mono Variable","JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:13px}
 .term{flex:1 1 0;min-height:0;min-width:0;padding:8px 4px 6px 12px;overflow:hidden}
-.term>div{width:100%;height:100%}
+.term>div,.term>div>div{width:100%;height:100%}
 .it{content-visibility:auto;contain-intrinsic-size:auto 32px}
 .frow{display:flex;align-items:center}
 .frow .acts{display:none;flex:none}
@@ -148,3 +146,7 @@ html,body,#root{height:100%}
 .nx .frow .ico{width:26px;height:26px}
 .empty{padding:28px 10px;display:flex;flex-direction:column;align-items:flex-start;gap:12px;max-width:520px}
 .seg.wrap{align-self:flex-start;flex-wrap:wrap}
+.dlg form>.row:last-child{position:sticky;bottom:-22px;background:var(--panel);margin:0 -24px -22px;padding:12px 24px 18px}
+.nx .ph .nm{min-width:0;flex:0 1 auto;overflow:hidden;white-space:nowrap}
+.pane{container-type:inline-size}
+@container (max-width:400px){.ph .nm>span:last-child:not(:first-child),.ph>.mut{display:none}.ph>.mut+.ico{margin-left:auto}}

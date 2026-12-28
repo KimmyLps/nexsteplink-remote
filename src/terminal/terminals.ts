@@ -12,8 +12,8 @@ import { get, patchPane } from "../state/store";
 /** Rust takes 64 KiB per write, and a UTF-16 unit needs at most 3 bytes. */
 const MAX_INPUT_UNITS = 20_000;
 const ACKNOWLEDGE_BYTES = 64 * 1024;
-/** Leaves full-screen programs, mouse reporting and bracketed paste, and shows the cursor. */
-const RESET_MODES = "\x1b[0m\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?25h\r\n";
+/** Leaves mouse reporting and bracketed paste, and shows the cursor. */
+const RESET_MODES = "\x1b[0m\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?25h\r\n";
 const isMac = navigator.userAgent.includes("Mac");
 
 interface Entry {
@@ -76,6 +76,8 @@ function theme(): ITheme {
     brightWhite: ink,
   };
 }
+
+const FONT = '13px "JetBrains Mono Variable"';
 
 function fontFamily(): string {
   const chosen = get().settings.terminal.fontFamily;
@@ -198,10 +200,16 @@ export const terminals = {
     observer.observe(container);
     refit();
     // Character sizes are wrong until the font has loaded.
-    void document.fonts.load(`${entry.terminal.options.fontSize}px "JetBrains Mono Variable"`).then(() => {
-      entry.webgl?.clearTextureAtlas();
-      refit();
-    });
+    if (!document.fonts.check(FONT)) {
+      void document.fonts.load(FONT).then(() => {
+        // Terminals share drawn glyphs, so clearing them for one means redrawing all.
+        for (const { webgl, terminal } of entries.values()) {
+          webgl?.clearTextureAtlas();
+          terminal.refresh(0, terminal.rows - 1);
+        }
+        refit();
+      });
+    }
     return () => {
       observer.disconnect();
       // Browsers allow only a few WebGL contexts, so hidden terminals give theirs back.
@@ -242,7 +250,12 @@ export const terminals = {
     const entry = entries.get(paneId);
     if (!entry) return;
     Object.assign(entry, { sessionId: null, drawn: 0, input: "" });
-    entry.terminal.write(RESET_MODES);
+    // Once everything before it is drawn. Leaving the full-screen buffer also moves the cursor,
+    // so it is only done when a program left it open.
+    entry.terminal.write("", () => {
+      const isFullScreen = entry.terminal.buffer.active.type === "alternate";
+      entry.terminal.write(isFullScreen ? `\x1b[?1049l${RESET_MODES}` : RESET_MODES);
+    });
   },
 
   dispose(paneId: string): void {
@@ -252,6 +265,10 @@ export const terminals = {
     entries.delete(paneId);
     entry.terminal.dispose();
     entry.host.remove();
+  },
+
+  blur(paneId: string): void {
+    entries.get(paneId)?.terminal.blur();
   },
 
   focus(paneId: string): void {

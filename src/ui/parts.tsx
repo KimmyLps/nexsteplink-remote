@@ -2,7 +2,7 @@ import { X } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import type { Environment } from "../ipc/bindings/Environment";
 import { ENVIRONMENTS } from "../lib/format";
-import { serverOf, set, useStore, useText, type Pane, type PaneStatus, type State } from "../state/store";
+import { activeTab, get, serverOf, set, useStore, useText, type Pane, type PaneStatus, type State } from "../state/store";
 
 export function Tape({ environment, short }: { environment: Environment | "local"; short?: boolean }) {
   const { tape, short: brief, name } = ENVIRONMENTS[environment];
@@ -111,9 +111,15 @@ export function Modal(props: { label: string; children: ReactNode; className?: s
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const before = document.activeElement;
+    const place = () => {
+      const state = get();
+      return `${state.screen} ${activeTab(state)?.focus}`;
+    };
+    const opened = place();
     box.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     return () => {
-      if (before instanceof HTMLElement && before.isConnected) before.focus();
+      // After moving to another pane, the old terminal must not take what is typed next.
+      if (place() === opened && before instanceof HTMLElement && before.isConnected) before.focus();
     };
   }, []);
   return (
