@@ -62,6 +62,10 @@ pub trait SshConnector: Send + Sync {
 pub trait SshTransport: Send + Sync {
     async fn open_shell(&self, terminal_type: &str, size: TerminalSize) -> AppResult<Shell>;
     async fn open_files(&self) -> AppResult<Arc<dyn RemoteFiles>>;
+    /// Runs a fixed script with the server's `sh` and returns what it prints. The script goes to
+    /// the shell's input, so the account's own login shell doesn't matter. Must never be given
+    /// text from the UI.
+    async fn run_script(&self, script: &str, timeout: Duration) -> AppResult<String>;
     fn is_closed(&self) -> bool;
     /// Resolves when the transport is gone, whoever closed it.
     async fn closed(&self);

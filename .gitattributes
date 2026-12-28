@@ -2,3 +2,5 @@
 *.png binary
 *.ico binary
 *.icns binary
+# Sent to servers as they are, and a shell there would trip over Windows line ends.
+*.sh text eol=lf

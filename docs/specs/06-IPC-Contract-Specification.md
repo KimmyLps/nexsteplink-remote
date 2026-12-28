@@ -23,6 +23,7 @@
 | Terminal | `terminal_open`, `local_terminal_open`, `terminal_write`, `terminal_ack`, `terminal_resize`, `terminal_close` |
 | Files | `files_open`, `files_close`, `files_list`, `files_mkdir`, `files_rename`, `files_delete`, `local_folder_pick`, `local_folder_list` |
 | Transfer | `transfer_upload`, `transfer_download`, `transfer_resolve`, `transfer_pause`, `transfer_cancel`, `transfer_list`, `transfer_clear` |
+| Monitoring | `monitor_open`, `monitor_read`, `monitor_close`, `docker_read`, `docker_stats`, `docker_disk_use`, `docker_logs`, `docker_control` |
 | Library | `snippet_list`, `snippet_create`, `snippet_update`, `snippet_delete`, `workspace_load`, `workspace_save`, `settings_load`, `settings_save`, `history_list`, `history_activity`, `history_clear` |
 | Session | `session_list` |
 | Backup | `backup_create`, `backup_restore` |
@@ -61,6 +62,7 @@
 | ทั่วไป | `VALIDATION_FAILED`, `NOT_FOUND`, `CONFLICT`, `LIMIT_REACHED`, `CANCELLED`, `SHUTTING_DOWN`, `INTERNAL` |
 | SSH | `SSH_DNS_FAILED`, `SSH_TIMEOUT`, `SSH_UNREACHABLE`, `SSH_HOST_KEY_UNKNOWN`, `SSH_HOST_KEY_CHANGED`, `SSH_HOST_KEY_REVOKED`, `SSH_CREDENTIAL_REQUIRED`, `SSH_AUTH_FAILED`, `SSH_KEY_UNREADABLE`, `SSH_AGENT_UNAVAILABLE`, `SSH_PROTOCOL`, `SSH_CONNECTION_LOST` |
 | ไฟล์ | `SFTP_PERMISSION_DENIED`, `SFTP_NOT_FOUND`, `SFTP_UNAVAILABLE`, `SFTP_FAILED`, `TRANSFER_INTERRUPTED`, `TRANSFER_INCOMPLETE`, `LOCAL_FILE_FAILED` |
+| Monitoring | `MONITORING_UNSUPPORTED`, `DOCKER_FAILED` |
 | ข้อมูล | `DB_BUSY`, `DB_FAILED`, `BACKUP_INVALID`, `VAULT_ACCESS_DENIED`, `VAULT_UNAVAILABLE` |
 
 ## 6. การเปลี่ยนสัญญา

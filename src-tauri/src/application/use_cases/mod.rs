@@ -4,5 +4,6 @@ pub mod connections;
 pub mod credentials;
 pub mod library;
 pub mod local_files;
+pub mod monitoring;
 pub mod sessions;
 pub mod transfers;

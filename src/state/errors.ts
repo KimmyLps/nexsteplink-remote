@@ -30,6 +30,8 @@ const THAI: Record<ErrorCode, string> = {
   TRANSFER_INTERRUPTED: "การโอนถูกขัดจังหวะ โอนใหม่อีกครั้ง",
   TRANSFER_INCOMPLETE: "ไฟล์ปลายทางไม่สมบูรณ์ โอนใหม่อีกครั้ง",
   LOCAL_FILE_FAILED: "อ่านหรือเขียนไฟล์บนเครื่องนี้ไม่ได้ ตรวจสิทธิ์และพื้นที่ว่าง",
+  MONITORING_UNSUPPORTED: "ดูสถานะเครื่องได้เฉพาะเซิร์ฟเวอร์ Linux",
+  DOCKER_FAILED: "Docker ทำรายการนี้ไม่สำเร็จ",
   DB_BUSY: "ฐานข้อมูลกำลังถูกใช้อยู่ ลองอีกครั้ง",
   DB_FAILED: "บันทึกข้อมูลไม่สำเร็จ",
   BACKUP_INVALID: "ไฟล์นี้ไม่ใช่ไฟล์สำรองของ Nex Remote หรือไฟล์เสียหาย",

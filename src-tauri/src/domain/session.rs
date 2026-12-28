@@ -9,6 +9,7 @@ text_enum!(SessionKind {
     Terminal => "terminal",
     Sftp => "sftp",
     LocalTerminal => "local_terminal",
+    Monitor => "monitor",
 });
 
 /// A live session. Closed sessions are removed, so everything listed is active.
