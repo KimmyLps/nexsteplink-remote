@@ -28,6 +28,8 @@ interface Entry {
   waiting: number;
   input: string;
   sending: boolean;
+  /** Output can arrive before the session's id. Windows shells wait for the answer to theirs. */
+  opening: boolean;
   resizeTimer?: ReturnType<typeof setTimeout>;
 }
 
@@ -109,6 +111,7 @@ function create(paneId: string): Entry {
     waiting: 0,
     input: "",
     sending: false,
+    opening: false,
   };
 
   terminal.onData((data) => send(entry, data));
@@ -145,9 +148,9 @@ function entryOf(paneId: string): Entry {
 
 /** Sends one piece at a time, which keeps typing in order. */
 function send(entry: Entry, data: string): void {
-  if (!entry.sessionId) return;
+  if (!entry.sessionId && !entry.opening) return;
   entry.input += data;
-  if (entry.sending) return;
+  if (entry.sending || !entry.sessionId) return;
   entry.sending = true;
   void (async () => {
     while (entry.input && entry.sessionId) {
@@ -227,6 +230,7 @@ export const terminals = {
   /** Where Rust sends a session's output. */
   output(paneId: string): (data: Uint8Array) => void {
     const entry = entryOf(paneId);
+    Object.assign(entry, { opening: true, input: "" });
     return (data) => {
       entry.waiting += data.length;
       entry.terminal.write(data, () => {
@@ -239,8 +243,9 @@ export const terminals = {
 
   started(paneId: string, sessionId: string): void {
     const entry = entryOf(paneId);
-    Object.assign(entry, { sessionId, input: "" });
+    Object.assign(entry, { sessionId, opening: false });
     acknowledge(entry);
+    send(entry, "");
     // The window may have changed size while connecting.
     const { cols, rows } = entry.terminal;
     void ipc.resizeTerminal(sessionId, { columns: cols, rows }).catch(() => {});
@@ -249,7 +254,7 @@ export const terminals = {
   ended(paneId: string): void {
     const entry = entries.get(paneId);
     if (!entry) return;
-    Object.assign(entry, { sessionId: null, drawn: 0, input: "" });
+    Object.assign(entry, { sessionId: null, opening: false, drawn: 0, input: "" });
     // Once everything before it is drawn. Leaving the full-screen buffer also moves the cursor,
     // so it is only done when a program left it open.
     entry.terminal.write("", () => {
