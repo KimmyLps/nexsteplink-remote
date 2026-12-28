@@ -1,0 +1,140 @@
+use crate::error::{AppError, AppResult};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum Theme {
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum Accent {
+    Teal,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct AppearanceSettings {
+    pub theme: Theme,
+    pub accent: Accent,
+}
+
+impl Default for AppearanceSettings {
+    fn default() -> Self {
+        Self { theme: Theme::System, accent: Accent::Teal }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct TerminalSettings {
+    pub font_size: u16,
+    pub font_family: String,
+    pub cursor_blink: bool,
+    pub scrollback: u32,
+}
+
+impl Default for TerminalSettings {
+    fn default() -> Self {
+        Self { font_size: 13, font_family: "JetBrains Mono".into(), cursor_blink: true, scrollback: 5000 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct ConnectionSettings {
+    pub default_port: u16,
+    pub connect_timeout: u32,
+}
+
+impl Default for ConnectionSettings {
+    fn default() -> Self {
+        Self { default_port: 22, connect_timeout: 15 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct SecuritySettings {
+    pub verify_host_key: bool,
+    pub remember_credentials: bool,
+}
+
+impl Default for SecuritySettings {
+    fn default() -> Self {
+        Self { verify_host_key: true, remember_credentials: true }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct HistorySettings {
+    pub retention_days: u32,
+}
+
+impl Default for HistorySettings {
+    fn default() -> Self {
+        Self { retention_days: 30 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AppSettings {
+    pub appearance: AppearanceSettings,
+    pub terminal: TerminalSettings,
+    pub connection: ConnectionSettings,
+    pub security: SecuritySettings,
+    pub history: HistorySettings,
+}
+
+impl AppSettings {
+    pub fn validated(mut self) -> AppResult<Self> {
+        let family = super::required_text("Terminal font", &self.terminal.font_family, 80)?;
+        if family.contains(['"', '\'', ';', '{', '}', '\\']) {
+            return Err(AppError::validation("Enter a font name without quotes or symbols."));
+        }
+        self.terminal.font_family = family;
+        let in_range = [
+            ("Font size", self.terminal.font_size as u32, 8, 32),
+            ("Scrollback", self.terminal.scrollback, 0, 50_000),
+            ("Default port", self.connection.default_port as u32, 1, 65_535),
+            ("Connection timeout", self.connection.connect_timeout, 1, 300),
+            ("History retention", self.history.retention_days, 1, 3650),
+        ];
+        for (label, value, min, max) in in_range {
+            if !(min..=max).contains(&value) {
+                return Err(AppError::validation(format!("{label} must be between {min} and {max}.")));
+            }
+        }
+        if !self.security.verify_host_key {
+            return Err(AppError::validation("Host key verification can't be turned off."));
+        }
+        Ok(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_valid_and_verification_is_mandatory() {
+        assert!(AppSettings::default().validated().is_ok());
+        let mut settings = AppSettings::default();
+        settings.security.verify_host_key = false;
+        assert!(settings.validated().is_err());
+    }
+}
