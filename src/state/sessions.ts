@@ -6,6 +6,7 @@ import { asAppError, ipc } from "../ipc/client";
 import { terminals } from "../terminal/terminals";
 import { loadActivity, refreshCatalog } from "./data";
 import { attempt } from "./errors";
+import { monitorSessionClosed } from "./monitor";
 import { focusedPane, get, patchPane, say, serverOf, set, tr, type Pane, type PaneStatus, type Tab } from "./store";
 
 export const MAX_PANES = 4;
@@ -294,6 +295,7 @@ export function closePane(paneId: string): void {
 }
 
 function onSessionClosed(sessionId: string, reason: SessionCloseReason, exitCode: number | null): void {
+  monitorSessionClosed(sessionId);
   const state = get();
   const panel = Object.entries(state.panelSessions).find(([, panel]) => panel.sessionId === sessionId);
   if (panel) {

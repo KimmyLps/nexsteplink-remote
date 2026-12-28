@@ -5,6 +5,7 @@ import { ipc } from "../ipc/client";
 import { BUNDLED_FONTS, codeFont, DEFAULT_FONT } from "../lib/fonts";
 import { changeSettings, loadActivity } from "../state/data";
 import { attempt } from "../state/errors";
+import { splitCommand, type Kind } from "../terminal/shell";
 import { ask, say, useStore, useText } from "../state/store";
 import { Segments } from "./parts";
 
@@ -16,6 +17,39 @@ function Setting(props: { name: string; detail: string; children: ReactNode }) {
       <div className="ctl">{props.children}</div>
     </div>
   );
+}
+
+function Switch({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
+  const t = useText();
+  return (
+    <Segments
+      label={label}
+      value={on ? "on" : "off"}
+      options={[
+        ["on", t("เปิด", "On")],
+        ["off", t("ปิด", "Off")],
+      ]}
+      onChange={(value) => onChange(value === "on")}
+    />
+  );
+}
+
+const KIND_CLASSES: Record<Kind, string> = {
+  command: "k",
+  danger: "r",
+  flag: "m",
+  path: "b",
+  text: "y",
+  operator: "d",
+  "": "",
+};
+
+function Command({ text, colored }: { text: string; colored: boolean }) {
+  return splitCommand(text).map((piece, index) => (
+    <span key={index} className={colored ? KIND_CLASSES[piece.kind] : ""}>
+      {piece.text}
+    </span>
+  ));
 }
 
 function CodeFont({ chosen, onChoose }: { chosen: string; onChoose: (name: string) => void }) {
@@ -207,12 +241,42 @@ export function SettingsPage() {
             lineHeight: 1.5,
           }}
         >
-          <span className="g">deploy@web-01</span>:<span className="b">/var/www/shop</span>$ systemctl is-active nginx
+          <span className="g">deploy@web-01</span>:<span className="b">/var/www/shop</span>${" "}
+          <Command text="sudo systemctl restart nginx --now" colored={terminal.colorCommands} />
+          <br />
+          <span className="g">deploy@web-01</span>:<span className="b">/var/www/shop</span>${" "}
+          <Command text="systemctl is-active nginx" colored={terminal.colorCommands} />
           <br />
           <span className="g">active</span>
           <br />
           -rw-r--r-- 1 deploy www-data 80431 รายงานยอดขาย.csv
         </div>
+        <Setting
+          name={t("สีของคำสั่ง", "Command colours")}
+          detail={t(
+            "แยกสีคำสั่ง ตัวเลือก พาธ และข้อความ คำสั่งที่ลบหรือใช้สิทธิ์ root เป็นสีแดง",
+            "Commands, options, paths and text get their own colour. Commands that delete or need root are red.",
+          )}
+        >
+          <Switch
+            label={t("สีของคำสั่ง", "Command colours")}
+            on={terminal.colorCommands}
+            onChange={(colorCommands) => setTerminal({ colorCommands })}
+          />
+        </Setting>
+        <Setting
+          name={t("แนะนำจากคำสั่งที่เคยใช้", "Suggest from past commands")}
+          detail={t(
+            "กดลูกศรขวาเพื่อเติม จำแยกตามเซิร์ฟเวอร์ และลืมเมื่อปิดโปรแกรม",
+            "Press the right arrow to fill in. Kept per server and forgotten when the app closes.",
+          )}
+        >
+          <Switch
+            label={t("แนะนำจากคำสั่งที่เคยใช้", "Suggest from past commands")}
+            on={terminal.suggestCommands}
+            onChange={(suggestCommands) => setTerminal({ suggestCommands })}
+          />
+        </Setting>
         <Setting
           name={t("เก็บประวัติการเชื่อมต่อ", "Keep connection history")}
           detail={t("เก็บเฉพาะเวลาและผลการเชื่อมต่อ ไม่เก็บคำสั่งที่พิมพ์", "Times and results only, never what you type")}
@@ -235,14 +299,10 @@ export function SettingsPage() {
           name={t("เคอร์เซอร์กะพริบ", "Blinking cursor")}
           detail={t("ปิดไว้ถ้ารบกวนสายตา", "Turn it off if it distracts you")}
         >
-          <Segments
+          <Switch
             label={t("เคอร์เซอร์กะพริบ", "Blinking cursor")}
-            value={terminal.cursorBlink ? "on" : "off"}
-            options={[
-              ["on", t("เปิด", "On")],
-              ["off", t("ปิด", "Off")],
-            ]}
-            onChange={(value) => setTerminal({ cursorBlink: value === "on" })}
+            on={terminal.cursorBlink}
+            onChange={(cursorBlink) => setTerminal({ cursorBlink })}
           />
         </Setting>
         <Setting

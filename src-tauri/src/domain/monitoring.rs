@@ -2,14 +2,36 @@
 //!
 //! Anything missing or unreadable becomes `None` or an empty list, never a made-up value.
 
-use super::report::Sections;
-use serde::Serialize;
+use super::{ids::ServerId, report::Sections};
+use crate::error::{AppError, AppResult};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use ts_rs::TS;
 
 /// How many processes to keep for each of "most CPU" and "most memory".
 const TOP_PROCESSES: usize = 15;
 const SECTOR_BYTES: u64 = 512;
+
+/// Whether to watch a server, and how often. Off until the user turns it on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MonitoringPreference {
+    pub server_id: ServerId,
+    pub enabled: bool,
+    pub interval_seconds: u32,
+}
+
+impl MonitoringPreference {
+    pub fn validated(self) -> AppResult<Self> {
+        if !(2..=3600).contains(&self.interval_seconds) {
+            return Err(AppError::validation(
+                "Readings can be 2 seconds to 1 hour apart.",
+            ));
+        }
+        Ok(self)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

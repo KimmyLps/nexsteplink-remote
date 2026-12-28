@@ -1,13 +1,15 @@
-import { CodeXml, Columns2, FolderOpen, Power, RadioTower, X } from "lucide-react";
+import { Activity, Box, CodeXml, Columns2, FolderOpen, Power, RadioTower, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { ENVIRONMENTS } from "../lib/format";
 import { closePane, connect, disconnect, focusPane, openBeside, serverName } from "../state/sessions";
+import { openMonitor } from "../state/monitor";
 import { activeTab, set, useStore, useText, type Pane } from "../state/store";
 import { terminals } from "../terminal/terminals";
 import { Broadcast } from "./Broadcast";
 import { ConnectPanel } from "./ConnectPanel";
 import { FilesPanel } from "./FilesPanel";
 import { FilesView } from "./FilesView";
+import { MonitorStrip } from "./MonitorStrip";
 import { environmentOf, IconButton, Led, useServer } from "./parts";
 import { SnippetPanel } from "./SnippetsPage";
 
@@ -30,6 +32,7 @@ export function Workspace() {
       </div>
     );
   }
+  const server = panes[tab.focus]?.serverId;
   const toggle = (name: "files" | "snippets") => set({ dock: dock === name ? null : name });
   return (
     <>
@@ -60,6 +63,16 @@ export function Workspace() {
         >
           <RadioTower size={19} />
         </IconButton>
+        {server && (
+          <>
+            <IconButton label={t("สถานะเครื่อง", "Monitor")} onClick={() => openMonitor(server, "overview")}>
+              <Activity size={19} />
+            </IconButton>
+            <IconButton label="Docker" onClick={() => openMonitor(server, "docker")}>
+              <Box size={19} />
+            </IconButton>
+          </>
+        )}
       </div>
     </>
   );
@@ -109,6 +122,7 @@ function PaneFrame({ pane, focused, last }: { pane: Pane; focused: boolean; last
         </IconButton>
       </div>
       {isTerminal && <TerminalScreen paneId={pane.id} hidden={!showsTerminal} focused={focused && pane.status === "ready"} />}
+      {isTerminal && server && pane.status === "ready" && <MonitorStrip server={server.id} paneId={pane.id} />}
       {!showsTerminal && <ConnectPanel pane={pane} />}
       {pane.status === "closed" && isTerminal && <EndedBar pane={pane} />}
     </section>

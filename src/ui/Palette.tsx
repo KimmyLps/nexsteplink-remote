@@ -6,8 +6,9 @@ import { ENVIRONMENTS } from "../lib/format";
 import { fillVariables, isMissingValues } from "../lib/snippets";
 import { parseSshCommand } from "../lib/ssh-command";
 import { insertCommand } from "../state/commands";
+import { openMonitor } from "../state/monitor";
 import { openBeside, openServer, showTab } from "../state/sessions";
-import { get, searchText, set, useStore, useText, type State } from "../state/store";
+import { focusedPane, get, searchText, serverOf, set, useStore, useText, type State } from "../state/store";
 import { closeOverlays, CloseButton, Modal, Tape } from "./parts";
 import { switchTheme } from "./Shell";
 
@@ -71,6 +72,8 @@ function useItems(query: string, light: boolean): Item[] {
     if (tab) showTab(tab.id);
     set({ broadcasting: true, palette: false });
   };
+  const focused = focusedPane(state)?.serverId;
+  const machine = focused ? serverOf(state, focused) : undefined;
   const actions: [string, string, string, () => void, (() => void)?][] = [
     [
       "local",
@@ -117,6 +120,18 @@ function useItems(query: string, light: boolean): Item[] {
       },
     ],
   ];
+  if (machine) {
+    const { id, name } = machine;
+    actions.unshift(
+      [
+        "monitor",
+        t(`ดูสถานะ ${name}`, `Monitor ${name}`),
+        "monitor cpu memory disk network ram สถานะ",
+        () => openMonitor(id, "overview"),
+      ],
+      ["docker", t(`Docker บน ${name}`, `Docker on ${name}`), "docker container image volume", () => openMonitor(id, "docker")],
+    );
+  }
   const actionItems = actions
     .filter(([key, name, words]) => (tabs.length || key !== "broadcast") && matches(`${name} ${words}`, query))
     .map(([key, name, , run, beside]): Item => ({

@@ -42,6 +42,8 @@
     "transfer_cancel",
     "transfer_list",
     "transfer_clear",
+    "monitoring_load",
+    "monitoring_save",
     "monitor_open",
     "monitor_read",
     "monitor_close",

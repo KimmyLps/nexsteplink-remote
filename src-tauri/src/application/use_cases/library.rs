@@ -2,12 +2,13 @@
 
 use crate::{
     application::ports::{
-        HistoryRepository, SettingsRepository, SnippetRepository, TransferRepository,
-        WorkspaceRepository,
+        HistoryRepository, MonitoringRepository, SettingsRepository, SnippetRepository,
+        TransferRepository, WorkspaceRepository,
     },
     domain::{
         history::{Activity, HistoryEntry},
         ids::SnippetId,
+        monitoring::MonitoringPreference,
         now_ms,
         settings::AppSettings,
         snippet::{Snippet, SnippetInput},
@@ -25,6 +26,7 @@ pub struct LibraryService {
     pub workspace: Arc<dyn WorkspaceRepository>,
     pub history: Arc<dyn HistoryRepository>,
     pub transfers: Arc<dyn TransferRepository>,
+    pub monitoring: Arc<dyn MonitoringRepository>,
 }
 
 impl LibraryService {
@@ -58,6 +60,14 @@ impl LibraryService {
         self.settings.save(&settings).await?;
         self.prune(&settings).await?;
         Ok(settings)
+    }
+
+    pub async fn monitoring(&self) -> AppResult<Vec<MonitoringPreference>> {
+        self.monitoring.list().await
+    }
+
+    pub async fn save_monitoring(&self, preference: MonitoringPreference) -> AppResult<()> {
+        self.monitoring.save(&preference.validated()?).await
     }
 
     pub async fn load_tabs(&self) -> AppResult<Vec<WorkspaceTab>> {

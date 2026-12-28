@@ -7,13 +7,19 @@ import type { AppEvent } from "./bindings/AppEvent";
 import type { AppSettings } from "./bindings/AppSettings";
 import type { Catalog } from "./bindings/Catalog";
 import type { ConflictChoice } from "./bindings/ConflictChoice";
+import type { ContainerAction } from "./bindings/ContainerAction";
+import type { ContainerStats } from "./bindings/ContainerStats";
 import type { DeletedGroup } from "./bindings/DeletedGroup";
 import type { DeletedTag } from "./bindings/DeletedTag";
+import type { DockerDiskUse } from "./bindings/DockerDiskUse";
+import type { DockerReport } from "./bindings/DockerReport";
 import type { FilesOpened } from "./bindings/FilesOpened";
 import type { HostTrustView } from "./bindings/HostTrustView";
 import type { LocalEntry } from "./bindings/LocalEntry";
 import type { LocalFolder } from "./bindings/LocalFolder";
 import type { LocalPlace } from "./bindings/LocalPlace";
+import type { MonitoringPreference } from "./bindings/MonitoringPreference";
+import type { MonitorSnapshot } from "./bindings/MonitorSnapshot";
 import type { OpenRequest } from "./bindings/OpenRequest";
 import type { RemoteEntry } from "./bindings/RemoteEntry";
 import type { SavedServer } from "./bindings/SavedServer";
@@ -102,6 +108,19 @@ export const ipc = {
   cancelTransfer: (id: string) => invoke<void>("transfer_cancel", { id }),
   listTransfers: () => invoke<TransferJob[]>("transfer_list"),
   clearTransfers: () => invoke<void>("transfer_clear"),
+
+  loadMonitoring: () => invoke<MonitoringPreference[]>("monitoring_load"),
+  saveMonitoring: (preference: MonitoringPreference) => invoke<void>("monitoring_save", { preference }),
+  openMonitor: (request: OpenRequest) => invoke<string>("monitor_open", { request }),
+  readMonitor: (sessionId: string) => invoke<MonitorSnapshot>("monitor_read", { sessionId }),
+  closeMonitor: (sessionId: string) => invoke<void>("monitor_close", { sessionId }),
+  readDocker: (sessionId: string) => invoke<DockerReport>("docker_read", { sessionId }),
+  readDockerStats: (sessionId: string) => invoke<ContainerStats[]>("docker_stats", { sessionId }),
+  readDockerDiskUse: (sessionId: string) => invoke<DockerDiskUse>("docker_disk_use", { sessionId }),
+  readDockerLogs: (sessionId: string, containerId: string, lines: number) =>
+    invoke<string>("docker_logs", { sessionId, containerId, lines }),
+  controlContainer: (sessionId: string, containerId: string, action: ContainerAction) =>
+    invoke<void>("docker_control", { sessionId, containerId, action }),
 
   listSnippets: () => invoke<Snippet[]>("snippet_list"),
   createSnippet: (input: SnippetInput) => invoke<Snippet>("snippet_create", { input }),
