@@ -14,6 +14,7 @@ use std::{sync::Arc, time::Duration};
 use tokio_util::sync::CancellationToken;
 
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+const MAX_SCRIPT_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 
 pub(super) struct RusshTransport {
     handle: Handle<Handler>,
@@ -103,6 +104,49 @@ impl SshTransport for RusshTransport {
         Ok(Arc::new(
             SftpFiles::start(channel.into_stream(), self.timeout).await?,
         ))
+    }
+
+    async fn run_script(&self, script: &str, timeout: Duration) -> AppResult<String> {
+        let mut channel = self.within(self.handle.channel_open_session()).await?;
+        self.within(channel.exec(true, "/bin/sh")).await?;
+        let refused = || {
+            AppError::new(
+                ErrorCode::SshProtocol,
+                "This account isn't allowed to run commands.",
+            )
+        };
+        self.accepted(&mut channel, refused).await?;
+        let work = async {
+            // A server without `sh` closes the channel before reading any of this.
+            let _ = channel.data(script.as_bytes()).await;
+            let _ = channel.eof().await;
+            let mut output = Vec::new();
+            loop {
+                match channel.wait().await {
+                    Some(ChannelMsg::Data { data }) => {
+                        output.extend_from_slice(&data);
+                        if output.len() > MAX_SCRIPT_OUTPUT_BYTES {
+                            return Err(AppError::new(
+                                ErrorCode::LimitReached,
+                                "The server sent more than Nex Remote can show.",
+                            ));
+                        }
+                    }
+                    Some(ChannelMsg::Close) => break,
+                    None if self.is_closed() => {
+                        return Err(ssh_error(russh::Error::Disconnect));
+                    }
+                    None => break,
+                    Some(_) => {}
+                }
+            }
+            Ok(String::from_utf8_lossy(&output).into_owned())
+        };
+        let result = tokio::time::timeout(timeout, work)
+            .await
+            .unwrap_or_else(|_| Err(timed_out()));
+        let _ = tokio::time::timeout(CLOSE_TIMEOUT, channel.close()).await;
+        result
     }
 
     fn is_closed(&self) -> bool {

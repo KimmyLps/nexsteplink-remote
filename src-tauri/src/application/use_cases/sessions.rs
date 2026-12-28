@@ -1,6 +1,9 @@
 //! Terminal, local terminal and file sessions.
 
-use super::connections::{ConnectionService, ManagedConnection, OpenRequest, lock};
+use super::{
+    connections::{ConnectionService, ManagedConnection, OpenRequest, lock},
+    monitoring::MonitorAccess,
+};
 use crate::{
     application::{config::CoreConfig, lifecycle::Lifecycle, ports::*},
     domain::{
@@ -71,6 +74,7 @@ enum Body {
         flow: Arc<Flow>,
     },
     Files(FileAccess),
+    Monitor(Arc<MonitorAccess>),
 }
 
 #[derive(Clone)]
@@ -198,17 +202,35 @@ impl SessionService {
             Some(connection.server.id),
             Body::Files(access),
         )?;
-        let (service, cancel, session_id) = (self.clone(), session.cancel.clone(), session.view.id);
-        let transport = connection.transport.clone();
-        drop(connection);
+        self.watch(&session, connection.transport.clone());
+        Ok(FilesOpened {
+            session_id: session.view.id,
+            home,
+        })
+    }
+
+    /// Opens a session that reads the server's state and its containers.
+    pub async fn open_monitor(self: &Arc<Self>, request: OpenRequest) -> AppResult<SessionId> {
+        self.check_capacity()?;
+        let connection = self.connections.acquire(request).await?;
+        let (server_id, transport) = (connection.server.id, connection.transport.clone());
+        let access = Arc::new(MonitorAccess::new(connection));
+        let session =
+            self.register(SessionKind::Monitor, Some(server_id), Body::Monitor(access))?;
+        self.watch(&session, transport);
+        Ok(session.view.id)
+    }
+
+    /// Ends a session without a shell when the user closes it or its connection drops.
+    fn watch(self: &Arc<Self>, session: &Session, transport: Arc<dyn SshTransport>) {
+        let (service, cancel, id) = (self.clone(), session.cancel.clone(), session.view.id);
         self.lifecycle.spawn(async move {
             let reason = tokio::select! {
                 () = cancel.cancelled() => SessionCloseReason::Closed,
                 () = transport.closed() => SessionCloseReason::ConnectionLost,
             };
-            service.finish(session_id, reason, None);
+            service.finish(id, reason, None);
         });
-        Ok(FilesOpened { session_id, home })
     }
 
     fn check_capacity(&self) -> AppResult<()> {
@@ -286,7 +308,7 @@ impl SessionService {
     pub async fn resize(&self, id: SessionId, size: TerminalSize) -> AppResult<()> {
         match &self.session(id)?.body {
             Body::Shell { writer, .. } => writer.resize(size).await,
-            Body::Files(_) => Err(AppError::not_found("terminal")),
+            _ => Err(AppError::not_found("terminal")),
         }
     }
 
@@ -301,7 +323,14 @@ impl SessionService {
     pub fn file_access(&self, id: SessionId) -> AppResult<FileAccess> {
         match &self.session(id)?.body {
             Body::Files(access) => Ok(access.clone()),
-            Body::Shell { .. } => Err(AppError::not_found("file session")),
+            _ => Err(AppError::not_found("file session")),
+        }
+    }
+
+    pub fn monitor_access(&self, id: SessionId) -> AppResult<Arc<MonitorAccess>> {
+        match &self.session(id)?.body {
+            Body::Monitor(access) => Ok(access.clone()),
+            _ => Err(AppError::not_found("monitoring session")),
         }
     }
 

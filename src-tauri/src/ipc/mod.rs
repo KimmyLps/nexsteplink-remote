@@ -6,6 +6,7 @@ mod connection;
 mod data;
 mod dialogs;
 mod files;
+mod monitoring;
 mod terminal;
 
 use crate::{app::AppState, events::Subscription};
@@ -62,6 +63,14 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         files::transfer_cancel,
         files::transfer_list,
         files::transfer_clear,
+        monitoring::monitor_open,
+        monitoring::monitor_read,
+        monitoring::monitor_close,
+        monitoring::docker_read,
+        monitoring::docker_stats,
+        monitoring::docker_disk_use,
+        monitoring::docker_logs,
+        monitoring::docker_control,
         data::snippet_list,
         data::snippet_create,
         data::snippet_update,

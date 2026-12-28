@@ -653,3 +653,27 @@ async fn a_silent_server_times_out_or_can_be_cancelled() {
     seen.sort();
     assert_eq!(seen, ["cancelled", "failed"]);
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn reads_the_state_of_a_linux_server() {
+    let (mut app, _ssh, server) = ready().await;
+    let sessions = &app.state.sessions;
+    let id = sessions.open_monitor(request(server, None)).await.unwrap();
+    let access = sessions.monitor_access(id).unwrap();
+    let first = access.snapshot().await.unwrap();
+    assert!(first.cpu.is_none() && first.core_count > 0);
+    assert!(first.memory.unwrap().total > 0);
+    assert!(!first.hostname.is_empty() && first.processes.total > 1);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let second = access.snapshot().await.unwrap();
+    let cpu = second.cpu.unwrap();
+    assert_eq!(cpu.cores.len(), second.core_count);
+    assert!((0.0..=100.0).contains(&cpu.total));
+    assert!(second.uptime_seconds > first.uptime_seconds);
+    // Whether or not Docker is installed here, the answer must be understood.
+    access.docker_report().await.unwrap();
+    drop(access);
+    sessions.close(id);
+    assert_eq!(closed(&mut app, id).await.0, SessionCloseReason::Closed);
+}

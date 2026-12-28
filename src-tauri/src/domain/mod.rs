@@ -1,10 +1,13 @@
 //! Entities, value objects and policies. No dependency on Tauri, SQLite, SSH or React.
 
 pub mod connection;
+pub mod containers;
 pub mod history;
 pub mod host_trust;
 pub mod ids;
+pub mod monitoring;
 pub mod path;
+pub mod report;
 pub mod secret;
 pub mod server;
 pub mod session;

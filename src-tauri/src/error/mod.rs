@@ -34,6 +34,8 @@ pub enum ErrorCode {
     TransferInterrupted,
     TransferIncomplete,
     LocalFileFailed,
+    MonitoringUnsupported,
+    DockerFailed,
     DbBusy,
     DbFailed,
     BackupInvalid,
