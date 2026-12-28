@@ -7,5 +7,18 @@ export default defineConfig(
   tseslint.configs.recommendedTypeChecked,
   hooks.configs.flat.recommended,
   { languageOptions: { parserOptions: { projectService: true } } },
-  { rules: { "@typescript-eslint/no-unused-vars": ["error", { ignoreRestSiblings: true }] } },
+  {
+    rules: {
+      "@typescript-eslint/no-unused-vars": ["error", { ignoreRestSiblings: true }],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.name=/^use(Layout)?Effect$/] > ArrowFunctionExpression[expression=true][body.type!='ArrowFunctionExpression']",
+          message:
+            "Use braces. React runs what an effect returns as its cleanup, and new Chromium versions return a promise from calls such as scrollIntoView.",
+        },
+      ],
+    },
+  },
 );
