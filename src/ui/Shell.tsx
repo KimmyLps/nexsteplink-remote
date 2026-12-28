@@ -118,7 +118,7 @@ export function StatusBar({ light }: { light: boolean }) {
     Object.values(state.panes).flatMap((pane) => (pane.status === "ready" && pane.serverId ? pane.serverId : [])),
   ).size;
   const open = Object.values(state.transfers).filter(isOpenTransfer);
-  let text = t(`เชื่อมต่ออยู่ ${connected} เซิร์ฟเวอร์`, `${connected} servers connected`);
+  let text = t(`เชื่อมต่ออยู่ ${connected} เซิร์ฟเวอร์`, connected === 1 ? "1 server connected" : `${connected} servers connected`);
   if (server) text = `${server.username}@${server.hostname}`;
   else if (pane) text = t("เทอร์มินัลของเครื่องนี้", "Terminal on this computer");
   const environment = pane && environmentOf(state, pane.serverId);

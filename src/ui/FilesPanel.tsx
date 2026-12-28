@@ -124,7 +124,7 @@ export function FilesPanel() {
               )}
             </p>
           )}
-          <button className="btn" onClick={() => serverId && openServer(serverId, "files")}>
+          <button className="btn" onClick={() => serverId && openServer(serverId, "files", path)}>
             {t("เปิดแบบสองฝั่ง", "Open two-pane view")}
           </button>
         </div>

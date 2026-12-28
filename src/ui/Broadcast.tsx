@@ -59,7 +59,7 @@ export function Broadcast({ panes }: { panes: Pane[] }) {
           <span className="grow" style={{ minWidth: 200 }}>
             {t(
               `กำลังจะรันบน Production ${production.length} เครื่อง:`,
-              `About to run on ${production.length} Production servers:`,
+              `About to run on Production (${production.length}):`,
             )}{" "}
             <span className="mono">{command}</span>
           </span>

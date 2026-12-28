@@ -24,20 +24,20 @@ pub enum ConnectionState {
 impl ConnectionState {
     pub fn can_become(self, next: Self) -> bool {
         use ConnectionState::*;
-        match (self, next) {
+        matches!(
+            (self, next),
             (Disconnected, Resolving)
-            | (Resolving, Connecting)
-            | (Connecting, VerifyingHost)
-            | (VerifyingHost, Authenticating)
-            | (Authenticating, Ready)
-            | (Ready, Closing | Closed)
-            | (Closing, Closed) => true,
-            (
-                Disconnected | Resolving | Connecting | VerifyingHost | Authenticating,
-                Failed { .. } | Closed,
-            ) => true,
-            _ => false,
-        }
+                | (Resolving, Connecting)
+                | (Connecting, VerifyingHost)
+                | (VerifyingHost, Authenticating)
+                | (Authenticating, Ready)
+                | (Ready, Closing | Closed)
+                | (Closing, Closed)
+                | (
+                    Disconnected | Resolving | Connecting | VerifyingHost | Authenticating,
+                    Failed { .. } | Closed,
+                )
+        )
     }
 }
 

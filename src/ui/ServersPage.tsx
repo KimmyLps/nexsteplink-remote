@@ -42,7 +42,7 @@ function ActivityBars({ activity }: { activity: ServerActivity | undefined }) {
     else paths.quiet += `M${x} 20v-2`;
   });
   return (
-    <svg width="128" height="22" viewBox="0 0 120 22" role="img" aria-label={activityText(activity)}>
+    <svg style={{ width: "100%", maxWidth: 128, display: "block" }} viewBox="0 0 120 22" role="img" aria-label={activityText(activity)}>
       <title>{activityText(activity)}</title>
       <path d={paths.quiet} stroke="var(--line)" strokeWidth="2.5" />
       <path d={paths.connected} stroke="var(--acc)" strokeWidth="2.5" />
@@ -138,7 +138,7 @@ export function ServersPage() {
                 {resting.map((tab) => tab.title).join(", ")}{" "}
                 {t(
                   `รวม ${restingPanes.length} การเชื่อมต่อ เปิดแท็บเดิมไว้ให้แล้ว`,
-                  `(${restingPanes.length} connections). Your tabs are already in place.`,
+                  `(connections: ${restingPanes.length}). Your tabs are already in place.`,
                 )}
               </p>
             </div>
@@ -174,11 +174,11 @@ export function ServersPage() {
           <table className="tb">
             <thead>
               <tr>
-                <th scope="col" style={{ width: "29%" }}>{t("ชื่อ", "Name")}</th>
-                <th scope="col" style={{ width: "13%" }}>{t("สภาพแวดล้อม", "Environment")}</th>
-                <th scope="col" style={{ width: "23%" }}>{t("โฮสต์", "Host")}</th>
-                <th scope="col" style={{ width: "17%" }}>{t("การเชื่อมต่อ 30 วัน", "Last 30 days")}</th>
-                <th scope="col" style={{ width: "18%" }} aria-label={t("คำสั่ง", "Actions")} />
+                <th scope="col" style={{ width: "22%" }}>{t("ชื่อ", "Name")}</th>
+                <th scope="col" style={{ width: "16%" }}>{t("สภาพแวดล้อม", "Environment")}</th>
+                <th scope="col" style={{ width: "24%" }}>{t("โฮสต์", "Host")}</th>
+                <th scope="col" style={{ width: "18%" }}>{t("การเชื่อมต่อ 30 วัน", "Last 30 days")}</th>
+                <th scope="col" style={{ width: "20%" }} aria-label={t("คำสั่ง", "Actions")} />
               </tr>
             </thead>
             <tbody>
@@ -199,7 +199,7 @@ export function ServersPage() {
                     <td>
                       <Tape environment={server.environment} />
                     </td>
-                    <td className="mono" style={{ fontSize: 12.5 }}>{server.hostname}</td>
+                    <td className="mono" style={{ fontSize: 12.5 }} title={server.hostname}>{server.hostname}</td>
                     <td>
                       <ActivityBars activity={activity.get(server.id)} />
                     </td>
