@@ -11,7 +11,8 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use ts_rs::TS;
 
 pub enum AuthMaterial {
-    Password(Secret),
+    /// `None` when nothing was typed or saved; the user is asked once the server is verified.
+    Password(Option<Secret>),
     PrivateKey {
         path: PathBuf,
         passphrase: Option<Secret>,

@@ -112,9 +112,6 @@ impl SshConnector for RusshConnector {
         request: ConnectRequest,
         observer: Arc<dyn ConnectObserver>,
     ) -> AppResult<Arc<dyn SshTransport>> {
-        // Problems with a local key surface before anything is sent.
-        let credentials = auth::prepare(request.auth).await?;
-
         observer.state(ConnectionState::Resolving)?;
         let lookup = lookup_host((request.hostname.as_str(), request.port));
         let addresses: Vec<SocketAddr> = match tokio::time::timeout(request.timeout, lookup).await {
@@ -158,6 +155,8 @@ impl SshConnector for RusshConnector {
         let mut handle = connected.map_err(ssh_error)?;
 
         observer.state(ConnectionState::Authenticating)?;
+        // Only now, so the user is never asked for a secret on behalf of an unverified server.
+        let credentials = auth::prepare(request.auth).await?;
         auth::authenticate(
             &mut handle,
             &request.username,

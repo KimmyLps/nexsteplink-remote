@@ -38,6 +38,7 @@ fn logs_in_with_the_right_key_among_the_agents_keys() {
         eventually("the agent", || socket.exists()).await;
         let app = TestApp::start().await;
         let server = app.add_server(ssh.port, AuthMethod::Agent, None).await;
+        app.trust(server, None).await;
         let connect = || async {
             app.state
                 .connections
@@ -61,7 +62,6 @@ fn logs_in_with_the_right_key_among_the_agents_keys() {
             assert!(added.success());
         };
         add("other");
-        app.trust(server, None).await;
         assert_eq!(connect().await.unwrap_err().code, ErrorCode::SshAuthFailed);
         add("user");
         connect().await.unwrap();

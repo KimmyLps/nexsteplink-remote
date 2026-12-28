@@ -126,6 +126,7 @@ async fn a_password_is_saved_only_after_it_works() {
     let server = app
         .add_server(serve(Mode::Password).await, AuthMethod::Password, None)
         .await;
+    app.trust(server, None).await;
     let error = app
         .state
         .connections
@@ -134,7 +135,6 @@ async fn a_password_is_saved_only_after_it_works() {
         .err()
         .unwrap();
     assert_eq!(error.code, ErrorCode::SshCredentialRequired);
-    app.trust(server, Some("wrong")).await;
 
     let attempt = |secret| {
         let mut attempt = request(server, Some(secret));
@@ -154,6 +154,22 @@ async fn a_password_is_saved_only_after_it_works() {
         .await
         .map(drop)
         .unwrap();
+
+    app.vault
+        .unavailable
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let error = app
+        .state
+        .connections
+        .acquire(request(server, None))
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(
+        error.code,
+        ErrorCode::SshCredentialRequired,
+        "a locked vault only means asking"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

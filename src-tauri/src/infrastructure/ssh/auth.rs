@@ -33,7 +33,9 @@ pub(super) enum Credentials {
 
 pub(super) async fn prepare(auth: AuthMaterial) -> AppResult<Credentials> {
     Ok(match auth {
-        AuthMaterial::Password(password) => Credentials::Password(password),
+        AuthMaterial::Password(password) => Credentials::Password(
+            password.ok_or_else(|| AppError::credential_required(CredentialKind::Password))?,
+        ),
         AuthMaterial::KeyboardInteractive => Credentials::KeyboardInteractive,
         AuthMaterial::PrivateKey { path, passphrase } => {
             // Decrypting a key is deliberately slow, so keep it off the async threads.

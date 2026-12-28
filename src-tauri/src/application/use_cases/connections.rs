@@ -12,7 +12,7 @@ use crate::{
         secret::Secret,
         server::{AuthMethod, ServerProfile},
     },
-    error::{AppError, AppResult, CredentialKind, ErrorCode, ErrorDetails},
+    error::{AppError, AppResult, ErrorCode, ErrorDetails},
     events::{AuthPromptEvent, ConnectionStateChanged, EventBody, EventBus, PromptField},
 };
 use async_trait::async_trait;
@@ -347,16 +347,17 @@ impl ConnectionService {
         let secret = match (typed, server.auth_method) {
             (Some(secret), _) => Some(secret),
             (None, AuthMethod::Password | AuthMethod::PrivateKey) => {
-                self.credentials
-                    .read(server.credential_ref.as_deref())
-                    .await?
+                let saved = self.credentials.read(server.credential_ref.as_deref());
+                saved.await.unwrap_or_else(|error| {
+                    // The user can still type it, so a locked vault doesn't block the server.
+                    tracing::warn!(code = ?error.code, "saved credential could not be read");
+                    None
+                })
             }
             (None, _) => None,
         };
         Ok(match server.auth_method {
-            AuthMethod::Password => AuthMaterial::Password(
-                secret.ok_or_else(|| AppError::credential_required(CredentialKind::Password))?,
-            ),
+            AuthMethod::Password => AuthMaterial::Password(secret),
             AuthMethod::PrivateKey => AuthMaterial::PrivateKey {
                 path: server
                     .identity_path

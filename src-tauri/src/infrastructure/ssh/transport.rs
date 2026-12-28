@@ -81,7 +81,11 @@ impl SshTransport for RusshTransport {
         self.accepted(&mut channel, refused).await?;
         let (reader, writer) = channel.split();
         Ok(Shell {
-            reader: Box::new(Reader(reader)),
+            reader: Box::new(Reader {
+                channel: reader,
+                received: Vec::new(),
+                taken: 0,
+            }),
             writer: Arc::new(Writer(writer)),
         })
     }
@@ -121,15 +125,28 @@ impl SshTransport for RusshTransport {
     }
 }
 
-struct Reader(ChannelReadHalf);
+/// Largest piece of output handed on at once.
+const MAX_PIECE_BYTES: usize = 32 * 1024;
+
+struct Reader {
+    channel: ChannelReadHalf,
+    /// Output already received but not handed on. `russh` merges data that arrives while nobody
+    /// is reading, so one message can be as large as the whole channel window.
+    received: Vec<u8>,
+    taken: usize,
+}
 
 #[async_trait]
 impl ShellReader for Reader {
     async fn next(&mut self) -> Option<ShellEvent> {
         loop {
-            match self.0.wait().await? {
+            if let Some(piece) = self.received[self.taken..].chunks(MAX_PIECE_BYTES).next() {
+                self.taken += piece.len();
+                return Some(ShellEvent::Output(piece.to_vec()));
+            }
+            match self.channel.wait().await? {
                 ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
-                    return Some(ShellEvent::Output(data.to_vec()));
+                    (self.received, self.taken) = (data.to_vec(), 0);
                 }
                 ChannelMsg::ExitStatus { exit_status } => {
                     return Some(ShellEvent::Exit(Some(exit_status)));
