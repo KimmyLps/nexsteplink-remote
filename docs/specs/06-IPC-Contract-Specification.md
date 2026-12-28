@@ -1,0 +1,66 @@
+# Nex Remote — IPC Contract Specification
+
+- **Document ID:** NR-IPC-006
+- **Version:** 0.1.0 (short draft)
+- **Status:** Draft for review
+- **Related:** NR-ARCH-001, NR-RUST-003, NR-SSH-004, NR-SEC-007
+
+## 1. หลักการ
+
+- คำสั่งแคบและมีชนิดชัดเจน ไม่มีคำสั่งรัน shell หรืออ่านไฟล์แบบทั่วไป
+- ชนิด TypeScript สร้างจาก Rust ด้วย `ts-rs` จึงไม่เขียนซ้ำสองที่
+- Rust ตรวจ input ทุกคำสั่ง และ capability อนุญาตทีละคำสั่ง
+- field ใช้ camelCase, id เป็น UUID, เวลาเป็น epoch milliseconds
+- หน้าต่างเลือกไฟล์เปิดจาก Rust UI ไม่ส่ง path ในเครื่องสำหรับ upload, download หรือ backup
+
+## 2. คำสั่ง
+
+| กลุ่ม | คำสั่ง |
+|---|---|
+| Catalog | `catalog_load`, `server_create`, `server_update`, `server_delete`, `group_create`, `group_update`, `group_delete`, `tag_create`, `tag_update`, `tag_delete`, `identity_pick` |
+| Connection | `connection_cancel`, `auth_prompt_respond`, `host_key_trust`, `host_key_list`, `host_key_delete` |
+| Terminal | `terminal_open`, `terminal_write`, `terminal_ack`, `terminal_resize`, `terminal_close` |
+| Files | `files_open`, `files_close`, `files_list`, `files_mkdir`, `files_rename`, `files_delete` |
+| Transfer | `transfer_upload`, `transfer_download`, `transfer_resolve`, `transfer_cancel`, `transfer_list`, `transfer_clear` |
+| Library | `snippet_list`, `snippet_create`, `snippet_update`, `snippet_delete`, `workspace_load`, `workspace_save`, `settings_load`, `settings_save`, `history_list`, `history_clear` |
+| Session | `session_list` |
+| Backup | `backup_create`, `backup_restore` |
+
+## 3. ลำดับการเชื่อมต่อ
+
+`terminal_open` และ `files_open` รับ `serverId`, `attemptId`, `secret` (ถ้ามี) และ `remember`
+
+1. UI สร้าง `attemptId` และเรียกคำสั่ง
+2. Rust ส่ง `connection.state_changed` ตาม `attemptId`
+3. ถ้าต้องการข้อมูลเพิ่ม คำสั่งจบด้วย `SSH_CREDENTIAL_REQUIRED` หรือ `SSH_HOST_KEY_*` พร้อม `details` UI ถามผู้ใช้แล้วเรียกใหม่
+4. prompt จาก server เช่น OTP มาทาง `auth.prompt` และตอบด้วย `auth_prompt_respond` ระหว่างที่คำสั่งเดิมยังรออยู่
+5. `connection_cancel` เรียกซ้ำได้โดยไม่เกิดข้อผิดพลาด
+
+## 4. Event
+
+ทุก event ส่งบนช่อง `app-event` ช่องเดียว ในรูป `{ eventId, eventType, occurredAt, payload }`
+
+| `eventType` | ใช้เมื่อ |
+|---|---|
+| `connection.state_changed` | สถานะของ attempt เปลี่ยน |
+| `auth.prompt` | server ถามข้อมูลล็อกอินเพิ่ม |
+| `session.created`, `session.closed` | session เริ่มหรือจบ |
+| `transfer.updated` | สถานะหรือความคืบหน้าของการโอนเปลี่ยน |
+| `events.missed` | UI รับไม่ทัน ต้องเรียก `session_list` และ `transfer_list` ใหม่ |
+
+คิวจำกัด 1,024 event เนื้อหาใน terminal ไม่ผ่าน event แต่ใช้ Tauri `Channel` แบบไบต์ของแต่ละ session
+
+## 5. ข้อผิดพลาด
+
+`{ code, message, retryable, details }` โดย `code` คงที่ ส่วน `message` แสดงให้ผู้ใช้ได้ ข้อความดิบจากไลบรารีอยู่เฉพาะใน log
+
+| กลุ่ม | รหัส |
+|---|---|
+| ทั่วไป | `VALIDATION_FAILED`, `NOT_FOUND`, `CONFLICT`, `LIMIT_REACHED`, `CANCELLED`, `SHUTTING_DOWN`, `INTERNAL` |
+| SSH | `SSH_DNS_FAILED`, `SSH_TIMEOUT`, `SSH_UNREACHABLE`, `SSH_HOST_KEY_UNKNOWN`, `SSH_HOST_KEY_CHANGED`, `SSH_HOST_KEY_REVOKED`, `SSH_CREDENTIAL_REQUIRED`, `SSH_AUTH_FAILED`, `SSH_KEY_UNREADABLE`, `SSH_AGENT_UNAVAILABLE`, `SSH_PROTOCOL`, `SSH_CONNECTION_LOST` |
+| ไฟล์ | `SFTP_PERMISSION_DENIED`, `SFTP_NOT_FOUND`, `SFTP_UNAVAILABLE`, `SFTP_FAILED`, `TRANSFER_INTERRUPTED`, `TRANSFER_INCOMPLETE`, `LOCAL_FILE_FAILED` |
+| ข้อมูล | `DB_BUSY`, `DB_FAILED`, `BACKUP_INVALID`, `VAULT_ACCESS_DENIED`, `VAULT_UNAVAILABLE` |
+
+## 6. การเปลี่ยนสัญญา
+
+UI และ Rust ออกพร้อมกันในโปรแกรมเดียว จึงไม่รองรับหลายเวอร์ชันพร้อมกัน CI ต้องล้มเหลวถ้าไฟล์ชนิด TypeScript ไม่ตรงกับ Rust
