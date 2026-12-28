@@ -6,7 +6,7 @@ import { asAppError, ipc } from "../ipc/client";
 import { formatDate, formatSize } from "../lib/format";
 import { joinPath, parentPath } from "../lib/paths";
 import { errorText } from "../state/errors";
-import { ask, set, tr, useStore, useText } from "../state/store";
+import { ask, say, set, tr, useStore, useText } from "../state/store";
 import { IconButton } from "./parts";
 
 export interface FileRow {
@@ -124,7 +124,7 @@ export function FileRows(props: {
       dangerous: true,
       onConfirm: () =>
         void ipc.deleteFile(sessionId!, joinPath(path, row.name), row.isDirectory).then(onChanged, (error: unknown) =>
-          set({ toast: errorText(asAppError(error)) }),
+          say(errorText(asAppError(error))),
         ),
     });
   return (

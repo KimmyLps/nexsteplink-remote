@@ -7,7 +7,7 @@ import { fillVariables, isMissingValues } from "../lib/snippets";
 import { parseSshCommand } from "../lib/ssh-command";
 import { insertCommand } from "../state/commands";
 import { openBeside, openServer, showTab } from "../state/sessions";
-import { get, set, useStore, useText, type State } from "../state/store";
+import { get, searchText, set, useStore, useText, type State } from "../state/store";
 import { closeOverlays, CloseButton, Modal, Tape } from "./parts";
 import { switchTheme } from "./Shell";
 
@@ -40,7 +40,8 @@ function matches(text: string, query: string): boolean {
 
 function useItems(query: string, light: boolean): Item[] {
   const t = useText();
-  const { servers, snippets, snippetValues, tabs } = useStore();
+  const state = useStore();
+  const { servers, snippets, snippetValues, tabs } = state;
   const target = /\S@\S|^ssh\s+\S/.test(query) ? parseSshCommand(query) : null;
   const immediate: Item[] = [];
   if (target && !servers.some((server) => server.hostname === target.host && server.username === target.user)) {
@@ -54,9 +55,7 @@ function useItems(query: string, light: boolean): Item[] {
     });
   }
   const serverItems = servers
-    .filter(({ name, hostname, username, environment }) =>
-      matches(`${name} ${hostname} ${username}@${hostname} ${ENVIRONMENTS[environment].name}`, query),
-    )
+    .filter((server) => matches(`${searchText(state, server)} ${ENVIRONMENTS[server.environment].name}`, query))
     .map((server): Item => ({
       key: server.id,
       icon: Server,
@@ -85,6 +84,18 @@ function useItems(query: string, light: boolean): Item[] {
       t("เพิ่มเซิร์ฟเวอร์", "Add server"),
       "add new server",
       () => set({ palette: false, dialog: { kind: "server", server: null } }),
+    ],
+    [
+      "group",
+      t("สร้างกลุ่มเซิร์ฟเวอร์", "New server group"),
+      "group folder",
+      () => set({ palette: false, screen: "servers", dialog: { kind: "group", group: null, parentId: null } }),
+    ],
+    [
+      "tags",
+      t("จัดการแท็ก", "Manage tags"),
+      "tag label",
+      () => set({ palette: false, screen: "servers", dialog: { kind: "manageTags" } }),
     ],
     [
       "theme",

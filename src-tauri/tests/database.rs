@@ -4,7 +4,7 @@ use nex_remote_lib::{
     application::{config::CoreConfig, use_cases::catalog::SecretUpdate},
     domain::{
         ids::*,
-        server::AuthMethod,
+        server::{AuthMethod, DeletedGroup, ServerGroup, ServerPlace},
         snippet::SnippetInput,
         workspace::{TabConfig, TabType, WorkspaceTab},
     },
@@ -39,56 +39,119 @@ async fn related_writes_roll_back_together() {
 }
 
 #[tokio::test]
-async fn folders_and_tags_organise_servers() {
+async fn groups_organise_servers_and_deleting_one_keeps_them() {
     let app = TestApp::start().await;
     let catalog = &app.state.catalog;
-    let parent = catalog
-        .save_group(None, "Asia".into(), None, 0)
-        .await
-        .unwrap();
-    let child = catalog
-        .save_group(None, "Bangkok".into(), Some(parent.id), 0)
-        .await
-        .unwrap();
-    assert!(
+    let group = async |name: &str, parent| {
         catalog
-            .save_group(Some(parent.id), "Asia".into(), Some(child.id), 0)
+            .save_group(None, name.into(), parent, 0)
             .await
-            .is_err()
-    );
-    assert_eq!(
-        catalog.delete_group(parent.id).await.unwrap_err().code,
-        ErrorCode::Conflict
-    );
+            .unwrap()
+    };
+    let asia = group("Asia", None).await;
+    let web = group("Web", None).await;
+    let inner = group("web", Some(asia.id)).await;
+    let refused = [
+        (Some(asia.id), "Asia", Some(inner.id)),
+        (None, "asia", None),
+        (Some(inner.id), "Web", None),
+    ];
+    for (id, name, parent) in refused {
+        let result = catalog.save_group(id, name.into(), parent, 0).await;
+        assert!(result.is_err(), "{name}");
+    }
 
-    let tag = catalog
-        .save_tag(None, "Production".into(), Some("#B42318".into()))
-        .await
-        .unwrap();
-    assert_eq!(
-        catalog
-            .save_tag(None, "production".into(), None)
-            .await
-            .unwrap_err()
-            .code,
-        ErrorCode::Conflict
-    );
     let mut input = server_input(22, AuthMethod::Agent, None);
-    (input.group_id, input.tag_ids) = (Some(child.id), vec![tag.id]);
-    let server = catalog
-        .create_server(input, SecretUpdate::Keep)
+    input.group_id = Some(web.id);
+    let saved = catalog.create_server(input, SecretUpdate::Keep).await;
+    let server_id = saved.unwrap().server.id;
+    let place = |group_id| ServerPlace {
+        server_id,
+        group_id,
+    };
+    catalog
+        .place_servers(vec![place(Some(asia.id))])
         .await
-        .unwrap()
-        .server;
-    assert_eq!(
-        (server.group_id, server.tag_ids),
-        (Some(child.id), vec![tag.id])
-    );
+        .unwrap();
+    let missing = catalog.place_servers(vec![place(None), place(Some(GroupId::new()))]);
+    assert_eq!(missing.await.unwrap_err().code, ErrorCode::NotFound);
 
-    catalog.delete_group(child.id).await.unwrap();
-    catalog.delete_tag(tag.id).await.unwrap();
-    let server = catalog.load().await.unwrap().servers.remove(0);
-    assert_eq!((server.group_id, server.tag_ids), (None, vec![]));
+    let before = catalog.load().await.unwrap();
+    assert_eq!(before.servers[0].group_id, Some(asia.id));
+    let deleted = catalog.delete_group(asia.id).await.unwrap();
+    let after = catalog.load().await.unwrap();
+    assert_eq!(after.servers[0].group_id, None);
+    let moved = after.groups.iter().find(|group| group.id == inner.id);
+    let moved = moved.unwrap();
+    assert_eq!((moved.name.as_str(), moved.parent_id), ("web (2)", None));
+
+    catalog.restore_group(deleted.clone()).await.unwrap();
+    let restored = catalog.load().await.unwrap();
+    assert_eq!(restored.groups, before.groups);
+    assert_eq!(restored.servers[0].group_id, Some(asia.id));
+
+    // Undoing must not make a loop out of groups that moved since.
+    let nested = catalog.delete_group(inner.id).await.unwrap();
+    catalog
+        .save_group(Some(asia.id), "Asia".into(), Some(web.id), 0)
+        .await
+        .unwrap();
+    let looping = DeletedGroup {
+        subgroups: vec![ServerGroup {
+            parent_id: Some(inner.id),
+            ..web
+        }],
+        ..nested
+    };
+    assert!(catalog.restore_group(looping).await.is_err());
+}
+
+#[tokio::test]
+async fn tags_are_unique_and_can_be_assigned_to_many_servers() {
+    let app = TestApp::start().await;
+    let catalog = &app.state.catalog;
+    let tag = catalog
+        .save_tag(None, "Caf\u{e9}".into(), Some("#B42318".into()))
+        .await
+        .unwrap();
+    for (id, name) in [
+        (None, "CAF\u{c9}"),
+        (None, " "),
+        (Some(TagId::new()), "other"),
+    ] {
+        assert!(catalog.save_tag(id, name.into(), None).await.is_err());
+    }
+    let mut servers = Vec::new();
+    for port in [22, 23, 24] {
+        let input = server_input(port, AuthMethod::Agent, None);
+        let saved = catalog.create_server(input, SecretUpdate::Keep).await;
+        servers.push(saved.unwrap().server.id);
+    }
+    let tagged = async || {
+        let servers = catalog.load().await.unwrap().servers;
+        let tagged = servers
+            .iter()
+            .filter(|server| server.tag_ids == vec![tag.id]);
+        tagged.count()
+    };
+    catalog
+        .assign_tag(tag.id, &servers[..1], true)
+        .await
+        .unwrap();
+    catalog.assign_tag(tag.id, &servers, true).await.unwrap();
+    assert_eq!(tagged().await, 3);
+    catalog
+        .assign_tag(tag.id, &servers[2..], false)
+        .await
+        .unwrap();
+    assert_eq!(tagged().await, 2);
+
+    let deleted = catalog.delete_tag(tag.id).await.unwrap();
+    assert_eq!(tagged().await, 0);
+    // A server deleted in the meantime doesn't stop the rest from coming back.
+    catalog.delete_server(servers[0]).await.unwrap();
+    catalog.restore_tag(deleted).await.unwrap();
+    assert_eq!(tagged().await, 1);
 }
 
 #[tokio::test]

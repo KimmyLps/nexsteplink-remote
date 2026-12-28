@@ -7,6 +7,8 @@ import type { AppEvent } from "./bindings/AppEvent";
 import type { AppSettings } from "./bindings/AppSettings";
 import type { Catalog } from "./bindings/Catalog";
 import type { ConflictChoice } from "./bindings/ConflictChoice";
+import type { DeletedGroup } from "./bindings/DeletedGroup";
+import type { DeletedTag } from "./bindings/DeletedTag";
 import type { FilesOpened } from "./bindings/FilesOpened";
 import type { HostTrustView } from "./bindings/HostTrustView";
 import type { LocalEntry } from "./bindings/LocalEntry";
@@ -16,7 +18,10 @@ import type { OpenRequest } from "./bindings/OpenRequest";
 import type { RemoteEntry } from "./bindings/RemoteEntry";
 import type { SavedServer } from "./bindings/SavedServer";
 import type { SecretUpdate } from "./bindings/SecretUpdate";
+import type { ServerGroup } from "./bindings/ServerGroup";
 import type { ServerInput } from "./bindings/ServerInput";
+import type { ServerPlace } from "./bindings/ServerPlace";
+import type { ServerTag } from "./bindings/ServerTag";
 import type { SessionView } from "./bindings/SessionView";
 import type { Snippet } from "./bindings/Snippet";
 import type { SnippetInput } from "./bindings/SnippetInput";
@@ -38,6 +43,20 @@ export const ipc = {
   updateServer: (id: string, input: ServerInput, secret: SecretUpdate) =>
     invoke<SavedServer>("server_update", { id, input, secret }),
   deleteServer: (id: string) => invoke<void>("server_delete", { id }),
+  placeServers: (places: ServerPlace[]) => invoke<void>("server_place", { places }),
+  createGroup: (name: string, parentId: string | null) =>
+    invoke<ServerGroup>("group_create", { name, parentId, sortOrder: 0 }),
+  updateGroup: ({ id, name, parentId, sortOrder }: ServerGroup) =>
+    invoke<ServerGroup>("group_update", { id, name, parentId, sortOrder }),
+  /** Moves what is inside up to the parent. */
+  deleteGroup: (id: string) => invoke<DeletedGroup>("group_delete", { id }),
+  restoreGroup: (deleted: DeletedGroup) => invoke<void>("group_restore", { deleted }),
+  createTag: (name: string, color: string) => invoke<ServerTag>("tag_create", { name, color }),
+  updateTag: ({ id, name, color }: ServerTag) => invoke<ServerTag>("tag_update", { id, name, color }),
+  deleteTag: (id: string) => invoke<DeletedTag>("tag_delete", { id }),
+  restoreTag: (deleted: DeletedTag) => invoke<void>("tag_restore", { deleted }),
+  assignTag: (id: string, serverIds: string[], assigned: boolean) =>
+    invoke<void>("tag_assign", { id, serverIds, assigned }),
   pickIdentity: () => invoke<string | null>("identity_pick"),
   checkVault: () => invoke<void>("vault_check"),
 

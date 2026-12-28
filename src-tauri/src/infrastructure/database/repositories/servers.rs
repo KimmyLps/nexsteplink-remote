@@ -4,13 +4,16 @@ use crate::{
     domain::{
         ids::{GroupId, ServerId, TagId},
         now_ms,
-        server::{AuthMethod, Environment, ServerGroup, ServerProfile, ServerTag},
+        server::{
+            AuthMethod, DeletedGroup, DeletedTag, Environment, ServerGroup, ServerPlace,
+            ServerProfile, ServerTag,
+        },
     },
     error::{AppError, AppResult},
     infrastructure::database::db_error,
 };
 use async_trait::async_trait;
-use sqlx::{Sqlite, SqlitePool, Transaction, sqlite::SqliteRow};
+use sqlx::{Executor, Sqlite, SqlitePool, Transaction, sqlite::SqliteRow};
 use std::collections::HashMap;
 
 pub struct SqliteServers(pub SqlitePool);
@@ -186,6 +189,35 @@ impl ServerRepository for SqliteServers {
             .map_err(db_error)?;
         require_change(&result, "server")
     }
+
+    async fn place(&self, places: &[ServerPlace]) -> AppResult<()> {
+        let mut tx = self.0.begin().await.map_err(db_error)?;
+        for place in places {
+            set_group(&mut tx, place.server_id, place.group_id).await?;
+        }
+        tx.commit().await.map_err(db_error)
+    }
+}
+
+async fn set_group(
+    tx: &mut Transaction<'_, Sqlite>,
+    server: ServerId,
+    group: Option<GroupId>,
+) -> AppResult<()> {
+    sqlx::query("UPDATE servers SET group_id = ?, updated_at = ? WHERE id = ?")
+        .bind(group.map(|id| id.to_string()))
+        .bind(now_ms())
+        .bind(server.to_string())
+        .execute(&mut **tx)
+        .await
+        .map_err(db_error)?;
+    Ok(())
+}
+
+fn server_ids(rows: &[SqliteRow]) -> AppResult<Vec<ServerId>> {
+    rows.iter()
+        .map(|row| parse(row, "id", |id| ServerId::parse(id).ok()))
+        .collect()
 }
 
 pub struct SqliteGroups(pub SqlitePool);
@@ -211,33 +243,71 @@ impl GroupRepository for SqliteGroups {
     }
 
     async fn save(&self, group: &ServerGroup) -> AppResult<()> {
-        let now = now_ms();
-        sqlx::query(
-            "INSERT INTO server_groups (id, name, parent_id, sort_order, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT (id) DO UPDATE SET name = excluded.name, parent_id = excluded.parent_id,
-                sort_order = excluded.sort_order, updated_at = excluded.updated_at",
-        )
-        .bind(group.id.to_string())
-        .bind(&group.name)
-        .bind(group.parent_id.map(|id| id.to_string()))
-        .bind(group.sort_order)
-        .bind(now)
-        .bind(now)
-        .execute(&self.0)
-        .await
-        .map_err(db_error)?;
-        Ok(())
+        write_group(&self.0, group).await
     }
 
-    async fn delete(&self, id: GroupId) -> AppResult<()> {
-        let result = sqlx::query("DELETE FROM server_groups WHERE id = ?")
-            .bind(id.to_string())
-            .execute(&self.0)
+    async fn delete(
+        &self,
+        group: &ServerGroup,
+        subgroups: &[ServerGroup],
+    ) -> AppResult<Vec<ServerId>> {
+        let mut tx = self.0.begin().await.map_err(db_error)?;
+        for subgroup in subgroups {
+            write_group(&mut *tx, subgroup).await?;
+        }
+        let rows = sqlx::query("SELECT id FROM servers WHERE group_id = ?")
+            .bind(group.id.to_string())
+            .fetch_all(&mut *tx)
             .await
             .map_err(db_error)?;
-        require_change(&result, "folder")
+        let servers = server_ids(&rows)?;
+        for server in &servers {
+            set_group(&mut tx, *server, group.parent_id).await?;
+        }
+        let result = sqlx::query("DELETE FROM server_groups WHERE id = ?")
+            .bind(group.id.to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+        require_change(&result, "group")?;
+        tx.commit().await.map_err(db_error)?;
+        Ok(servers)
     }
+
+    async fn restore(&self, deleted: &DeletedGroup) -> AppResult<()> {
+        let mut tx = self.0.begin().await.map_err(db_error)?;
+        write_group(&mut *tx, &deleted.group).await?;
+        for subgroup in &deleted.subgroups {
+            write_group(&mut *tx, subgroup).await?;
+        }
+        for server in &deleted.server_ids {
+            set_group(&mut tx, *server, Some(deleted.group.id)).await?;
+        }
+        tx.commit().await.map_err(db_error)
+    }
+}
+
+async fn write_group(
+    executor: impl Executor<'_, Database = Sqlite>,
+    group: &ServerGroup,
+) -> AppResult<()> {
+    let now = now_ms();
+    sqlx::query(
+        "INSERT INTO server_groups (id, name, parent_id, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, parent_id = excluded.parent_id,
+            sort_order = excluded.sort_order, updated_at = excluded.updated_at",
+    )
+    .bind(group.id.to_string())
+    .bind(&group.name)
+    .bind(group.parent_id.map(|id| id.to_string()))
+    .bind(group.sort_order)
+    .bind(now)
+    .bind(now)
+    .execute(executor)
+    .await
+    .map_err(db_error)?;
+    Ok(())
 }
 
 pub struct SqliteTags(pub SqlitePool);
@@ -261,26 +331,81 @@ impl TagRepository for SqliteTags {
     }
 
     async fn save(&self, tag: &ServerTag) -> AppResult<()> {
-        sqlx::query(
-            "INSERT INTO server_tags (id, name, color, created_at) VALUES (?, ?, ?, ?)
-             ON CONFLICT (id) DO UPDATE SET name = excluded.name, color = excluded.color",
-        )
-        .bind(tag.id.to_string())
-        .bind(&tag.name)
-        .bind(&tag.color)
-        .bind(now_ms())
-        .execute(&self.0)
-        .await
-        .map_err(db_error)?;
-        Ok(())
+        write_tag(&self.0, tag).await
     }
 
-    async fn delete(&self, id: TagId) -> AppResult<()> {
+    async fn delete(&self, id: TagId) -> AppResult<Vec<ServerId>> {
+        let mut tx = self.0.begin().await.map_err(db_error)?;
+        let rows =
+            sqlx::query("SELECT server_id AS id FROM server_tag_assignments WHERE tag_id = ?")
+                .bind(id.to_string())
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db_error)?;
         let result = sqlx::query("DELETE FROM server_tags WHERE id = ?")
             .bind(id.to_string())
-            .execute(&self.0)
+            .execute(&mut *tx)
             .await
             .map_err(db_error)?;
-        require_change(&result, "tag")
+        require_change(&result, "tag")?;
+        tx.commit().await.map_err(db_error)?;
+        server_ids(&rows)
     }
+
+    async fn restore(&self, deleted: &DeletedTag) -> AppResult<()> {
+        let mut tx = self.0.begin().await.map_err(db_error)?;
+        write_tag(&mut *tx, &deleted.tag).await?;
+        for server in &deleted.server_ids {
+            set_tag(&mut tx, *server, deleted.tag.id, true).await?;
+        }
+        tx.commit().await.map_err(db_error)
+    }
+
+    async fn assign(&self, id: TagId, servers: &[ServerId], on: bool) -> AppResult<()> {
+        let mut tx = self.0.begin().await.map_err(db_error)?;
+        for server in servers {
+            set_tag(&mut tx, *server, id, on).await?;
+        }
+        tx.commit().await.map_err(db_error)
+    }
+}
+
+async fn write_tag(
+    executor: impl Executor<'_, Database = Sqlite>,
+    tag: &ServerTag,
+) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO server_tags (id, name, color, created_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, color = excluded.color",
+    )
+    .bind(tag.id.to_string())
+    .bind(&tag.name)
+    .bind(&tag.color)
+    .bind(now_ms())
+    .execute(executor)
+    .await
+    .map_err(db_error)?;
+    Ok(())
+}
+
+/// Skips a server that no longer exists.
+async fn set_tag(
+    tx: &mut Transaction<'_, Sqlite>,
+    server: ServerId,
+    tag: TagId,
+    on: bool,
+) -> AppResult<()> {
+    let sql = if on {
+        "INSERT OR IGNORE INTO server_tag_assignments (tag_id, server_id)
+         SELECT ?, id FROM servers WHERE id = ?"
+    } else {
+        "DELETE FROM server_tag_assignments WHERE tag_id = ? AND server_id = ?"
+    };
+    sqlx::query(sql)
+        .bind(tag.to_string())
+        .bind(server.to_string())
+        .execute(&mut **tx)
+        .await
+        .map_err(db_error)?;
+    Ok(())
 }

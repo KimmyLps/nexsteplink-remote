@@ -11,6 +11,10 @@ export async function loadActivity(): Promise<void> {
   if (activity) set({ activity });
 }
 
+export async function refreshCatalog(): Promise<void> {
+  set(await ipc.loadCatalog());
+}
+
 function restoreTabs(saved: WorkspaceTab[], servers: Set<string>): Pick<State, "tabs" | "panes"> {
   const tabs: Tab[] = [];
   const panes: Record<string, Pane> = {};
@@ -81,7 +85,7 @@ export async function start(): Promise<void> {
   const restored = restoreTabs(workspace, new Set(servers.map((server) => server.id)));
   set({
     ...restored,
-    servers,
+    ...catalog,
     settings,
     snippets,
     hostKeys,
