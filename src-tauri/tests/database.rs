@@ -4,6 +4,7 @@ use nex_remote_lib::{
     application::{config::CoreConfig, use_cases::catalog::SecretUpdate},
     domain::{
         ids::*,
+        monitoring::MonitoringPreference,
         server::{AuthMethod, DeletedGroup, ServerGroup, ServerPlace},
         snippet::SnippetInput,
         workspace::{TabConfig, TabType, WorkspaceTab},
@@ -269,4 +270,24 @@ async fn snippets_with_terminal_escapes_are_refused() {
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn monitoring_choices_are_kept_and_go_with_their_server() {
+    let app = TestApp::start().await;
+    let input = server_input(22, AuthMethod::Agent, None);
+    let saved = app.state.catalog.create_server(input, SecretUpdate::Keep);
+    let server_id = saved.await.unwrap().server.id;
+    let choice = |enabled, interval_seconds| MonitoringPreference {
+        server_id,
+        enabled,
+        interval_seconds,
+    };
+    let library = &app.state.library;
+    library.save_monitoring(choice(true, 5)).await.unwrap();
+    library.save_monitoring(choice(false, 2)).await.unwrap();
+    assert_eq!(library.monitoring().await.unwrap(), [choice(false, 2)]);
+    assert!(library.save_monitoring(choice(true, 1)).await.is_err());
+    app.state.catalog.delete_server(server_id).await.unwrap();
+    assert!(library.monitoring().await.unwrap().is_empty());
 }

@@ -3,6 +3,7 @@ use crate::{
         history::{Activity, HistoryEntry, HistoryStatus},
         host_trust::HostTrustRecord,
         ids::*,
+        monitoring::MonitoringPreference,
         server::{DeletedGroup, DeletedTag, ServerGroup, ServerPlace, ServerProfile, ServerTag},
         settings::AppSettings,
         snippet::Snippet,
@@ -89,6 +90,12 @@ pub trait SnippetRepository: Send + Sync {
     async fn list(&self) -> AppResult<Vec<Snippet>>;
     async fn save(&self, snippet: &Snippet) -> AppResult<()>;
     async fn delete(&self, id: SnippetId) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait MonitoringRepository: Send + Sync {
+    async fn list(&self) -> AppResult<Vec<MonitoringPreference>>;
+    async fn save(&self, preference: &MonitoringPreference) -> AppResult<()>;
 }
 
 #[async_trait]

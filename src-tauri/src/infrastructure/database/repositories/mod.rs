@@ -1,11 +1,13 @@
 mod activity;
 mod host_trust;
 mod library;
+mod monitoring;
 mod servers;
 
 pub use activity::{SqliteHistory, SqliteTransfers};
 pub use host_trust::SqliteHostTrust;
 pub use library::{SqliteSettings, SqliteSnippets, SqliteWorkspace};
+pub use monitoring::SqliteMonitoring;
 pub use servers::{SqliteGroups, SqliteServers, SqliteTags};
 
 use super::db_error;

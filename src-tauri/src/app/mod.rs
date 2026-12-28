@@ -59,6 +59,7 @@ impl AppState {
         };
         let library = LibraryService {
             snippets: Arc::new(SqliteSnippets(pool.clone())),
+            monitoring: Arc::new(SqliteMonitoring(pool.clone())),
             settings: Arc::new(SqliteSettings(pool.clone())),
             workspace: Arc::new(SqliteWorkspace(pool.clone())),
             history: history.clone(),

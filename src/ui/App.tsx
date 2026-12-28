@@ -5,6 +5,7 @@ import { get, set, useStore, useText } from "../state/store";
 import { configureTerminals, terminals } from "../terminal/terminals";
 import { CredentialsPage } from "./CredentialsPage";
 import { Dialogs } from "./Dialogs";
+import { MonitorPage } from "./MonitorPage";
 import { Palette } from "./Palette";
 import { ServersPage } from "./ServersPage";
 import { SettingsPage } from "./SettingsPage";
@@ -76,6 +77,7 @@ export function App() {
           {loaded && screen === "snippets" && <SnippetsPage />}
           {loaded && screen === "credentials" && <CredentialsPage />}
           {loaded && screen === "settings" && <SettingsPage />}
+          {loaded && screen === "monitor" && <MonitorPage />}
         </main>
       </div>
       <StatusBar light={light} />

@@ -14,7 +14,7 @@ import type { TransferJob } from "../ipc/bindings/TransferJob";
 import { DEFAULT_FONT } from "../lib/fonts";
 import { groupPath } from "../lib/groups";
 
-export type Screen = "servers" | "tabs" | "snippets" | "credentials" | "settings";
+export type Screen = "servers" | "tabs" | "snippets" | "credentials" | "settings" | "monitor";
 
 export type PaneStatus =
   | "idle"
@@ -91,6 +91,9 @@ export interface State {
   transfers: Record<string, TransferJob>;
 
   screen: Screen;
+  /** What the monitor screen shows. */
+  monitorServer: string | null;
+  monitorView: "overview" | "docker";
   selectedServer: string | null;
   selectedSnippet: string | null;
   snippetValues: Record<string, string>;
@@ -122,7 +125,14 @@ const initial: State = {
   // Replaced by the stored settings before the first render.
   settings: {
     appearance: { theme: "system", accent: "teal", language: "th", density: "cozy", font: "developer" },
-    terminal: { fontSize: 13, fontFamily: DEFAULT_FONT, cursorBlink: true, scrollback: 5000 },
+    terminal: {
+      fontSize: 13,
+      fontFamily: DEFAULT_FONT,
+      cursorBlink: true,
+      scrollback: 5000,
+      colorCommands: true,
+      suggestCommands: true,
+    },
     connection: { defaultPort: 22, connectTimeout: 15 },
     security: { verifyHostKey: true, rememberCredentials: true },
     history: { retentionDays: 30 },
@@ -133,6 +143,8 @@ const initial: State = {
   vaultAvailable: true,
   transfers: {},
   screen: "servers",
+  monitorServer: null,
+  monitorView: "overview",
   selectedServer: null,
   selectedSnippet: null,
   snippetValues: {},

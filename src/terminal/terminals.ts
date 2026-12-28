@@ -9,6 +9,7 @@ import { ipc } from "../ipc/client";
 import { fontsLoaded, terminalFont } from "../lib/fonts";
 import { folderFromReport } from "../lib/paths";
 import { get, patchPane } from "../state/store";
+import { CommandLine, forgetCommands, type CommandLineOptions } from "./commandLine";
 
 /** Rust takes 64 KiB per write, and a UTF-16 unit needs at most 3 bytes. */
 const MAX_INPUT_UNITS = 20_000;
@@ -21,6 +22,7 @@ interface Entry {
   terminal: Terminal;
   fit: FitAddon;
   host: HTMLDivElement;
+  line: CommandLine;
   webgl: WebglAddon | null;
   sessionId: string | null;
   /** Bytes drawn but not yet reported to Rust. */
@@ -48,11 +50,33 @@ export function configureTerminals(options: {
   ({ onFocus, onAppKey } = options);
 }
 
+function themeColors(): (name: string) => string {
+  const root = document.querySelector(".nx");
+  const style = root && getComputedStyle(root);
+  return (name) => style?.getPropertyValue(name).trim() ?? "";
+}
+
+function lineOptions(): CommandLineOptions {
+  const color = themeColors();
+  const { colorCommands, suggestCommands } = get().settings.terminal;
+  return {
+    color: colorCommands,
+    suggest: suggestCommands,
+    colors: {
+      command: color("--c-k"),
+      danger: color("--c-r"),
+      flag: color("--c-m"),
+      path: color("--c-b"),
+      text: color("--c-y"),
+      operator: color("--mut"),
+    },
+  };
+}
+
 function theme(): ITheme {
   const root = document.querySelector(".nx");
   if (!root) return {};
-  const style = getComputedStyle(root);
-  const color = (name: string) => style.getPropertyValue(name).trim();
+  const color = themeColors();
   const [red, green, yellow, blue, magenta] = ["--c-r", "--c-g", "--c-y", "--c-b", "--c-m"].map(color);
   const [ink, muted, cyan] = [color("--ink"), color("--mut"), color("--acc")];
   const light = root.classList.contains("light");
@@ -116,11 +140,15 @@ function create(paneId: string): Entry {
     fontFamily: terminalFont(get().settings.terminal.fontFamily),
     fontSize,
     cursorBlink,
+    cursorStyle: "bar",
+    cursorWidth: 2,
     scrollback,
     lineHeight: 1.25,
     theme: theme(),
     macOptionIsMeta: true,
     minimumContrastRatio: 4.5,
+    // Decorations, which colour the command line, are still marked as proposed.
+    allowProposedApi: true,
   });
   const fit = new FitAddon();
   terminal.loadAddon(fit);
@@ -129,6 +157,7 @@ function create(paneId: string): Entry {
     terminal,
     fit,
     host,
+    line: new CommandLine(terminal, () => get().panes[paneId]?.serverId ?? "", lineOptions()),
     webgl: null,
     sessionId: null,
     drawn: 0,
@@ -153,6 +182,11 @@ function create(paneId: string): Entry {
   });
   terminal.attachCustomKeyEventHandler((event) => {
     if (onAppKey(event)) return false;
+    const isPlain = !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
+    if (event.type === "keydown" && event.key === "ArrowRight" && isPlain && entry.line.accept()) {
+      event.preventDefault();
+      return false;
+    }
     const chord = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && event.shiftKey;
     if (!chord || event.altKey || (event.code !== "KeyC" && event.code !== "KeyV")) return true;
     if (event.type === "keydown") {
@@ -309,15 +343,18 @@ export const terminals = {
     const entry = entries.get(paneId);
     if (!entry) return;
     entry.terminal.paste(command.trimEnd());
+    entry.line.entered();
     send(entry, "\r");
   },
 
   /** Applies changed settings or colours to every terminal. */
   refresh(): void {
+    if (!get().settings.terminal.suggestCommands) forgetCommands();
     const { fontSize, cursorBlink, scrollback } = get().settings.terminal;
     for (const entry of entries.values()) {
       const { terminal, fit, host } = entry;
       Object.assign(terminal.options, { fontSize, cursorBlink, scrollback, theme: theme() });
+      entry.line.configure(lineOptions());
       if (host.isConnected) fit.fit();
       void settleFont(entry);
     }

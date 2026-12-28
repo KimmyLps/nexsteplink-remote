@@ -59,6 +59,8 @@
     "allow-transfer-cancel",
     "allow-transfer-list",
     "allow-transfer-clear",
+    "allow-monitoring-load",
+    "allow-monitoring-save",
     "allow-monitor-open",
     "allow-monitor-read",
     "allow-monitor-close",

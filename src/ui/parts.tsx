@@ -211,3 +211,18 @@ export function CloseButton() {
 export function useServer(serverId: string | null) {
   return useStore((state) => serverOf(state, serverId));
 }
+
+/** What a page shows when it has nothing to list: why, and what to do next. */
+export function Empty(props: { title: string; detail?: string; children?: ReactNode }) {
+  return (
+    <div className="empt">
+      <h2>{props.title}</h2>
+      {props.detail && <p>{props.detail}</p>}
+      {props.children && (
+        <div className="row" style={{ flexWrap: "wrap" }}>
+          {props.children}
+        </div>
+      )}
+    </div>
+  );
+}

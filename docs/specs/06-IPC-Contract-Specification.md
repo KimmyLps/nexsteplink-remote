@@ -23,7 +23,7 @@
 | Terminal | `terminal_open`, `local_terminal_open`, `terminal_write`, `terminal_ack`, `terminal_resize`, `terminal_close` |
 | Files | `files_open`, `files_close`, `files_list`, `files_mkdir`, `files_rename`, `files_delete`, `local_folder_pick`, `local_folder_list` |
 | Transfer | `transfer_upload`, `transfer_download`, `transfer_resolve`, `transfer_pause`, `transfer_cancel`, `transfer_list`, `transfer_clear` |
-| Monitoring | `monitor_open`, `monitor_read`, `monitor_close`, `docker_read`, `docker_stats`, `docker_disk_use`, `docker_logs`, `docker_control` |
+| Monitoring | `monitoring_load`, `monitoring_save`, `monitor_open`, `monitor_read`, `monitor_close`, `docker_read`, `docker_stats`, `docker_disk_use`, `docker_logs`, `docker_control` |
 | Library | `snippet_list`, `snippet_create`, `snippet_update`, `snippet_delete`, `workspace_load`, `workspace_save`, `settings_load`, `settings_save`, `font_list`, `history_list`, `history_activity`, `history_clear` |
 | Session | `session_list` |
 | Backup | `backup_create`, `backup_restore` |

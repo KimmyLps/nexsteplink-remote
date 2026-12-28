@@ -4,10 +4,20 @@ use crate::{
     domain::{
         containers::{ContainerAction, ContainerId, ContainerStats, DockerDiskUse, DockerReport},
         ids::SessionId,
-        monitoring::MonitorSnapshot,
+        monitoring::{MonitorSnapshot, MonitoringPreference},
     },
     error::AppResult,
 };
+
+#[tauri::command]
+pub async fn monitoring_load(core: Core<'_>) -> AppResult<Vec<MonitoringPreference>> {
+    core.library.monitoring().await
+}
+
+#[tauri::command]
+pub async fn monitoring_save(core: Core<'_>, preference: MonitoringPreference) -> AppResult<()> {
+    core.library.save_monitoring(preference).await
+}
 
 #[tauri::command]
 pub async fn monitor_open(core: Core<'_>, request: OpenRequest) -> AppResult<SessionId> {

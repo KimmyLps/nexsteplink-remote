@@ -63,6 +63,8 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         files::transfer_cancel,
         files::transfer_list,
         files::transfer_clear,
+        monitoring::monitoring_load,
+        monitoring::monitoring_save,
         monitoring::monitor_open,
         monitoring::monitor_read,
         monitoring::monitor_close,

@@ -75,6 +75,10 @@ pub struct TerminalSettings {
     pub font_family: String,
     pub cursor_blink: bool,
     pub scrollback: u32,
+    /// Colours the parts of a command while it is typed.
+    pub color_commands: bool,
+    /// Offers the rest of a command used before.
+    pub suggest_commands: bool,
 }
 
 impl Default for TerminalSettings {
@@ -84,6 +88,8 @@ impl Default for TerminalSettings {
             font_family: "JetBrains Mono".into(),
             cursor_blink: true,
             scrollback: 5000,
+            color_commands: true,
+            suggest_commands: true,
         }
     }
 }

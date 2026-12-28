@@ -107,8 +107,10 @@ export function Sidebar() {
 export function StatusBar({ light }: { light: boolean }) {
   const t = useText();
   const state = useStore();
-  const pane = activeTab(state) && focusedPane(state);
-  const server = pane && serverOf(state, pane.serverId);
+  const pane = activeTab(state) ? focusedPane(state) : undefined;
+  // The monitor screen is about one server, whichever pane is behind it.
+  const serverId = state.screen === "monitor" ? state.monitorServer : pane?.serverId;
+  const server = serverOf(state, serverId ?? null);
   const connected = new Set(
     Object.values(state.panes).flatMap((pane) => (pane.status === "ready" && pane.serverId ? pane.serverId : [])),
   ).size;
@@ -116,7 +118,7 @@ export function StatusBar({ light }: { light: boolean }) {
   let text = t(`เชื่อมต่ออยู่ ${connected} เซิร์ฟเวอร์`, connected === 1 ? "1 server connected" : `${connected} servers connected`);
   if (server) text = `${server.username}@${server.hostname}`;
   else if (pane) text = t("เทอร์มินัลของเครื่องนี้", "Terminal on this computer");
-  const environment = pane && environmentOf(state, pane.serverId);
+  const environment = server ? server.environment : pane && environmentOf(state, pane.serverId);
   return (
     <footer className="status">
       {environment && <Tape environment={environment} />}

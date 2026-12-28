@@ -4,6 +4,7 @@ import type { WorkspaceTab } from "../ipc/bindings/WorkspaceTab";
 import { ipc } from "../ipc/client";
 import { fontsLoaded, terminalFont } from "../lib/fonts";
 import { attempt } from "./errors";
+import { startMonitoring } from "./monitor";
 import { checkVault, handleEvent, newPane } from "./sessions";
 import { get, set, useStore, type Pane, type State, type Tab } from "./store";
 
@@ -101,6 +102,7 @@ export async function start(): Promise<void> {
   saveTabsOnChange();
   void loadActivity();
   void checkVault();
+  void attempt(startMonitoring);
 }
 
 let settingsTimer: ReturnType<typeof setTimeout> | undefined;
