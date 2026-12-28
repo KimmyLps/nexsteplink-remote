@@ -5,16 +5,8 @@ installers, and a package signed with a home-made certificate too.
 
 ## Make the package
 
-1. In Partner Center, open the app, then **Product identity**. Copy three values into `store.json`
-   exactly as shown there:
-
-   | Partner Center | `store.json` |
-   |---|---|
-   | Package/Identity/Name | `identityName` |
-   | Package/Identity/Publisher | `publisher` (starts with `CN=`) |
-   | Package/Properties/PublisherDisplayName | `publisherDisplayName` |
-
-   `displayName` must be a name reserved for the app.
+1. `store.json` holds the app's identity from **Product identity** in Partner Center. The values must
+   match that page exactly, and `displayName` must be a name reserved for the app.
 2. Raise `packageVersion` for every upload. The first number can't be 0 and the last must be 0, so
    it is separate from the app's own version.
 3. Build the app for Windows, then the package:
@@ -25,8 +17,7 @@ installers, and a package signed with a home-made certificate too.
    npm run package:msix
    ```
 
-The `.msix` is in `src-tauri/target/msix`. Upload it as it is. `-- --trial` makes a package with the
-placeholder values, only to check that packaging works. The Store refuses it.
+The `.msix` is in `src-tauri/target/msix`. Upload it as it is.
 
 If both Windows builds exist, the one made on Linux is used.
 

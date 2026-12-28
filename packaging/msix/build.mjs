@@ -14,10 +14,6 @@ function fail(message) {
 }
 
 const values = JSON.parse(readFileSync(join(here, "store.json"), "utf8"));
-const isPlaceholder = /^CN=[0-]+$/.test(values.publisher);
-if (isPlaceholder && !process.argv.includes("--trial")) {
-  fail("Fill in packaging/msix/store.json from Partner Center first, or pass --trial to check the package.");
-}
 const version = values.packageVersion.split(".").map(Number);
 const isAllowed = version.length === 4 && version.every((part) => Number.isInteger(part) && part >= 0 && part <= 65535);
 if (!isAllowed || version[0] === 0 || version[3] !== 0) {
@@ -45,6 +41,6 @@ files.push({ name: "AppxManifest.xml", data: Buffer.from(manifest) });
 
 const out = join(target, "msix");
 mkdirSync(out, { recursive: true });
-const path = join(out, `Nex-Remote-${values.packageVersion}-x64${isPlaceholder ? "-trial" : ""}.msix`);
+const path = join(out, `Nex-Remote-${values.packageVersion}-x64.msix`);
 writeFileSync(path, packMsix(files));
 console.log(path);
