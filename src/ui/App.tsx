@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState, type CSSProperties } from "react";
+import { codeFont } from "../lib/fonts";
 import { focusPane, showTab } from "../state/sessions";
 import { get, set, useStore, useText } from "../state/store";
 import { configureTerminals, terminals } from "../terminal/terminals";
@@ -62,7 +63,10 @@ export function App() {
   }, [appearance.language]);
 
   return (
-    <div className={`nx ${light ? "light" : ""} ${appearance.density === "compact" ? "compact" : ""}`}>
+    <div
+      className={`nx ${light ? "light" : ""} ${appearance.density === "compact" ? "compact" : ""} ${appearance.font === "developer" ? "devfont" : ""}`}
+      style={{ "--m": codeFont(terminal.fontFamily) } as CSSProperties}
+    >
       <TopBar />
       <div className="body">
         <Sidebar />

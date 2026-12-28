@@ -58,6 +58,7 @@
     "workspace_save",
     "settings_load",
     "settings_save",
+    "font_list",
     "history_list",
     "history_activity",
     "history_clear",

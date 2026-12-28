@@ -11,6 +11,7 @@ import type { ServerTag } from "../ipc/bindings/ServerTag";
 import type { ServerView } from "../ipc/bindings/ServerView";
 import type { Snippet } from "../ipc/bindings/Snippet";
 import type { TransferJob } from "../ipc/bindings/TransferJob";
+import { DEFAULT_FONT } from "../lib/fonts";
 import { groupPath } from "../lib/groups";
 
 export type Screen = "servers" | "tabs" | "snippets" | "credentials" | "settings";
@@ -120,8 +121,8 @@ const initial: State = {
   tags: [],
   // Replaced by the stored settings before the first render.
   settings: {
-    appearance: { theme: "system", accent: "teal", language: "th", density: "cozy" },
-    terminal: { fontSize: 13, fontFamily: "JetBrains Mono", cursorBlink: true, scrollback: 5000 },
+    appearance: { theme: "system", accent: "teal", language: "th", density: "cozy", font: "developer" },
+    terminal: { fontSize: 13, fontFamily: DEFAULT_FONT, cursorBlink: true, scrollback: 5000 },
     connection: { defaultPort: 22, connectTimeout: 15 },
     security: { verifyHostKey: true, rememberCredentials: true },
     history: { retentionDays: 30 },

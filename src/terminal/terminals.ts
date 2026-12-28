@@ -6,6 +6,7 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import type { TerminalSize } from "../ipc/bindings/TerminalSize";
 import { ipc } from "../ipc/client";
+import { fontsLoaded, terminalFont } from "../lib/fonts";
 import { folderFromReport } from "../lib/paths";
 import { get, patchPane } from "../state/store";
 
@@ -30,6 +31,8 @@ interface Entry {
   sending: boolean;
   /** Output can arrive before the session's id. Windows shells wait for the answer to theirs. */
   opening: boolean;
+  /** The font size and family the grid was measured with. */
+  measured: string;
   resizeTimer?: ReturnType<typeof setTimeout>;
 }
 
@@ -79,17 +82,38 @@ function theme(): ITheme {
   };
 }
 
-const FONT = '13px "JetBrains Mono Variable"';
+/**
+ * Measures the character grid with the chosen font, once that has loaded. xterm measures only when an
+ * option changes, so the font is changed even if it already has the right name.
+ */
+async function settleFont(entry: Entry): Promise<void> {
+  const chosen = () => {
+    const { fontFamily, fontSize } = get().settings.terminal;
+    return { fontFamily: terminalFont(fontFamily), fontSize };
+  };
+  const { fontFamily } = chosen();
+  await fontsLoaded(fontFamily);
+  const { terminal, fit, host, webgl } = entry;
+  const now = chosen();
+  // Hidden terminals can't be measured. They come here again when shown.
+  if (!host.isConnected || now.fontFamily !== fontFamily) return;
+  const measured = `${now.fontSize} ${fontFamily}`;
+  if (entry.measured === measured) return;
+  entry.measured = measured;
+  terminal.options.fontFamily = "monospace";
+  terminal.options.fontFamily = fontFamily;
+  webgl?.clearTextureAtlas();
+  if (hasRoom(host)) fit.fit();
+}
 
-function fontFamily(): string {
-  const chosen = get().settings.terminal.fontFamily;
-  return `"${chosen}", "JetBrains Mono Variable", ui-monospace, Menlo, Consolas, "Noto Sans Thai", monospace`;
+function hasRoom(element: HTMLElement): boolean {
+  return element.clientWidth > 40 && element.clientHeight > 20;
 }
 
 function create(paneId: string): Entry {
   const { fontSize, cursorBlink, scrollback } = get().settings.terminal;
   const terminal = new Terminal({
-    fontFamily: fontFamily(),
+    fontFamily: terminalFont(get().settings.terminal.fontFamily),
     fontSize,
     cursorBlink,
     scrollback,
@@ -112,6 +136,7 @@ function create(paneId: string): Entry {
     input: "",
     sending: false,
     opening: false,
+    measured: "",
   };
 
   terminal.onData((data) => send(entry, data));
@@ -197,22 +222,12 @@ export const terminals = {
       // Without WebGL, xterm draws with the DOM.
     }
     const refit = () => {
-      if (container.clientWidth > 40 && container.clientHeight > 20) entry.fit.fit();
+      if (hasRoom(container)) entry.fit.fit();
     };
     const observer = new ResizeObserver(refit);
     observer.observe(container);
     refit();
-    // Character sizes are wrong until the font has loaded.
-    if (!document.fonts.check(FONT)) {
-      void document.fonts.load(FONT).then(() => {
-        // Terminals share drawn glyphs, so clearing them for one means redrawing all.
-        for (const { webgl, terminal } of entries.values()) {
-          webgl?.clearTextureAtlas();
-          terminal.refresh(0, terminal.rows - 1);
-        }
-        refit();
-      });
-    }
+    void settleFont(entry);
     return () => {
       observer.disconnect();
       // Browsers allow only a few WebGL contexts, so hidden terminals give theirs back.
@@ -300,9 +315,11 @@ export const terminals = {
   /** Applies changed settings or colours to every terminal. */
   refresh(): void {
     const { fontSize, cursorBlink, scrollback } = get().settings.terminal;
-    for (const { terminal, fit, host } of entries.values()) {
-      Object.assign(terminal.options, { fontFamily: fontFamily(), fontSize, cursorBlink, scrollback, theme: theme() });
+    for (const entry of entries.values()) {
+      const { terminal, fit, host } = entry;
+      Object.assign(terminal.options, { fontSize, cursorBlink, scrollback, theme: theme() });
       if (host.isConnected) fit.fit();
+      void settleFont(entry);
     }
   },
 };

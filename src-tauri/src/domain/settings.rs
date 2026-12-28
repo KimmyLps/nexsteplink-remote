@@ -34,12 +34,23 @@ pub enum Density {
     Compact,
 }
 
+/// The interface's typeface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum AppFont {
+    /// The terminal font, everywhere.
+    Developer,
+    Standard,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
 #[ts(export)]
 pub struct AppearanceSettings {
     pub language: Language,
     pub density: Density,
+    pub font: AppFont,
     pub theme: Theme,
     pub accent: Accent,
 }
@@ -49,6 +60,7 @@ impl Default for AppearanceSettings {
         Self {
             language: Language::Th,
             density: Density::Cozy,
+            font: AppFont::Developer,
             theme: Theme::System,
             accent: Accent::Teal,
         }
@@ -134,10 +146,18 @@ pub struct AppSettings {
     pub history: HistorySettings,
 }
 
+/// Whether a font name can go into a style sheet as it is.
+pub fn is_font_name(name: &str) -> bool {
+    !name.trim().is_empty()
+        && name.chars().count() <= 80
+        && !name.contains(['"', '\'', ';', '{', '}', '\\'])
+        && !name.contains(char::is_control)
+}
+
 impl AppSettings {
     pub fn validated(mut self) -> AppResult<Self> {
         let family = super::required_text("Terminal font", &self.terminal.font_family, 80)?;
-        if family.contains(['"', '\'', ';', '{', '}', '\\']) {
+        if !is_font_name(&family) {
             return Err(AppError::validation(
                 "Enter a font name without quotes or symbols.",
             ));
@@ -186,5 +206,13 @@ mod tests {
         let mut settings = AppSettings::default();
         settings.security.verify_host_key = false;
         assert!(settings.validated().is_err());
+    }
+
+    #[test]
+    fn settings_saved_before_fonts_could_be_chosen_get_the_developer_look() {
+        let saved = r#"{"language":"en","density":"compact","theme":"dark","accent":"teal"}"#;
+        let appearance: AppearanceSettings = serde_json::from_str(saved).unwrap();
+        assert_eq!(appearance.font, AppFont::Developer);
+        assert_eq!(appearance.theme, Theme::Dark);
     }
 }

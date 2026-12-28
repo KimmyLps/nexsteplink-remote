@@ -1,7 +1,8 @@
 import { ShieldCheck } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { AppearanceSettings } from "../ipc/bindings/AppearanceSettings";
 import { ipc } from "../ipc/client";
+import { BUNDLED_FONTS, codeFont, DEFAULT_FONT } from "../lib/fonts";
 import { changeSettings, loadActivity } from "../state/data";
 import { attempt } from "../state/errors";
 import { ask, say, useStore, useText } from "../state/store";
@@ -14,6 +15,73 @@ function Setting(props: { name: string; detail: string; children: ReactNode }) {
       <p>{props.detail}</p>
       <div className="ctl">{props.children}</div>
     </div>
+  );
+}
+
+function CodeFont({ chosen, onChoose }: { chosen: string; onChoose: (name: string) => void }) {
+  const t = useText();
+  const [installed, setInstalled] = useState<string[] | null>(null);
+  useEffect(() => {
+    void ipc
+      .listFonts()
+      .catch(() => [])
+      .then((names) => setInstalled(names.filter((name) => !(name in BUNDLED_FONTS))));
+  }, []);
+  const label = t("ฟอนต์เทอร์มินัลและโค้ด", "Terminal and code font");
+  const isInstalled = !(chosen in BUNDLED_FONTS);
+  const isMissing = isInstalled && installed !== null && !installed.includes(chosen);
+  return (
+    <>
+      <Setting
+        name={label}
+        detail={
+          isMissing
+            ? t(
+                `ไม่พบ ${chosen} ในเครื่องนี้ ระหว่างนี้ใช้ ${DEFAULT_FONT} แทน`,
+                `${chosen} isn't on this computer, so ${DEFAULT_FONT} is used for now`,
+              )
+            : t(
+                "หกแบบนี้มากับโปรแกรม หรือใช้ฟอนต์ที่ติดตั้งในเครื่องนี้",
+                "These six come with the app, or use one installed on this computer",
+              )
+        }
+      >
+        <select
+          className="inp"
+          style={{ width: 220 }}
+          aria-label={t("ฟอนต์ในเครื่องนี้", "Font on this computer")}
+          value={isInstalled ? chosen : ""}
+          onChange={(event) => onChoose(event.target.value || DEFAULT_FONT)}
+        >
+          <option value="">
+            {installed?.length === 0
+              ? t("ไม่พบฟอนต์โค้ดในเครื่องนี้", "No code font found here")
+              : t("ฟอนต์ในเครื่องนี้", "On this computer")}
+          </option>
+          {isInstalled && !installed?.includes(chosen) && <option value={chosen}>{chosen}</option>}
+          {installed?.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </Setting>
+      <div className="faces" role="group" aria-label={label}>
+        {Object.keys(BUNDLED_FONTS).map((name) => (
+          <button
+            key={name}
+            type="button"
+            className={`face ${name === chosen ? "on" : ""}`}
+            style={{ fontFamily: codeFont(name) }}
+            aria-pressed={name === chosen}
+            onClick={() => onChoose(name)}
+          >
+            <b>{name}</b>
+            <span>{"0O 1lI {}[] :443 ~/"}</span>
+          </button>
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -99,24 +167,24 @@ export function SettingsPage() {
           />
         </Setting>
         <Setting
-          name={t("เก็บประวัติการเชื่อมต่อ", "Keep connection history")}
-          detail={t("เก็บเฉพาะเวลาและผลการเชื่อมต่อ ไม่เก็บคำสั่งที่พิมพ์", "Times and results only, never what you type")}
+          name={t("ฟอนต์ของโปรแกรม", "App font")}
+          detail={t(
+            "แบบ Developer ใช้ฟอนต์โค้ดทั้งโปรแกรม ส่วนภาษาไทยใช้ฟอนต์ที่อ่านง่าย",
+            "Developer uses the code font everywhere. Thai keeps a font that is easy to read.",
+          )}
         >
-          <div className="row">
-            <button className="btn ghost" onClick={clearHistory}>
-              {t("ลบตอนนี้", "Clear now")}
-            </button>
-            <Segments
-              label={t("เก็บประวัติการเชื่อมต่อ", "Keep connection history")}
-              value={String(history.retentionDays)}
-              options={["7", "30", "90"].map((days) => [days, t(`${days} วัน`, `${days} days`)])}
-              onChange={(days) =>
-                changeSettings((settings) => ({ ...settings, history: { retentionDays: Number(days) } }))
-              }
-            />
-          </div>
+          <Segments
+            label={t("ฟอนต์ของโปรแกรม", "App font")}
+            value={appearance.font}
+            options={[
+              ["standard", t("มาตรฐาน", "Standard")],
+              ["developer", "Developer"],
+            ]}
+            onChange={(font) => look({ font })}
+          />
         </Setting>
-        <Setting name={t("ขนาดตัวอักษรในเทอร์มินัล", "Terminal font size")} detail={`JetBrains Mono ${terminal.fontSize}px`}>
+        <CodeFont chosen={terminal.fontFamily} onChoose={(fontFamily) => setTerminal({ fontFamily })} />
+        <Setting name={t("ขนาดตัวอักษรในเทอร์มินัล", "Terminal font size")} detail={`${terminal.fontFamily} ${terminal.fontSize}px`}>
           <input
             type="range"
             min="11"
@@ -142,7 +210,27 @@ export function SettingsPage() {
           <span className="g">deploy@web-01</span>:<span className="b">/var/www/shop</span>$ systemctl is-active nginx
           <br />
           <span className="g">active</span>
+          <br />
+          -rw-r--r-- 1 deploy www-data 80431 รายงานยอดขาย.csv
         </div>
+        <Setting
+          name={t("เก็บประวัติการเชื่อมต่อ", "Keep connection history")}
+          detail={t("เก็บเฉพาะเวลาและผลการเชื่อมต่อ ไม่เก็บคำสั่งที่พิมพ์", "Times and results only, never what you type")}
+        >
+          <div className="row">
+            <button className="btn ghost" onClick={clearHistory}>
+              {t("ลบตอนนี้", "Clear now")}
+            </button>
+            <Segments
+              label={t("เก็บประวัติการเชื่อมต่อ", "Keep connection history")}
+              value={String(history.retentionDays)}
+              options={["7", "30", "90"].map((days) => [days, t(`${days} วัน`, `${days} days`)])}
+              onChange={(days) =>
+                changeSettings((settings) => ({ ...settings, history: { retentionDays: Number(days) } }))
+              }
+            />
+          </div>
+        </Setting>
         <Setting
           name={t("เคอร์เซอร์กะพริบ", "Blinking cursor")}
           detail={t("ปิดไว้ถ้ารบกวนสายตา", "Turn it off if it distracts you")}

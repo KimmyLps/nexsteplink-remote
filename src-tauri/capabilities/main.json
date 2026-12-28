@@ -75,6 +75,7 @@
     "allow-workspace-save",
     "allow-settings-load",
     "allow-settings-save",
+    "allow-font-list",
     "allow-history-list",
     "allow-history-activity",
     "allow-history-clear",

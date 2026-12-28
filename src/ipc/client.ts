@@ -110,6 +110,7 @@ export const ipc = {
   loadWorkspace: () => invoke<WorkspaceTab[]>("workspace_load"),
   saveWorkspace: (tabs: WorkspaceTab[]) => invoke<void>("workspace_save", { tabs }),
   loadSettings: () => invoke<AppSettings>("settings_load"),
+  listFonts: () => invoke<string[]>("font_list"),
   saveSettings: (settings: AppSettings) => invoke<AppSettings>("settings_save", { settings }),
   loadActivity: () => invoke<Activity[]>("history_activity"),
   clearHistory: () => invoke<void>("history_clear"),
