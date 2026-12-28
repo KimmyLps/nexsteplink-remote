@@ -264,7 +264,7 @@ async fn a_flood_of_output_waits_for_the_screen_and_can_be_interrupted() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     let held = screen.0.lock().unwrap().len();
     assert!(
-        held < limit + 64 * 1024 + 32 * 1024,
+        held < limit + (64 + 32) * 1024,
         "{held} bytes were sent without acknowledgement"
     );
 
@@ -300,6 +300,8 @@ async fn an_encrypted_key_asks_for_its_passphrase_and_remembers_it_after_login()
             Some(&ssh.dir.path().join("locked")),
         )
         .await;
+    // The server is verified before the user is asked for anything.
+    app.trust(server, None).await;
     for secret in [None, Some("wrong")] {
         let error = app
             .state
@@ -316,7 +318,6 @@ async fn an_encrypted_key_asks_for_its_passphrase_and_remembers_it_after_login()
             })
         );
     }
-    app.trust(server, Some("open sesame")).await;
     let mut remember = request(server, Some("open sesame"));
     remember.remember = true;
     drop(app.state.connections.acquire(remember).await.unwrap());
