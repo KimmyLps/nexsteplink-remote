@@ -1,0 +1,164 @@
+import { ArrowLeftRight, Code, KeyRound, Plus, Search, Server, Settings, SquareTerminal, Sun, X } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { ENVIRONMENTS } from "../lib/format";
+import { changeSettings } from "../state/data";
+import { closeTab, openServer, showTab } from "../state/sessions";
+import { activeTab, focusedPane, isOpenTransfer, serverOf, set, useStore, useText, type Screen } from "../state/store";
+import { environmentOf, IconButton, Led, overallStatus, serverStatus, Tape } from "./parts";
+
+export const PALETTE_KEY = navigator.userAgent.includes("Mac") ? "⌘K" : "Ctrl Shift K";
+
+export function openPalette(): void {
+  set({ palette: true, dialog: null });
+}
+
+export function TopBar() {
+  const t = useText();
+  const state = useStore();
+  const { tabs, panes, screen } = state;
+  const active = useRef<HTMLDivElement>(null);
+  useEffect(() => active.current?.scrollIntoView({ block: "nearest", inline: "nearest" }), [state.activeTab, tabs.length]);
+  return (
+    <header className="top">
+      <div className="brand">
+        <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="1" y="3" width="22" height="18" rx="4" fill="var(--acc)" />
+          <path
+            d="M6 16V8l6 8V8M15.500 16H19"
+            fill="none"
+            stroke="var(--accInk)"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+        <span>Nex Remote</span>
+      </div>
+      <div className="tabs">
+        {tabs.map((tab) => {
+          const contents = tab.panes.flatMap((id) => panes[id] ?? []);
+          const current = screen === "tabs" && tab.id === state.activeTab;
+          return (
+            <div key={tab.id} ref={current ? active : undefined} className={`tab ${current ? "on" : ""}`}>
+              <button onClick={() => showTab(tab.id)} aria-current={current ? "page" : undefined}>
+                <Led status={overallStatus(contents)} />
+                <span className="cut">
+                  {tab.title}
+                  {contents[0]?.kind === "files" && t(" ไฟล์", " files")}
+                </span>
+                <Tape environment={environmentOf(state, contents[0]?.serverId ?? null)} short />
+              </button>
+              <IconButton className="x" label={t("ปิดแท็บ", "Close tab")} onClick={() => closeTab(tab.id)}>
+                <X size={13} />
+              </IconButton>
+            </div>
+          );
+        })}
+        <div style={{ alignSelf: "center", marginLeft: 4 }}>
+          <IconButton label={t("เปิดแท็บใหม่", "New tab")} onClick={openPalette}>
+            <Plus size={18} />
+          </IconButton>
+        </div>
+      </div>
+      <button className="find" onClick={openPalette}>
+        <Search size={15} />
+        <span className="grow cut">{t("ไปที่ หรือสั่งงาน", "Go to or run")}</span>
+        <span className="kbd">{PALETTE_KEY}</span>
+      </button>
+    </header>
+  );
+}
+
+export function Sidebar() {
+  const t = useText();
+  const state = useStore();
+  const pages: [Screen, string, typeof Server][] = [
+    ["servers", t("เซิร์ฟเวอร์", "Servers"), Server],
+    ["snippets", t("คำสั่งที่บันทึก", "Snippets"), Code],
+    ["credentials", t("รหัสและคีย์", "Credentials"), KeyRound],
+    ["settings", t("ตั้งค่า", "Settings"), Settings],
+  ];
+  const pinned = state.servers.filter((server) => server.isPinned);
+  return (
+    <nav className="side" aria-label={t("เมนูหลัก", "Main")}>
+      {pages.map(([screen, name, Icon]) => (
+        <button
+          key={screen}
+          className={`nav ${state.screen === screen ? "on" : ""}`}
+          aria-current={state.screen === screen ? "page" : undefined}
+          title={name}
+          onClick={() => set({ screen })}
+        >
+          <Icon size={18} />
+          <span>{name}</span>
+        </button>
+      ))}
+      <button className="nav" title={t("เทอร์มินัลเครื่องนี้", "This computer")} onClick={() => openServer(null)}>
+        <SquareTerminal size={18} />
+        <span>{t("เทอร์มินัลเครื่องนี้", "This computer")}</span>
+      </button>
+      {pinned.length > 0 && <div className="sideh">{t("ปักหมุดไว้", "Pinned")}</div>}
+      {pinned.map((server) => (
+        <button key={server.id} className="nav pinrow" title={server.hostname} onClick={() => openServer(server.id)}>
+          <Led status={serverStatus(state, server.id)} />
+          <span className="grow cut">{server.name}</span>
+          <Tape environment={server.environment} short />
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+export function StatusBar({ light }: { light: boolean }) {
+  const t = useText();
+  const state = useStore();
+  const pane = activeTab(state) && focusedPane(state);
+  const server = pane && serverOf(state, pane.serverId);
+  const connected = new Set(
+    Object.values(state.panes).flatMap((pane) => (pane.status === "ready" && pane.serverId ? pane.serverId : [])),
+  ).size;
+  const open = Object.values(state.transfers).filter(isOpenTransfer);
+  let text = t(`เชื่อมต่ออยู่ ${connected} เซิร์ฟเวอร์`, `${connected} servers connected`);
+  if (server) text = `${server.username}@${server.hostname}`;
+  else if (pane) text = t("เทอร์มินัลของเครื่องนี้", "Terminal on this computer");
+  const environment = pane && environmentOf(state, pane.serverId);
+  return (
+    <footer className="status">
+      {environment && <Tape environment={environment} />}
+      <span className="cut" title={environment && ENVIRONMENTS[environment].name}>
+        {text}
+      </span>
+      <span className="grow" />
+      {open.length > 0 && (
+        <button className="row" onClick={() => open[0]?.serverId && openServer(open[0].serverId, "files")}>
+          <ArrowLeftRight size={14} />
+          {t(`โอนไฟล์ค้างอยู่ ${open.length}`, `Transfers open: ${open.length}`)}
+        </button>
+      )}
+      <button
+        className={`row hide-m ${state.vaultAvailable ? "" : "y"}`}
+        onClick={() => set({ screen: "credentials" })}
+      >
+        <KeyRound size={14} />
+        {state.vaultAvailable
+          ? t("ที่เก็บรหัสของระบบพร้อมใช้", "System keychain ready")
+          : t("ที่เก็บรหัสของระบบใช้ไม่ได้", "System keychain unavailable")}
+      </button>
+      <button
+        className="row"
+        aria-label={t("สลับธีมสว่างและมืด", "Switch light and dark")}
+        onClick={() => switchTheme(light)}
+      >
+        <Sun size={14} />
+        {light ? t("สว่าง", "Light") : t("มืด", "Dark")}
+      </button>
+    </footer>
+  );
+}
+
+export function switchTheme(light: boolean): void {
+  changeSettings((settings) => ({
+    ...settings,
+    appearance: { ...settings.appearance, theme: light ? "dark" : "light" },
+  }));
+}

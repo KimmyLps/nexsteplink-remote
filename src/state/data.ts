@@ -1,0 +1,112 @@
+// Loading and saving what Rust stores.
+import type { AppSettings } from "../ipc/bindings/AppSettings";
+import type { WorkspaceTab } from "../ipc/bindings/WorkspaceTab";
+import { ipc } from "../ipc/client";
+import { attempt } from "./errors";
+import { checkVault, handleEvent, newPane } from "./sessions";
+import { get, set, useStore, type Pane, type State, type Tab } from "./store";
+
+export async function loadActivity(): Promise<void> {
+  const activity = await ipc.loadActivity().catch(() => null);
+  if (activity) set({ activity });
+}
+
+function restoreTabs(saved: WorkspaceTab[], servers: Set<string>): Pick<State, "tabs" | "panes"> {
+  const tabs: Tab[] = [];
+  const panes: Record<string, Pane> = {};
+  for (const { id, tabType, title, serverId, config } of saved) {
+    const restored =
+      tabType === "sftp"
+        ? [newPane(serverId, "files", config.path)]
+        : config.panes.map((server) => newPane(server, "terminal"));
+    const usable = restored.filter(
+      (pane) => (pane.serverId === null ? pane.kind === "terminal" : servers.has(pane.serverId)),
+    );
+    if (!usable.length) continue;
+    for (const pane of usable) panes[pane.id] = pane;
+    tabs.push({ id, title, panes: usable.map((pane) => pane.id), focus: usable[0]!.id });
+  }
+  return { tabs, panes };
+}
+
+function savedTabs({ tabs, panes }: State): WorkspaceTab[] {
+  return tabs.map(({ id, title, panes: ids }) => {
+    const contents = ids.flatMap((id) => panes[id] ?? []);
+    const first = contents[0];
+    const isFiles = first?.kind === "files";
+    return {
+      id,
+      title,
+      serverId: first?.serverId ?? null,
+      tabType: isFiles ? "sftp" : first?.serverId === null ? "local_terminal" : "terminal",
+      config: {
+        version: 1,
+        path: isFiles ? first.folder : null,
+        panes: isFiles ? [] : contents.map((pane) => pane.serverId),
+      },
+    };
+  });
+}
+
+function saveTabsOnChange(): void {
+  let saved = JSON.stringify(savedTabs(get()));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  useStore.subscribe((state, previous) => {
+    if (state.tabs === previous.tabs && state.panes === previous.panes) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const tabs = savedTabs(get());
+      const next = JSON.stringify(tabs);
+      if (next === saved) return;
+      saved = next;
+      void attempt(() => ipc.saveWorkspace(tabs));
+    }, 400);
+  });
+}
+
+export async function start(): Promise<void> {
+  await ipc.onEvent(handleEvent);
+  // Left behind when the page reloads: nothing on screen can reach them any more.
+  const [orphans, catalog, settings, snippets, workspace, hostKeys, transfers] = await Promise.all([
+    ipc.listSessions(),
+    ipc.loadCatalog(),
+    ipc.loadSettings(),
+    ipc.listSnippets(),
+    ipc.loadWorkspace(),
+    ipc.listHostKeys(),
+    ipc.listTransfers(),
+  ]);
+  orphans.forEach((session) => void ipc.closeTerminal(session.id));
+  const { servers } = catalog;
+  const restored = restoreTabs(workspace, new Set(servers.map((server) => server.id)));
+  set({
+    ...restored,
+    servers,
+    settings,
+    snippets,
+    hostKeys,
+    transfers: Object.fromEntries(transfers.map((job) => [job.id, job])),
+    activeTab: restored.tabs[0]?.id ?? null,
+    selectedServer: servers[0]?.id ?? null,
+    selectedSnippet: snippets[0]?.id ?? null,
+    loaded: true,
+  });
+  saveTabsOnChange();
+  void loadActivity();
+  void checkVault();
+}
+
+let settingsTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Applies at once and saves shortly after, so dragging a slider doesn't write every step. */
+export function changeSettings(change: (settings: AppSettings) => AppSettings): void {
+  set(({ settings }) => ({ settings: change(settings) }));
+  clearTimeout(settingsTimer);
+  settingsTimer = setTimeout(() => {
+    void attempt(async () => {
+      const { retentionDays } = get().settings.history;
+      await ipc.saveSettings(get().settings);
+      if (retentionDays < 30) await loadActivity();
+    });
+  }, 300);
+}

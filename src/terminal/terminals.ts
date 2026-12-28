@@ -1,0 +1,286 @@
+// Terminals live outside React, so switching tabs keeps their screen and scrollback.
+import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { FitAddon } from "@xterm/addon-fit";
+import { WebglAddon } from "@xterm/addon-webgl";
+import { Terminal, type ITheme } from "@xterm/xterm";
+import "@xterm/xterm/css/xterm.css";
+import type { TerminalSize } from "../ipc/bindings/TerminalSize";
+import { ipc } from "../ipc/client";
+import { folderFromReport } from "../lib/paths";
+import { get, patchPane } from "../state/store";
+
+/** Rust takes 64 KiB per write, and a UTF-16 unit needs at most 3 bytes. */
+const MAX_INPUT_UNITS = 20_000;
+const ACKNOWLEDGE_BYTES = 64 * 1024;
+/** Leaves full-screen programs, mouse reporting and bracketed paste, and shows the cursor. */
+const RESET_MODES = "\x1b[0m\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?25h\r\n";
+const isMac = navigator.userAgent.includes("Mac");
+
+interface Entry {
+  terminal: Terminal;
+  fit: FitAddon;
+  host: HTMLDivElement;
+  webgl: WebglAddon | null;
+  sessionId: string | null;
+  /** Bytes drawn but not yet reported to Rust. */
+  drawn: number;
+  /** Bytes received but not yet drawn. */
+  waiting: number;
+  input: string;
+  sending: boolean;
+  resizeTimer?: ReturnType<typeof setTimeout>;
+}
+
+const entries = new Map<string, Entry>();
+let onFocus: (paneId: string) => void = () => {};
+let onAppKey: (event: KeyboardEvent) => boolean = () => false;
+
+/** Connects the terminals to the app: focus changes, and shortcuts the shell must not see. */
+export function configureTerminals(options: {
+  onFocus: (paneId: string) => void;
+  onAppKey: (event: KeyboardEvent) => boolean;
+}): void {
+  ({ onFocus, onAppKey } = options);
+}
+
+function theme(): ITheme {
+  const root = document.querySelector(".nx");
+  if (!root) return {};
+  const style = getComputedStyle(root);
+  const color = (name: string) => style.getPropertyValue(name).trim();
+  const [red, green, yellow, blue, magenta] = ["--c-r", "--c-g", "--c-y", "--c-b", "--c-m"].map(color);
+  const [ink, muted, cyan] = [color("--ink"), color("--mut"), color("--acc")];
+  const light = root.classList.contains("light");
+  const [black, white] = light ? [ink, muted] : [color("--line"), ink];
+  return {
+    background: color("--term"),
+    foreground: ink,
+    cursor: cyan,
+    cursorAccent: color("--term"),
+    selectionBackground: color("--accSoft"),
+    black,
+    red,
+    green,
+    yellow,
+    blue,
+    magenta,
+    cyan,
+    white,
+    brightBlack: muted,
+    brightRed: red,
+    brightGreen: green,
+    brightYellow: yellow,
+    brightBlue: blue,
+    brightMagenta: magenta,
+    brightCyan: cyan,
+    brightWhite: ink,
+  };
+}
+
+function fontFamily(): string {
+  const chosen = get().settings.terminal.fontFamily;
+  return `"${chosen}", "JetBrains Mono Variable", ui-monospace, Menlo, Consolas, "Noto Sans Thai", monospace`;
+}
+
+function create(paneId: string): Entry {
+  const { fontSize, cursorBlink, scrollback } = get().settings.terminal;
+  const terminal = new Terminal({
+    fontFamily: fontFamily(),
+    fontSize,
+    cursorBlink,
+    scrollback,
+    lineHeight: 1.25,
+    theme: theme(),
+    macOptionIsMeta: true,
+    minimumContrastRatio: 4.5,
+  });
+  const fit = new FitAddon();
+  terminal.loadAddon(fit);
+  const host = document.createElement("div");
+  const entry: Entry = {
+    terminal,
+    fit,
+    host,
+    webgl: null,
+    sessionId: null,
+    drawn: 0,
+    waiting: 0,
+    input: "",
+    sending: false,
+  };
+
+  terminal.onData((data) => send(entry, data));
+  terminal.onResize(({ cols, rows }) => {
+    clearTimeout(entry.resizeTimer);
+    entry.resizeTimer = setTimeout(() => {
+      if (entry.sessionId) void ipc.resizeTerminal(entry.sessionId, { columns: cols, rows }).catch(() => {});
+    }, 60);
+  });
+  terminal.parser.registerOscHandler(7, (report) => {
+    const folder = folderFromReport(report);
+    if (folder) patchPane(paneId, { folder });
+    return true;
+  });
+  terminal.attachCustomKeyEventHandler((event) => {
+    if (onAppKey(event)) return false;
+    const chord = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && event.shiftKey;
+    if (!chord || event.altKey || (event.code !== "KeyC" && event.code !== "KeyV")) return true;
+    if (event.type === "keydown") {
+      event.preventDefault();
+      if (event.code === "KeyV") void readText().then((text) => terminal.paste(text)).catch(() => {});
+      else if (terminal.hasSelection()) void writeText(terminal.getSelection()).catch(() => {});
+    }
+    return false;
+  });
+  host.addEventListener("focusin", () => onFocus(paneId));
+  entries.set(paneId, entry);
+  return entry;
+}
+
+function entryOf(paneId: string): Entry {
+  return entries.get(paneId) ?? create(paneId);
+}
+
+/** Sends one piece at a time, which keeps typing in order. */
+function send(entry: Entry, data: string): void {
+  if (!entry.sessionId) return;
+  entry.input += data;
+  if (entry.sending) return;
+  entry.sending = true;
+  void (async () => {
+    while (entry.input && entry.sessionId) {
+      let end = Math.min(MAX_INPUT_UNITS, entry.input.length);
+      // Never split a character that takes two units.
+      if (end < entry.input.length && /[\uD800-\uDBFF]/.test(entry.input[end - 1]!)) end--;
+      const piece = entry.input.slice(0, end);
+      entry.input = entry.input.slice(end);
+      try {
+        await ipc.writeTerminal(entry.sessionId, piece);
+      } catch {
+        // The session is ending, and its close event tells the user.
+        entry.input = "";
+      }
+    }
+    entry.sending = false;
+  })();
+}
+
+/** Lets Rust send more once output is on screen. */
+function acknowledge(entry: Entry): void {
+  if (!entry.sessionId || !entry.drawn) return;
+  if (entry.drawn < ACKNOWLEDGE_BYTES && entry.waiting > 0) return;
+  void ipc.acknowledge(entry.sessionId, entry.drawn).catch(() => {});
+  entry.drawn = 0;
+}
+
+export const terminals = {
+  /** Shows a pane's terminal inside `container` and keeps it fitted. Returns the cleanup. */
+  attach(paneId: string, container: HTMLElement): () => void {
+    const entry = entryOf(paneId);
+    container.append(entry.host);
+    if (!entry.terminal.element) entry.terminal.open(entry.host);
+    entry.terminal.options.theme = theme();
+    try {
+      const webgl = new WebglAddon();
+      webgl.onContextLoss(() => {
+        webgl.dispose();
+        entry.webgl = null;
+      });
+      entry.terminal.loadAddon(webgl);
+      entry.webgl = webgl;
+    } catch {
+      // Without WebGL, xterm draws with the DOM.
+    }
+    const refit = () => {
+      if (container.clientWidth > 40 && container.clientHeight > 20) entry.fit.fit();
+    };
+    const observer = new ResizeObserver(refit);
+    observer.observe(container);
+    refit();
+    // Character sizes are wrong until the font has loaded.
+    void document.fonts.load(`${entry.terminal.options.fontSize}px "JetBrains Mono Variable"`).then(() => {
+      entry.webgl?.clearTextureAtlas();
+      refit();
+    });
+    return () => {
+      observer.disconnect();
+      // Browsers allow only a few WebGL contexts, so hidden terminals give theirs back.
+      entry.webgl?.dispose();
+      entry.webgl = null;
+      entry.host.remove();
+    };
+  },
+
+  size(paneId: string): TerminalSize {
+    const { cols, rows } = entryOf(paneId).terminal;
+    return { columns: cols, rows };
+  },
+
+  /** Where Rust sends a session's output. */
+  output(paneId: string): (data: Uint8Array) => void {
+    const entry = entryOf(paneId);
+    return (data) => {
+      entry.waiting += data.length;
+      entry.terminal.write(data, () => {
+        entry.waiting -= data.length;
+        entry.drawn += data.length;
+        acknowledge(entry);
+      });
+    };
+  },
+
+  started(paneId: string, sessionId: string): void {
+    const entry = entryOf(paneId);
+    Object.assign(entry, { sessionId, input: "" });
+    acknowledge(entry);
+    // The window may have changed size while connecting.
+    const { cols, rows } = entry.terminal;
+    void ipc.resizeTerminal(sessionId, { columns: cols, rows }).catch(() => {});
+  },
+
+  ended(paneId: string): void {
+    const entry = entries.get(paneId);
+    if (!entry) return;
+    Object.assign(entry, { sessionId: null, drawn: 0, input: "" });
+    entry.terminal.write(RESET_MODES);
+  },
+
+  dispose(paneId: string): void {
+    const entry = entries.get(paneId);
+    if (!entry) return;
+    clearTimeout(entry.resizeTimer);
+    entries.delete(paneId);
+    entry.terminal.dispose();
+    entry.host.remove();
+  },
+
+  focus(paneId: string): void {
+    entries.get(paneId)?.terminal.focus();
+  },
+
+  /** Whether the shell would run the lines of a multi-line paste at once. */
+  runsPastedLines(paneId: string, text: string): boolean {
+    return /[\r\n]/.test(text.trimEnd()) && !entries.get(paneId)?.terminal.modes.bracketedPasteMode;
+  },
+
+  /** Puts text at the prompt without running it. */
+  insert(paneId: string, text: string): void {
+    entries.get(paneId)?.terminal.paste(text.trimEnd());
+  },
+
+  run(paneId: string, command: string): void {
+    const entry = entries.get(paneId);
+    if (!entry) return;
+    entry.terminal.paste(command.trimEnd());
+    send(entry, "\r");
+  },
+
+  /** Applies changed settings or colours to every terminal. */
+  refresh(): void {
+    const { fontSize, cursorBlink, scrollback } = get().settings.terminal;
+    for (const { terminal, fit, host } of entries.values()) {
+      Object.assign(terminal.options, { fontFamily: fontFamily(), fontSize, cursorBlink, scrollback, theme: theme() });
+      if (host.isConnected) fit.fit();
+    }
+  },
+};

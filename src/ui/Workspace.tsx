@@ -1,0 +1,152 @@
+import { CodeXml, Columns2, FolderOpen, Power, RadioTower, X } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { ENVIRONMENTS } from "../lib/format";
+import { closePane, connect, disconnect, focusPane, openBeside, serverName } from "../state/sessions";
+import { activeTab, set, useStore, useText, type Pane } from "../state/store";
+import { terminals } from "../terminal/terminals";
+import { Broadcast } from "./Broadcast";
+import { ConnectPanel } from "./ConnectPanel";
+import { FilesPanel } from "./FilesPanel";
+import { FilesView } from "./FilesView";
+import { environmentOf, IconButton, Led, useServer } from "./parts";
+import { SnippetPanel } from "./SnippetsPage";
+
+export function Workspace() {
+  const t = useText();
+  const tab = useStore(activeTab);
+  const panes = useStore((state) => state.panes);
+  const dock = useStore((state) => state.dock);
+  const broadcasting = useStore((state) => state.broadcasting);
+  if (!tab) return null;
+  const contents = tab.panes.flatMap((id) => panes[id] ?? []);
+  const files = contents.find((pane) => pane.kind === "files");
+  if (files) {
+    if (files.status === "ready") return <FilesView key={files.id} pane={files} />;
+    return (
+      <div className="work">
+        <div className="panes">
+          <PaneFrame pane={files} focused last={false} />
+        </div>
+      </div>
+    );
+  }
+  const toggle = (name: "files" | "snippets") => set({ dock: dock === name ? null : name });
+  return (
+    <>
+      <div className={`work ${dock ? "dk" : ""}`}>
+        <div
+          className="panes"
+          style={{ gridTemplateColumns: contents.length > 1 ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)" }}
+        >
+          {contents.map((pane, index) => (
+            <PaneFrame key={pane.id} pane={pane} focused={pane.id === tab.focus} last={index === 2 && contents.length === 3} />
+          ))}
+        </div>
+        {broadcasting && <Broadcast key={tab.id} panes={contents} />}
+      </div>
+      {dock === "files" && <FilesPanel />}
+      {dock === "snippets" && <SnippetPanel />}
+      <div className="rail" role="toolbar" aria-label={t("เครื่องมือ", "Tools")}>
+        <IconButton label={t("ไฟล์", "Files")} pressed={dock === "files"} onClick={() => toggle("files")}>
+          <FolderOpen size={19} />
+        </IconButton>
+        <IconButton label={t("คำสั่งที่บันทึก", "Snippets")} pressed={dock === "snippets"} onClick={() => toggle("snippets")}>
+          <CodeXml size={19} />
+        </IconButton>
+        <IconButton
+          label={t("ส่งหลายเครื่อง", "Broadcast")}
+          pressed={broadcasting}
+          onClick={() => set({ broadcasting: !broadcasting })}
+        >
+          <RadioTower size={19} />
+        </IconButton>
+      </div>
+    </>
+  );
+}
+
+function PaneFrame({ pane, focused, last }: { pane: Pane; focused: boolean; last: boolean }) {
+  const t = useText();
+  const server = useServer(pane.serverId);
+  const environment = useStore((state) => environmentOf(state, pane.serverId));
+  const { tape, name } = ENVIRONMENTS[environment];
+  const isTerminal = pane.kind === "terminal";
+  // A terminal that has run once keeps showing its text; anything it needs is asked on top.
+  const showsTerminal = isTerminal && (pane.status === "ready" || pane.status === "closed");
+  return (
+    <section
+      className={`pane ${tape} ${focused ? "foc" : ""} ${last ? "wide" : ""}`}
+      aria-label={serverName(pane.serverId)}
+      onPointerDown={() => focusPane(pane.id)}
+    >
+      <div className="ph">
+        <div className="nm">
+          <Led status={pane.status} />
+          {serverName(pane.serverId)}
+          <span style={{ fontWeight: 500 }}>{name}</span>
+        </div>
+        <span className="mut grow cut">
+          {server ? `${server.username}@${server.hostname}` : t("shell ของเครื่องคุณ", "your own shell")}
+        </span>
+        {pane.status === "ready" && server && (
+          <IconButton label={t("ตัดการเชื่อมต่อ", "Disconnect")} onClick={() => disconnect(pane.id)}>
+            <Power size={15} />
+          </IconButton>
+        )}
+        {isTerminal && (
+          <IconButton
+            label={t("แบ่งจอ", "Split")}
+            onClick={() => {
+              focusPane(pane.id);
+              openBeside(pane.serverId);
+            }}
+          >
+            <Columns2 size={15} />
+          </IconButton>
+        )}
+        <IconButton label={t("ปิดช่องนี้", "Close pane")} onClick={() => closePane(pane.id)}>
+          <X size={14} />
+        </IconButton>
+      </div>
+      {isTerminal && <TerminalScreen paneId={pane.id} hidden={!showsTerminal} focused={focused && pane.status === "ready"} />}
+      {!showsTerminal && <ConnectPanel pane={pane} />}
+      {pane.status === "closed" && isTerminal && <EndedBar pane={pane} />}
+    </section>
+  );
+}
+
+function TerminalScreen({ paneId, hidden, focused }: { paneId: string; hidden: boolean; focused: boolean }) {
+  const inner = useRef<HTMLDivElement>(null);
+  useEffect(() => terminals.attach(paneId, inner.current!), [paneId]);
+  useEffect(() => {
+    if (focused) terminals.focus(paneId);
+  }, [focused, paneId]);
+  // Hidden without `display: none`, so the terminal knows its size before the session opens.
+  return (
+    <div
+      className="term"
+      style={hidden ? { position: "absolute", inset: "32px 0 0", visibility: "hidden" } : undefined}
+    >
+      <div ref={inner} />
+    </div>
+  );
+}
+
+function EndedBar({ pane }: { pane: Pane }) {
+  const t = useText();
+  const isLocal = pane.serverId === null;
+  let text = t("การเชื่อมต่อปิดแล้ว ข้อความด้านบนยังอยู่ครบ", "Session ended. Everything above is kept.");
+  if (isLocal) text = t("shell นี้จบแล้ว ข้อความด้านบนยังอยู่ครบ", "This shell has ended. Everything above is kept.");
+  if (pane.error) text = t("การเชื่อมต่อหลุด ข้อความด้านบนยังอยู่ครบ", "Connection lost. Everything above is kept.");
+  return (
+    <div className="foot row" style={{ flexDirection: "row", flexWrap: "wrap" }}>
+      <p className="grow" style={{ minWidth: 180 }}>
+        {text}
+        {pane.exitCode !== null && pane.exitCode !== 0 && ` (exit ${pane.exitCode})`}
+      </p>
+      <button className="btn pri" onClick={() => void connect(pane.id)}>
+        {isLocal ? t("เปิด shell ใหม่", "Restart shell") : t("เชื่อมต่อใหม่", "Reconnect")}
+      </button>
+    </div>
+  );
+}

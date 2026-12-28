@@ -1,0 +1,108 @@
+// Typed access to the commands in `docs/specs/06-IPC-Contract-Specification.md`.
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type { Activity } from "./bindings/Activity";
+import type { AppError } from "./bindings/AppError";
+import type { AppEvent } from "./bindings/AppEvent";
+import type { AppSettings } from "./bindings/AppSettings";
+import type { Catalog } from "./bindings/Catalog";
+import type { ConflictChoice } from "./bindings/ConflictChoice";
+import type { FilesOpened } from "./bindings/FilesOpened";
+import type { HostTrustView } from "./bindings/HostTrustView";
+import type { LocalEntry } from "./bindings/LocalEntry";
+import type { LocalFolder } from "./bindings/LocalFolder";
+import type { LocalPlace } from "./bindings/LocalPlace";
+import type { OpenRequest } from "./bindings/OpenRequest";
+import type { RemoteEntry } from "./bindings/RemoteEntry";
+import type { SavedServer } from "./bindings/SavedServer";
+import type { SecretUpdate } from "./bindings/SecretUpdate";
+import type { ServerInput } from "./bindings/ServerInput";
+import type { SessionView } from "./bindings/SessionView";
+import type { Snippet } from "./bindings/Snippet";
+import type { SnippetInput } from "./bindings/SnippetInput";
+import type { TerminalSize } from "./bindings/TerminalSize";
+import type { TransferJob } from "./bindings/TransferJob";
+import type { WorkspaceTab } from "./bindings/WorkspaceTab";
+
+type Output = (data: Uint8Array) => void;
+
+function outputChannel(receive: Output): Channel<ArrayBuffer | number[]> {
+  // Tauri sends small binary messages as number arrays.
+  return new Channel((data) => receive(new Uint8Array(data)));
+}
+
+export const ipc = {
+  loadCatalog: () => invoke<Catalog>("catalog_load"),
+  createServer: (input: ServerInput, secret: SecretUpdate) =>
+    invoke<SavedServer>("server_create", { input, secret }),
+  updateServer: (id: string, input: ServerInput, secret: SecretUpdate) =>
+    invoke<SavedServer>("server_update", { id, input, secret }),
+  deleteServer: (id: string) => invoke<void>("server_delete", { id }),
+  pickIdentity: () => invoke<string | null>("identity_pick"),
+  checkVault: () => invoke<void>("vault_check"),
+
+  cancelConnection: (attemptId: string) => invoke<void>("connection_cancel", { attemptId }),
+  answerPrompt: (promptId: string, answers: string[]) =>
+    invoke<void>("auth_prompt_respond", { promptId, answers }),
+  trustHostKey: (pendingId: string) => invoke<void>("host_key_trust", { pendingId }),
+  listHostKeys: () => invoke<HostTrustView[]>("host_key_list"),
+  revokeHostKey: (id: string) => invoke<void>("host_key_revoke", { id }),
+  deleteHostKey: (id: string) => invoke<void>("host_key_delete", { id }),
+
+  openTerminal: (request: OpenRequest, size: TerminalSize, output: Output) =>
+    invoke<string>("terminal_open", { request, size, output: outputChannel(output) }),
+  openLocalTerminal: (size: TerminalSize, output: Output) =>
+    invoke<string>("local_terminal_open", { size, output: outputChannel(output) }),
+  writeTerminal: (sessionId: string, data: string) => invoke<void>("terminal_write", { sessionId, data }),
+  acknowledge: (sessionId: string, bytes: number) => invoke<void>("terminal_ack", { sessionId, bytes }),
+  resizeTerminal: (sessionId: string, size: TerminalSize) =>
+    invoke<void>("terminal_resize", { sessionId, size }),
+  closeTerminal: (sessionId: string) => invoke<void>("terminal_close", { sessionId }),
+  listSessions: () => invoke<SessionView[]>("session_list"),
+
+  openFiles: (request: OpenRequest) => invoke<FilesOpened>("files_open", { request }),
+  closeFiles: (sessionId: string) => invoke<void>("files_close", { sessionId }),
+  listFiles: (sessionId: string, path: string) => invoke<RemoteEntry[]>("files_list", { sessionId, path }),
+  createFolder: (sessionId: string, parent: string, name: string) =>
+    invoke<void>("files_mkdir", { sessionId, parent, name }),
+  renameFile: (sessionId: string, path: string, name: string) =>
+    invoke<void>("files_rename", { sessionId, path, name }),
+  deleteFile: (sessionId: string, path: string, isDirectory: boolean) =>
+    invoke<void>("files_delete", { sessionId, path, isDirectory }),
+  pickLocalFolder: () => invoke<LocalFolder | null>("local_folder_pick"),
+  listLocalFolder: (place: LocalPlace) => invoke<LocalEntry[]>("local_folder_list", { place }),
+
+  /** Without `from`, a native dialog asks for the files. */
+  upload: (sessionId: string, remoteDir: string, from: LocalPlace | null = null, names: string[] = []) =>
+    invoke<boolean>("transfer_upload", { sessionId, remoteDir, from, names }),
+  /** Without `to`, a native dialog asks for the folder. */
+  download: (sessionId: string, paths: string[], to: LocalPlace | null = null) =>
+    invoke<boolean>("transfer_download", { sessionId, paths, to }),
+  resolveTransfer: (id: string, choice: ConflictChoice) => invoke<void>("transfer_resolve", { id, choice }),
+  pauseTransfer: (id: string, paused: boolean) => invoke<void>("transfer_pause", { id, paused }),
+  cancelTransfer: (id: string) => invoke<void>("transfer_cancel", { id }),
+  listTransfers: () => invoke<TransferJob[]>("transfer_list"),
+  clearTransfers: () => invoke<void>("transfer_clear"),
+
+  listSnippets: () => invoke<Snippet[]>("snippet_list"),
+  createSnippet: (input: SnippetInput) => invoke<Snippet>("snippet_create", { input }),
+  updateSnippet: (id: string, input: SnippetInput) => invoke<Snippet>("snippet_update", { id, input }),
+  deleteSnippet: (id: string) => invoke<void>("snippet_delete", { id }),
+  loadWorkspace: () => invoke<WorkspaceTab[]>("workspace_load"),
+  saveWorkspace: (tabs: WorkspaceTab[]) => invoke<void>("workspace_save", { tabs }),
+  loadSettings: () => invoke<AppSettings>("settings_load"),
+  saveSettings: (settings: AppSettings) => invoke<AppSettings>("settings_save", { settings }),
+  loadActivity: () => invoke<Activity[]>("history_activity"),
+  clearHistory: () => invoke<void>("history_clear"),
+  createBackup: () => invoke<boolean>("backup_create"),
+  restoreBackup: () => invoke<boolean>("backup_restore"),
+  restart: () => invoke<void>("app_restart"),
+
+  onEvent: (handle: (event: AppEvent) => void) => listen<AppEvent>("app-event", (event) => handle(event.payload)),
+};
+
+/** Commands reject with an `AppError`, or with text when Tauri itself refuses a call. */
+export function asAppError(error: unknown): AppError {
+  if (typeof error === "object" && error !== null && "code" in error) return error as AppError;
+  return { code: "INTERNAL", message: String(error), retryable: false, details: null };
+}

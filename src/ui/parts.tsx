@@ -1,0 +1,160 @@
+import { X } from "lucide-react";
+import { useEffect, useRef, type ReactNode } from "react";
+import type { Environment } from "../ipc/bindings/Environment";
+import { ENVIRONMENTS } from "../lib/format";
+import { serverOf, set, useStore, useText, type Pane, type PaneStatus, type State } from "../state/store";
+
+export function Tape({ environment, short }: { environment: Environment | "local"; short?: boolean }) {
+  const { tape, short: brief, name } = ENVIRONMENTS[environment];
+  return <span className={`tape ${tape}`}>{short ? brief : name}</span>;
+}
+
+const LEDS: Record<PaneStatus, string> = {
+  idle: "",
+  closed: "",
+  connecting: "busy",
+  ready: "ready",
+  unknownHost: "ask",
+  credential: "ask",
+  prompt: "ask",
+  changedHost: "fail",
+  revokedHost: "fail",
+  failed: "fail",
+};
+
+export function Led({ status }: { status: PaneStatus }) {
+  const t = useText();
+  const names: Record<string, string> = {
+    "": t("ไม่ได้เชื่อมต่อ", "Not connected"),
+    busy: t("กำลังเชื่อมต่อ", "Connecting"),
+    ready: t("เชื่อมต่ออยู่", "Connected"),
+    ask: t("รอคุณตอบ", "Waiting for you"),
+    fail: t("เชื่อมต่อไม่ได้", "Couldn't connect"),
+  };
+  const kind = LEDS[status];
+  return <i className={`led ${kind}`} role="img" aria-label={names[kind]} />;
+}
+
+/** The most telling status among a server's sessions. */
+export function overallStatus(panes: Pane[]): PaneStatus {
+  for (const led of ["ready", "busy", "ask", "fail"]) {
+    const pane = panes.find((pane) => LEDS[pane.status] === led);
+    if (pane) return pane.status;
+  }
+  return "idle";
+}
+
+export function serverStatus(state: State, serverId: string): PaneStatus {
+  return overallStatus(Object.values(state.panes).filter((pane) => pane.serverId === serverId));
+}
+
+export function environmentOf(state: State, serverId: string | null): Environment | "local" {
+  if (serverId === null) return "local";
+  return serverOf(state, serverId)?.environment ?? "development";
+}
+
+export function IconButton(props: {
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+  className?: string;
+  pressed?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className={`ico ${props.className ?? ""} ${props.pressed ? "on" : ""}`}
+      aria-label={props.label}
+      title={props.label}
+      aria-pressed={props.pressed}
+      disabled={props.disabled}
+      onClick={props.onClick}
+    >
+      {props.children}
+    </button>
+  );
+}
+
+export function Segments<T extends string>(props: {
+  label: string;
+  value: T;
+  options: [T, string][];
+  onChange: (value: T) => void;
+  className?: string;
+}) {
+  return (
+    <div className={`seg ${props.className ?? ""}`} role="group" aria-label={props.label}>
+      {props.options.map(([value, name]) => (
+        <button
+          key={value}
+          type="button"
+          className={value === props.value ? "on" : ""}
+          aria-pressed={value === props.value}
+          onClick={() => props.onChange(value)}
+        >
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function closeOverlays(): void {
+  set({ dialog: null, palette: false });
+}
+
+const FOCUSABLE = "button:not([tabindex='-1']):not(:disabled), input:not(:disabled), textarea, select";
+
+/** Keeps the keyboard inside, focuses `data-autofocus`, and closes on Escape. */
+export function Modal(props: { label: string; children: ReactNode; className?: string; alert?: boolean; width?: number }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const before = document.activeElement;
+    box.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    return () => {
+      if (before instanceof HTMLElement && before.isConnected) before.focus();
+    };
+  }, []);
+  return (
+    <div className="ov">
+      <div
+        ref={box}
+        className={`dlg ${props.className ?? ""}`}
+        style={{ maxWidth: props.width }}
+        role={props.alert ? "alertdialog" : "dialog"}
+        aria-modal="true"
+        aria-label={props.label}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            closeOverlays();
+          }
+          if (event.key !== "Tab") return;
+          const items = [...event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)];
+          const index = items.indexOf(document.activeElement as HTMLElement);
+          const leaving = event.shiftKey ? index <= 0 : index === items.length - 1;
+          if (leaving && items.length) {
+            event.preventDefault();
+            items.at(event.shiftKey ? -1 : 0)!.focus();
+          }
+        }}
+      >
+        {props.children}
+      </div>
+    </div>
+  );
+}
+
+export function CloseButton() {
+  const t = useText();
+  return (
+    <IconButton label={t("ปิด", "Close")} onClick={closeOverlays}>
+      <X size={16} />
+    </IconButton>
+  );
+}
+
+export function useServer(serverId: string | null) {
+  return useStore((state) => serverOf(state, serverId));
+}
