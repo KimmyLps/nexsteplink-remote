@@ -1,4 +1,4 @@
-//! Servers, folders and tags.
+//! Servers, groups and tags.
 
 use super::credentials::CredentialService;
 use crate::{
@@ -10,7 +10,7 @@ use crate::{
         secret::Secret,
         server::*,
     },
-    error::{AppError, AppResult, ErrorCode},
+    error::{AppError, AppResult},
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -121,6 +121,10 @@ impl CatalogService {
         Ok(())
     }
 
+    pub async fn place_servers(&self, places: Vec<ServerPlace>) -> AppResult<()> {
+        self.servers.place(&places).await
+    }
+
     pub async fn save_group(
         &self,
         id: Option<GroupId>,
@@ -130,35 +134,61 @@ impl CatalogService {
     ) -> AppResult<ServerGroup> {
         let groups = self.groups.list().await?;
         if id.is_some_and(|id| groups.iter().all(|group| group.id != id)) {
-            return Err(AppError::not_found("folder"));
+            return Err(AppError::not_found("group"));
         }
-        let id = id.unwrap_or_else(GroupId::new);
-        check_group_parent(&groups, id, parent_id)?;
         let group = ServerGroup {
-            id,
-            name: required_text("Folder name", &name, 80)?,
+            id: id.unwrap_or_else(GroupId::new),
+            name: required_text("Group name", &name, GROUP_NAME_LENGTH)?,
             parent_id,
             sort_order,
         };
+        check_group_parent(&groups, group.id, parent_id)?;
+        check_group_name(&groups, &group)?;
         self.groups.save(&group).await?;
         Ok(group)
     }
 
-    /// Servers inside move to the top level. A folder with subfolders has to be emptied first.
-    pub async fn delete_group(&self, id: GroupId) -> AppResult<()> {
-        if self
-            .groups
-            .list()
-            .await?
+    /// Never deletes a server: everything inside moves up to the parent, or to the top level.
+    pub async fn delete_group(&self, id: GroupId) -> AppResult<DeletedGroup> {
+        let mut groups = self.groups.list().await?;
+        let position = groups
             .iter()
-            .any(|group| group.parent_id == Some(id))
-        {
-            return Err(AppError::new(
-                ErrorCode::Conflict,
-                "Move or delete the folders inside this one first.",
-            ));
+            .position(|group| group.id == id)
+            .ok_or_else(|| AppError::not_found("group"))?;
+        let group = groups.remove(position);
+        let (subgroups, mut others): (Vec<_>, Vec<_>) = groups
+            .into_iter()
+            .partition(|other| other.parent_id == Some(id));
+        let moved: Vec<ServerGroup> = subgroups
+            .iter()
+            .map(|subgroup| {
+                let mut moved = subgroup.clone();
+                moved.parent_id = group.parent_id;
+                moved.name = free_group_name(&others, &moved);
+                others.push(moved.clone());
+                moved
+            })
+            .collect();
+        let server_ids = self.groups.delete(&group, &moved).await?;
+        Ok(DeletedGroup {
+            group,
+            subgroups,
+            server_ids,
+        })
+    }
+
+    /// Undoes `delete_group`, unless later changes stand in the way.
+    pub async fn restore_group(&self, deleted: DeletedGroup) -> AppResult<()> {
+        let restored = || std::iter::once(&deleted.group).chain(&deleted.subgroups);
+        let mut groups = self.groups.list().await?;
+        groups.retain(|group| restored().all(|other| other.id != group.id));
+        groups.extend(restored().cloned());
+        for group in restored() {
+            required_text("Group name", &group.name, GROUP_NAME_LENGTH)?;
+            check_group_parent(&groups, group.id, group.parent_id)?;
+            check_group_name(&groups, group)?;
         }
-        self.groups.delete(id).await
+        self.groups.restore(&deleted).await
     }
 
     pub async fn save_tag(
@@ -167,19 +197,40 @@ impl CatalogService {
         name: String,
         color: Option<String>,
     ) -> AppResult<ServerTag> {
-        let name = required_text("Tag name", &name, 40)?;
-        validate_tag_color(color.as_deref())?;
+        let tags = self.tags.list().await?;
+        if id.is_some_and(|id| tags.iter().all(|tag| tag.id != id)) {
+            return Err(AppError::not_found("tag"));
+        }
         let tag = ServerTag {
             id: id.unwrap_or_else(TagId::new),
             name,
             color,
-        };
+        }
+        .validated(&tags)?;
         self.tags.save(&tag).await?;
         Ok(tag)
     }
 
-    pub async fn delete_tag(&self, id: TagId) -> AppResult<()> {
-        self.tags.delete(id).await
+    pub async fn delete_tag(&self, id: TagId) -> AppResult<DeletedTag> {
+        let tag = self
+            .tags
+            .list()
+            .await?
+            .into_iter()
+            .find(|tag| tag.id == id)
+            .ok_or_else(|| AppError::not_found("tag"))?;
+        let server_ids = self.tags.delete(id).await?;
+        Ok(DeletedTag { tag, server_ids })
+    }
+
+    /// Undoes `delete_tag`.
+    pub async fn restore_tag(&self, mut deleted: DeletedTag) -> AppResult<()> {
+        deleted.tag = deleted.tag.validated(&self.tags.list().await?)?;
+        self.tags.restore(&deleted).await
+    }
+
+    pub async fn assign_tag(&self, id: TagId, servers: &[ServerId], on: bool) -> AppResult<()> {
+        self.tags.assign(id, servers, on).await
     }
 
     pub async fn trusted_hosts(&self) -> AppResult<Vec<HostTrustView>> {

@@ -71,8 +71,35 @@ body{margin:0}
 .nx .chip{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 11px;border-radius:7px;color:var(--mut);border:1px solid transparent;font-weight:500;white-space:nowrap}
 .nx .chip:hover{color:var(--ink)}.nx .chip.on{background:var(--raise);color:var(--ink);border-color:var(--line)}
 .insp{width:312px;flex:none;border-left:1px solid var(--line);padding:24px 20px;overflow:auto;display:flex;flex-direction:column;gap:18px}
-.dl{display:grid;grid-template-columns:88px minmax(0,1fr);gap:7px 10px;margin:0}.dl dt{color:var(--mut)}.dl dd{margin:0;overflow-wrap:anywhere}
+.dl{display:grid;grid-template-columns:104px minmax(0,1fr);gap:7px 10px;margin:0}.dl dt{color:var(--mut)}.dl dd{margin:0;overflow-wrap:anywhere}
 .box{border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+/* groups and tags */
+.srv{--rh:50px}.nx.compact .srv{--rh:33px}
+.srv .gr>*{height:38px}.gr .cellb{font-size:14px}
+.nmh{display:flex;flex-direction:column;min-width:0;line-height:1.35}
+.hst{font-size:12px;font-weight:400}
+.nx.compact .nmh{flex-direction:row;gap:12px;align-items:baseline}
+.chev{transition:transform .12s}.chev.open{transform:rotate(90deg)}
+.cb{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border:1.5px solid var(--mut);border-radius:5px;flex:none;color:var(--accInk)}
+.cb.on{background:var(--acc);border-color:var(--acc)}
+.nx .cbb{display:flex;flex:none;padding:6px;margin:-6px;border-radius:7px}
+.dot{width:9px;height:9px;border-radius:50%;flex:none;display:inline-block}
+.tg{display:inline-flex;align-items:center;gap:6px;min-width:0;font-size:12.5px}
+.tgs{flex-wrap:wrap;gap:0 10px!important;line-height:1.45}.nx.compact .tgs{flex-wrap:nowrap}
+.nx .tagc{height:28px;padding:0 10px;border-color:var(--line);color:var(--ink)}
+.nx .tagc.on{border-color:var(--acc);background:var(--accSoft)}
+.nx .sw{width:24px;height:24px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;border:2px solid transparent}
+.nx .sw.on{border-color:var(--ink)}.sw i{width:14px;height:14px;border-radius:50%}
+.tedit{display:grid;grid-template-columns:minmax(0,1fr) auto 62px 30px;gap:12px;align-items:center;padding:5px 8px}
+.bulk{position:sticky;bottom:-20px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--raise);border:1px solid var(--line);border-radius:12px;padding:10px 10px 10px 18px;box-shadow:var(--shadow);z-index:3}
+.page:has(.bulk){scroll-padding-bottom:76px}
+.tb tbody .ov1>*{background:var(--accSoft);box-shadow:inset 0 0 0 100px color-mix(in srgb,var(--acc) 12%,transparent)}
+.tb.dragging,.nx .tb.dragging button{cursor:grabbing}
+.dragged{position:fixed;left:0;top:0;z-index:40;pointer-events:none;background:var(--ink);color:var(--bg);border-radius:7px;padding:5px 11px;font-weight:600;box-shadow:var(--shadow)}
+.nx .undo{font-weight:700;text-decoration:underline;text-underline-offset:3px;margin-left:8px;white-space:nowrap}
+.nx{color-scheme:dark}.nx.light{color-scheme:light}
+.nx select.inp{appearance:none;-webkit-appearance:none;padding-right:30px;background:linear-gradient(45deg,transparent 50%,var(--mut) 50%) right 15px center/6px 6px no-repeat,linear-gradient(-45deg,transparent 50%,var(--mut) 50%) right 10px center/6px 6px no-repeat,var(--field)}
+.nx option{background:var(--panel);color:var(--ink)}
 /* workspace */
 .work{flex:1 1 0;min-width:0;display:flex;flex-direction:column}
 .panes{flex:1 1 0;min-height:0;display:grid;gap:8px;padding:8px;grid-auto-rows:minmax(0,1fr)}

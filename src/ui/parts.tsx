@@ -1,7 +1,9 @@
-import { X } from "lucide-react";
+import { Check, Minus, X } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import type { Environment } from "../ipc/bindings/Environment";
+import type { ServerTag } from "../ipc/bindings/ServerTag";
 import { ENVIRONMENTS } from "../lib/format";
+import { groupTree, NO_GROUP } from "../lib/groups";
 import { activeTab, get, serverOf, set, useStore, useText, type Pane, type PaneStatus, type State } from "../state/store";
 
 export function Tape({ environment, short }: { environment: Environment | "local"; short?: boolean }) {
@@ -100,8 +102,53 @@ export function Segments<T extends string>(props: {
   );
 }
 
+export function TagDot({ color }: { color: string | null }) {
+  return <i className="dot" style={{ background: color ?? "var(--mut)" }} />;
+}
+
+export function TagName({ tag }: { tag: ServerTag }) {
+  return (
+    <span className="tg">
+      <TagDot color={tag.color} />
+      <span className="cut">{tag.name}</span>
+    </span>
+  );
+}
+
+/** The groups as options, indented by depth. `root` names the choice of no group. */
+export function GroupOptions({ root, skip }: { root: string; skip?: string }) {
+  const groups = useStore((state) => state.groups);
+  return (
+    <>
+      <option value={NO_GROUP}>{root}</option>
+      {groupTree(groups, skip).map(({ group, depth }) => (
+        <option key={group.id} value={group.id}>
+          {"\u2003".repeat(depth) + group.name}
+        </option>
+      ))}
+    </>
+  );
+}
+
+export type CheckState = "all" | "some" | "none";
+
+export function CheckMark({ state }: { state: CheckState }) {
+  return (
+    <span className={`cb ${state === "none" ? "" : "on"}`}>
+      {state === "all" && <Check size={13} strokeWidth={3} />}
+      {state === "some" && <Minus size={13} strokeWidth={3} />}
+    </span>
+  );
+}
+
+export const ARIA_CHECKED = { all: true, some: "mixed", none: false } as const;
+
+/** Closes the open overlay, or returns to the dialog a question was asked from. */
 export function closeOverlays(): void {
-  set({ dialog: null, palette: false });
+  set(({ dialog }) => ({
+    dialog: (dialog?.kind === "question" && dialog.question.back) || null,
+    palette: false,
+  }));
 }
 
 const FOCUSABLE = "button:not([tabindex='-1']):not(:disabled), input:not(:disabled), textarea, select";

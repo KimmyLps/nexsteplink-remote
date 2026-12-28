@@ -4,7 +4,7 @@ import { baseName } from "../lib/paths";
 import { attempt } from "../state/errors";
 import { checkVault } from "../state/sessions";
 import { ask, say, set, tr, useStore, useText } from "../state/store";
-import { authName } from "./ServersPage";
+import { authName } from "./names";
 
 async function reloadKeys(): Promise<void> {
   set({ hostKeys: await ipc.listHostKeys() });

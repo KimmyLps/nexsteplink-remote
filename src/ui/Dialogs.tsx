@@ -2,15 +2,23 @@ import { useState, type FormEvent } from "react";
 import { asAppError } from "../ipc/client";
 import { errorText } from "../state/errors";
 import { useStore, useText, type Dialog, type Question } from "../state/store";
+import { GroupDialog } from "./GroupDialog";
 import { closeOverlays, Modal } from "./parts";
 import { ServerDialog } from "./ServerDialog";
 import { SnippetDialog } from "./SnippetsPage";
+import { AssignTagsDialog, ManageTagsDialog } from "./TagDialogs";
 
 export function Dialogs() {
   const dialog = useStore((state) => state.dialog);
   switch (dialog?.kind) {
     case "server":
       return <ServerDialog server={dialog.server} command={dialog.command} />;
+    case "group":
+      return <GroupDialog dialog={dialog} />;
+    case "assignTags":
+      return <AssignTagsDialog serverIds={dialog.serverIds} />;
+    case "manageTags":
+      return <ManageTagsDialog />;
     case "snippet":
       return <SnippetDialog snippet={dialog.snippet} />;
     case "name":

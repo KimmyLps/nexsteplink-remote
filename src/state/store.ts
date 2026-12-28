@@ -6,9 +6,12 @@ import type { AuthPromptEvent } from "../ipc/bindings/AuthPromptEvent";
 import type { CredentialKind } from "../ipc/bindings/CredentialKind";
 import type { Environment } from "../ipc/bindings/Environment";
 import type { HostTrustView } from "../ipc/bindings/HostTrustView";
+import type { ServerGroup } from "../ipc/bindings/ServerGroup";
+import type { ServerTag } from "../ipc/bindings/ServerTag";
 import type { ServerView } from "../ipc/bindings/ServerView";
 import type { Snippet } from "../ipc/bindings/Snippet";
 import type { TransferJob } from "../ipc/bindings/TransferJob";
+import { groupPath } from "../lib/groups";
 
 export type Screen = "servers" | "tabs" | "snippets" | "credentials" | "settings";
 
@@ -60,11 +63,16 @@ export interface Question {
   cancel?: string;
   /** Makes cancelling the prominent choice. */
   dangerous?: boolean;
+  /** The dialog to return to after either answer. */
+  back?: Dialog;
   onConfirm: () => void;
 }
 
 export type Dialog =
   | { kind: "server"; server: ServerView | null; command?: string }
+  | { kind: "group"; group: ServerGroup | null; parentId: string | null; serverIds?: string[] }
+  | { kind: "assignTags"; serverIds: string[] }
+  | { kind: "manageTags" }
   | { kind: "snippet"; snippet: Snippet | null }
   | { kind: "name"; title: string; label: string; value: string; confirm: string; onSubmit: (name: string) => Promise<void> }
   | { kind: "question"; question: Question };
@@ -72,6 +80,8 @@ export type Dialog =
 export interface State {
   loaded: boolean;
   servers: ServerView[];
+  groups: ServerGroup[];
+  tags: ServerTag[];
   settings: AppSettings;
   snippets: Snippet[];
   activity: Activity[];
@@ -84,6 +94,12 @@ export interface State {
   selectedSnippet: string | null;
   snippetValues: Record<string, string>;
   environment: Environment | "all";
+  /** Servers must have all of these tags. */
+  tagFilter: ReadonlySet<string>;
+  /** Whether the server table shows groups. */
+  grouped: boolean;
+  collapsedGroups: ReadonlySet<string>;
+  pickedServers: ReadonlySet<string>;
   tabs: Tab[];
   activeTab: string | null;
   panes: Record<string, Pane>;
@@ -94,12 +110,14 @@ export interface State {
   broadcasting: boolean;
   palette: boolean;
   dialog: Dialog | null;
-  toast: string | null;
+  toast: { text: string; undo?: () => void } | null;
 }
 
 const initial: State = {
   loaded: false,
   servers: [],
+  groups: [],
+  tags: [],
   // Replaced by the stored settings before the first render.
   settings: {
     appearance: { theme: "system", accent: "teal", language: "th", density: "cozy" },
@@ -118,6 +136,10 @@ const initial: State = {
   selectedSnippet: null,
   snippetValues: {},
   environment: "all",
+  tagFilter: new Set(),
+  grouped: true,
+  collapsedGroups: new Set(),
+  pickedServers: new Set(),
   tabs: [],
   activeTab: null,
   panes: {},
@@ -151,10 +173,11 @@ export function useText(): typeof tr {
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
-export function say(toast: string): void {
+/** Shows a short message, longer when there is something to undo. */
+export function say(text: string, undo?: () => void): void {
   clearTimeout(toastTimer);
-  set({ toast });
-  toastTimer = setTimeout(() => set({ toast: null }), 4000);
+  set({ toast: { text, undo } });
+  toastTimer = setTimeout(() => set({ toast: null }), undo ? 8000 : 4000);
 }
 
 export function ask(question: Question): void {
@@ -172,6 +195,13 @@ export function focusedPane(state: State): Pane | undefined {
 
 export function serverOf(state: State, serverId: string | null): ServerView | undefined {
   return serverId === null ? undefined : state.servers.find((server) => server.id === serverId);
+}
+
+/** What typing in a filter or the palette finds a server by. */
+export function searchText({ groups, tags }: State, server: ServerView): string {
+  const names = tags.filter((tag) => server.tagIds.includes(tag.id)).map((tag) => tag.name);
+  const login = `${server.username}@${server.hostname}`;
+  return [server.name, server.hostname, login, groupPath(groups, server.groupId), ...names].join(" ");
 }
 
 export function isOpenTransfer(job: TransferJob): boolean {

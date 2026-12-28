@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { focusPane, showTab } from "../state/sessions";
-import { get, set, useStore } from "../state/store";
+import { get, set, useStore, useText } from "../state/store";
 import { configureTerminals, terminals } from "../terminal/terminals";
 import { CredentialsPage } from "./CredentialsPage";
 import { Dialogs } from "./Dialogs";
@@ -39,6 +39,7 @@ function useSystemIsLight(): boolean {
 }
 
 export function App() {
+  const t = useText();
   const loaded = useStore((state) => state.loaded);
   const screen = useStore((state) => state.screen);
   const toast = useStore((state) => state.toast);
@@ -75,8 +76,19 @@ export function App() {
       <Palette light={light} />
       <Dialogs />
       {toast && (
-        <div className="toast" role="status">
-          {toast}
+        <div className="toast row" role="status">
+          <span>{toast.text}</span>
+          {toast.undo && (
+            <button
+              className="undo"
+              onClick={() => {
+                set({ toast: null });
+                toast.undo?.();
+              }}
+            >
+              {t("เลิกทำ", "Undo")}
+            </button>
+          )}
         </div>
       )}
     </div>

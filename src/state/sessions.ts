@@ -4,7 +4,7 @@ import type { ConnectionState } from "../ipc/bindings/ConnectionState";
 import type { SessionCloseReason } from "../ipc/bindings/SessionCloseReason";
 import { asAppError, ipc } from "../ipc/client";
 import { terminals } from "../terminal/terminals";
-import { loadActivity } from "./data";
+import { loadActivity, refreshCatalog } from "./data";
 import { attempt } from "./errors";
 import { focusedPane, get, patchPane, say, serverOf, set, tr, type Pane, type PaneStatus, type Tab } from "./store";
 
@@ -111,13 +111,8 @@ export async function connect(paneId: string, secret: string | null = null, reme
     endedEarly.delete(sessionId);
     onSessionClosed(sessionId, ended.reason, ended.exitCode);
   }
-  if (remember) void refreshServers();
+  if (remember) void refreshCatalog();
   if (pane.serverId) void loadActivity();
-}
-
-async function refreshServers(): Promise<void> {
-  const { servers } = await ipc.loadCatalog();
-  set({ servers });
 }
 
 export async function checkVault(): Promise<boolean> {
@@ -197,7 +192,6 @@ export function serverName(serverId: string | null): string {
 
 const RESTING: PaneStatus[] = ["idle", "closed", "failed", "changedHost", "revokedHost"];
 
-/** Goes to the server's tab, or opens one, and connects. */
 /** Goes to the server's tab, or opens one. `folder` is where a files tab should be. */
 export function openServer(serverId: string | null, kind: Pane["kind"] = "terminal", folder: string | null = null): void {
   const { tabs, panes } = get();
@@ -213,6 +207,21 @@ export function openServer(serverId: string | null, kind: Pane["kind"] = "termin
   const pane = newPane(serverId, kind, folder);
   addTab(serverName(serverId), [pane]);
   void connect(pane.id);
+}
+
+/** Opens a terminal on every server, as many to a tab as fit, and shows the first tab. */
+export function openTogether(serverIds: string[]): void {
+  if (serverIds.length === 1) return openServer(serverIds[0]!);
+  const panes = serverIds.map((id) => newPane(id, "terminal"));
+  const first = get().tabs.length;
+  for (let start = 0; start < panes.length; start += MAX_PANES) {
+    const part = panes.slice(start, start + MAX_PANES);
+    const name = serverName(part[0]!.serverId);
+    addTab(part.length > 1 ? `${name} +${part.length - 1}` : name, part);
+  }
+  const tab = get().tabs[first];
+  if (tab) showTab(tab.id);
+  panes.forEach((pane) => void connect(pane.id));
 }
 
 /** Opens a session beside the focused one. */

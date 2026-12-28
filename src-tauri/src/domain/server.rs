@@ -2,7 +2,7 @@ use super::{
     ids::{GroupId, ServerId, TagId},
     required_text, text_enum,
 };
-use crate::error::{AppError, AppResult};
+use crate::error::{AppError, AppResult, ErrorCode};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, net::Ipv6Addr};
 use ts_rs::TS;
@@ -198,7 +198,7 @@ pub fn canonical_hostname(input: &str) -> AppResult<String> {
     Ok(host)
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ServerGroup {
@@ -206,6 +206,60 @@ pub struct ServerGroup {
     pub name: String,
     pub parent_id: Option<GroupId>,
     pub sort_order: i32,
+}
+
+pub const GROUP_NAME_LENGTH: usize = 80;
+
+/// The group a server belongs in, or none.
+#[derive(Debug, Clone, Copy, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ServerPlace {
+    pub server_id: ServerId,
+    pub group_id: Option<GroupId>,
+}
+
+/// A deleted group and what was directly inside it, so that deleting it can be undone.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DeletedGroup {
+    pub group: ServerGroup,
+    pub subgroups: Vec<ServerGroup>,
+    pub server_ids: Vec<ServerId>,
+}
+
+fn has_sibling_named(groups: &[ServerGroup], group: &ServerGroup, name: &str) -> bool {
+    let name = name.to_lowercase();
+    groups.iter().any(|other| {
+        other.id != group.id
+            && other.parent_id == group.parent_id
+            && other.name.to_lowercase() == name
+    })
+}
+
+/// Two groups in the same place can't share a name, whatever its case.
+pub fn check_group_name(groups: &[ServerGroup], group: &ServerGroup) -> AppResult<()> {
+    if has_sibling_named(groups, group, &group.name) {
+        return Err(AppError::new(
+            ErrorCode::Conflict,
+            "There is already a group with this name here.",
+        ));
+    }
+    Ok(())
+}
+
+/// The group's own name, or that name with the first number that makes it unique.
+pub fn free_group_name(groups: &[ServerGroup], group: &ServerGroup) -> String {
+    let mut name = group.name.clone();
+    let mut number = 2;
+    while has_sibling_named(groups, group, &name) {
+        let suffix = format!(" ({number})");
+        let kept = GROUP_NAME_LENGTH - suffix.len();
+        name = group.name.chars().take(kept).collect::<String>() + &suffix;
+        number += 1;
+    }
+    name
 }
 
 /// Rejects a move that would place a group inside itself or one of its descendants.
@@ -223,24 +277,52 @@ pub fn check_group_parent(
     while let Some(ancestor) = current {
         if ancestor == id || remaining == 0 {
             return Err(AppError::validation(
-                "A folder can't be moved inside itself.",
+                "A group can't be moved inside itself.",
             ));
         }
         remaining -= 1;
         current = *parents
             .get(&ancestor)
-            .ok_or_else(|| AppError::not_found("folder"))?;
+            .ok_or_else(|| AppError::not_found("group"))?;
     }
     Ok(())
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ServerTag {
     pub id: TagId,
     pub name: String,
     pub color: Option<String>,
+}
+
+impl ServerTag {
+    /// Returns a normalised copy, or the first problem found. Tag names ignore case.
+    pub fn validated(mut self, tags: &[ServerTag]) -> AppResult<Self> {
+        self.name = required_text("Tag name", &self.name, 40)?;
+        validate_tag_color(self.color.as_deref())?;
+        let name = self.name.to_lowercase();
+        if tags
+            .iter()
+            .any(|tag| tag.id != self.id && tag.name.to_lowercase() == name)
+        {
+            return Err(AppError::new(
+                ErrorCode::Conflict,
+                "There is already a tag with this name.",
+            ));
+        }
+        Ok(self)
+    }
+}
+
+/// A deleted tag and where it was, so that deleting it can be undone.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DeletedTag {
+    pub tag: ServerTag,
+    pub server_ids: Vec<ServerId>,
 }
 
 pub fn validate_tag_color(color: Option<&str>) -> AppResult<()> {

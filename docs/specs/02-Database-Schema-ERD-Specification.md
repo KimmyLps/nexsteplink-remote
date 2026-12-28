@@ -178,6 +178,8 @@ CREATE INDEX idx_server_groups_parent ON server_groups(parent_id, sort_order);
 
 Application logic must prevent multi-level cycles when moving groups; the simple self-reference CHECK only prevents a group from being its own immediate parent.
 
+Two groups under the same parent can't share a name, ignoring case; the application checks this. Deleting a group never deletes a server: in one transaction its servers and subgroups move to its parent, or to the top level, and then the empty group is deleted.
+
 ### 6.2 Servers
 
 ```sql

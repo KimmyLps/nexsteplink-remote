@@ -4,13 +4,14 @@ import type { Environment } from "../ipc/bindings/Environment";
 import type { ServerInput } from "../ipc/bindings/ServerInput";
 import type { ServerView } from "../ipc/bindings/ServerView";
 import { asAppError, ipc } from "../ipc/client";
+import { NO_GROUP } from "../lib/groups";
 import { baseName } from "../lib/paths";
 import { parseSshCommand, suggestName } from "../lib/ssh-command";
 import { errorText } from "../state/errors";
 import { openServer } from "../state/sessions";
-import { get, say, set, tr, useText } from "../state/store";
-import { CloseButton, closeOverlays, Modal, Segments } from "./parts";
-import { authName } from "./ServersPage";
+import { get, say, set, tr, useStore, useText } from "../state/store";
+import { authName } from "./names";
+import { CloseButton, closeOverlays, GroupOptions, Modal, Segments, TagDot } from "./parts";
 
 export function toInput(server: ServerView): ServerInput {
   const { id, hasCredential, ...input } = server;
@@ -62,6 +63,8 @@ function problem(input: ServerInput): string | null {
 
 export function ServerDialog({ server, command }: { server: ServerView | null; command?: string }) {
   const t = useText();
+  const groups = useStore((state) => state.groups);
+  const tags = useStore((state) => state.tags);
   const [pasted, setPasted] = useState(command ?? "");
   const [input, setInput] = useState(() => (server ? toInput(server) : fromCommand(command ?? "", blank())));
   const [forget, setForget] = useState(false);
@@ -180,6 +183,41 @@ export function ServerDialog({ server, command }: { server: ServerView | null; c
             />
           </label>
         </div>
+        {groups.length > 0 && (
+          <label className="fld">
+            <span>{t("กลุ่ม", "Group")}</span>
+            <select
+              className="inp"
+              value={input.groupId ?? NO_GROUP}
+              onChange={(event) => change({ groupId: event.target.value || null })}
+            >
+              <GroupOptions root={t("ไม่ได้จัดกลุ่ม", "Ungrouped")} />
+            </select>
+          </label>
+        )}
+        {tags.length > 0 && (
+          <div className="fld">
+            <span>{t("แท็ก", "Tags")}</span>
+            <div className="row" style={{ flexWrap: "wrap", gap: 4 }} role="group" aria-label={t("แท็ก", "Tags")}>
+              {tags.map(({ id, name, color }) => {
+                const on = input.tagIds.includes(id);
+                const tagIds = on ? input.tagIds.filter((other) => other !== id) : [...input.tagIds, id];
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`chip tagc ${on ? "on" : ""}`}
+                    aria-pressed={on}
+                    onClick={() => change({ tagIds })}
+                  >
+                    <TagDot color={color} />
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         <div className="fld">
           <span>{t("สภาพแวดล้อม", "Environment")}</span>
           <Segments

@@ -3,7 +3,7 @@ use crate::{
         history::{Activity, HistoryEntry, HistoryStatus},
         host_trust::HostTrustRecord,
         ids::*,
-        server::{ServerGroup, ServerProfile, ServerTag},
+        server::{DeletedGroup, DeletedTag, ServerGroup, ServerPlace, ServerProfile, ServerTag},
         settings::AppSettings,
         snippet::Snippet,
         transfer::TransferJob,
@@ -21,20 +21,33 @@ pub trait ServerRepository: Send + Sync {
     async fn update(&self, server: &ServerProfile) -> AppResult<()>;
     async fn set_credential_ref(&self, id: ServerId, reference: Option<&str>) -> AppResult<()>;
     async fn delete(&self, id: ServerId) -> AppResult<()>;
+    /// Puts all of them in place or none. Servers that no longer exist are skipped.
+    async fn place(&self, places: &[ServerPlace]) -> AppResult<()>;
 }
 
 #[async_trait]
 pub trait GroupRepository: Send + Sync {
     async fn list(&self) -> AppResult<Vec<ServerGroup>>;
     async fn save(&self, group: &ServerGroup) -> AppResult<()>;
-    async fn delete(&self, id: GroupId) -> AppResult<()>;
+    /// Moves the servers inside up to the parent, saves `subgroups` as given, and deletes the
+    /// group. Returns the servers that moved.
+    async fn delete(
+        &self,
+        group: &ServerGroup,
+        subgroups: &[ServerGroup],
+    ) -> AppResult<Vec<ServerId>>;
+    async fn restore(&self, deleted: &DeletedGroup) -> AppResult<()>;
 }
 
 #[async_trait]
 pub trait TagRepository: Send + Sync {
     async fn list(&self) -> AppResult<Vec<ServerTag>>;
     async fn save(&self, tag: &ServerTag) -> AppResult<()>;
-    async fn delete(&self, id: TagId) -> AppResult<()>;
+    /// Returns the servers that had the tag.
+    async fn delete(&self, id: TagId) -> AppResult<Vec<ServerId>>;
+    async fn restore(&self, deleted: &DeletedTag) -> AppResult<()>;
+    /// Adds the tag to every server, or takes it off.
+    async fn assign(&self, id: TagId, servers: &[ServerId], on: bool) -> AppResult<()>;
 }
 
 #[async_trait]
