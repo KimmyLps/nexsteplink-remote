@@ -25,6 +25,7 @@
 | Library | `snippet_list`, `snippet_create`, `snippet_update`, `snippet_delete`, `workspace_load`, `workspace_save`, `settings_load`, `settings_save`, `history_list`, `history_clear` |
 | Session | `session_list` |
 | Backup | `backup_create`, `backup_restore` |
+| App | `app_restart` |
 
 ## 3. ลำดับการเชื่อมต่อ
 

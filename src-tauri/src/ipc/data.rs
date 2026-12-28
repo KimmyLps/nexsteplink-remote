@@ -1,0 +1,92 @@
+use super::{Core, dialogs};
+use crate::{
+    domain::{
+        history::HistoryEntry,
+        ids::*,
+        settings::AppSettings,
+        snippet::{Snippet, SnippetInput},
+        workspace::WorkspaceTab,
+    },
+    error::AppResult,
+};
+use tauri::{AppHandle, Runtime};
+
+#[tauri::command]
+pub async fn snippet_list(core: Core<'_>) -> AppResult<Vec<Snippet>> {
+    core.library.snippets().await
+}
+
+#[tauri::command]
+pub async fn snippet_create(core: Core<'_>, input: SnippetInput) -> AppResult<Snippet> {
+    core.library.save_snippet(None, input).await
+}
+
+#[tauri::command]
+pub async fn snippet_update(
+    core: Core<'_>,
+    id: SnippetId,
+    input: SnippetInput,
+) -> AppResult<Snippet> {
+    core.library.save_snippet(Some(id), input).await
+}
+
+#[tauri::command]
+pub async fn snippet_delete(core: Core<'_>, id: SnippetId) -> AppResult<()> {
+    core.library.delete_snippet(id).await
+}
+
+#[tauri::command]
+pub async fn workspace_load(core: Core<'_>) -> AppResult<Vec<WorkspaceTab>> {
+    core.library.load_tabs().await
+}
+
+#[tauri::command]
+pub async fn workspace_save(core: Core<'_>, tabs: Vec<WorkspaceTab>) -> AppResult<()> {
+    core.library.save_tabs(tabs).await
+}
+
+#[tauri::command]
+pub async fn settings_load(core: Core<'_>) -> AppResult<AppSettings> {
+    core.library.load_settings().await
+}
+
+#[tauri::command]
+pub async fn settings_save(core: Core<'_>, settings: AppSettings) -> AppResult<AppSettings> {
+    core.library.save_settings(settings).await
+}
+
+#[tauri::command]
+pub async fn history_list(core: Core<'_>, before: Option<i64>) -> AppResult<Vec<HistoryEntry>> {
+    core.library.history(before).await
+}
+
+#[tauri::command]
+pub async fn history_clear(core: Core<'_>) -> AppResult<()> {
+    core.library.clear_history().await
+}
+
+/// Returns `false` when the user closed the dialog without choosing.
+#[tauri::command]
+pub async fn backup_create<R: Runtime>(app: AppHandle<R>, core: Core<'_>) -> AppResult<bool> {
+    let Some(path) = dialogs::save_file(&app, "nex-remote-backup.db").await? else {
+        return Ok(false);
+    };
+    core.backup.create(&path).await?;
+    Ok(true)
+}
+
+/// The backup takes effect at the next start; see `app_restart`.
+#[tauri::command]
+pub async fn backup_restore<R: Runtime>(app: AppHandle<R>, core: Core<'_>) -> AppResult<bool> {
+    let Some(path) = dialogs::open_file(&app, Some(("Nex Remote", "db"))).await? else {
+        return Ok(false);
+    };
+    core.backup.restore(&path).await?;
+    Ok(true)
+}
+
+/// Restarts through the normal exit, so running work is cleaned up first.
+#[tauri::command]
+pub fn app_restart<R: Runtime>(app: AppHandle<R>) {
+    app.request_restart();
+}

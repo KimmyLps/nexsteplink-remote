@@ -16,6 +16,7 @@ use crate::{
     events::{AuthPromptEvent, ConnectionStateChanged, EventBody, EventBus, PromptField},
 };
 use async_trait::async_trait;
+use serde::Deserialize;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
@@ -23,6 +24,7 @@ use std::{
 };
 use tokio::sync::{Mutex as AsyncMutex, Semaphore, oneshot};
 use tokio_util::sync::CancellationToken;
+use ts_rs::TS;
 
 const MAX_PENDING_KEYS: usize = 32;
 
@@ -31,6 +33,9 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct OpenRequest {
     pub server_id: ServerId,
     pub attempt_id: AttemptId,

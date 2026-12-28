@@ -1,6 +1,8 @@
 use crate::error::AppResult;
 use async_trait::async_trait;
+use serde::Deserialize;
 use std::sync::Arc;
+use ts_rs::TS;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ShellEvent {
@@ -28,7 +30,8 @@ pub struct Shell {
     pub writer: Arc<dyn ShellWriter>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[ts(export)]
 pub struct TerminalSize {
     pub columns: u16,
     pub rows: u16,
