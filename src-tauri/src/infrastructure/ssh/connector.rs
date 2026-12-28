@@ -1,0 +1,175 @@
+use super::{auth, ssh_error, timed_out, transport::RusshTransport};
+use crate::{
+    application::ports::{ConnectObserver, ConnectRequest, SshConnector, SshTransport},
+    domain::{connection::ConnectionState, host_trust::PresentedKey},
+    error::{AppError, AppResult, ErrorCode},
+};
+use async_trait::async_trait;
+use russh::{
+    Preferred, client,
+    keys::{Algorithm, HashAlg, PublicKeyOrCertificate},
+};
+use std::{
+    borrow::Cow,
+    net::SocketAddr,
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
+use tokio::net::{TcpStream, lookup_host};
+use tokio_util::sync::{CancellationToken, DropGuard};
+
+pub struct RusshConnector;
+
+/// Receives callbacks from the SSH event loop.
+pub(super) struct Handler {
+    observer: Arc<dyn ConnectObserver>,
+    /// Why the host was refused. `russh` may report only that the connection ended.
+    refusal: Arc<Mutex<Option<AppError>>>,
+    /// Dropped with the event loop, which signals that the transport is gone.
+    _closed: DropGuard,
+}
+
+impl client::Handler for Handler {
+    type Error = russh::Error;
+
+    async fn check_server_key(
+        &mut self,
+        presented: &PublicKeyOrCertificate,
+    ) -> Result<bool, Self::Error> {
+        let result = match presented {
+            PublicKeyOrCertificate::PublicKey { key, .. } => match key.to_bytes() {
+                Ok(public_key) => {
+                    self.observer
+                        .verify_host_key(PresentedKey {
+                            algorithm: key.algorithm().to_string(),
+                            fingerprint: key.fingerprint(HashAlg::Sha256).to_string(),
+                            public_key,
+                        })
+                        .await
+                }
+                Err(_) => Err(AppError::new(
+                    ErrorCode::SshProtocol,
+                    "The server's key couldn't be read.",
+                )),
+            },
+            // Never requested, so a server that sends one is misbehaving.
+            PublicKeyOrCertificate::Certificate(_) => Err(AppError::new(
+                ErrorCode::SshProtocol,
+                "The server identified itself in an unsupported way.",
+            )),
+        };
+        match result {
+            Ok(()) => Ok(true),
+            Err(error) => {
+                *self.refusal.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
+                Ok(false)
+            }
+        }
+    }
+}
+
+/// Puts algorithms already trusted for this host first, so a server with several keys
+/// presents the one we know.
+fn preferred(known: &[String]) -> Preferred {
+    let mut preferred = Preferred::default();
+    let is_known = |algorithm: &Algorithm| {
+        known.iter().any(|name| match algorithm {
+            Algorithm::Rsa { .. } => name.contains("rsa"),
+            other => *name == other.to_string(),
+        })
+    };
+    let (mut first, rest): (Vec<_>, Vec<_>) = preferred.key.iter().cloned().partition(is_known);
+    first.extend(rest);
+    preferred.key = Cow::Owned(first);
+    preferred
+}
+
+async fn dial(addresses: Vec<SocketAddr>, timeout: Duration) -> AppResult<TcpStream> {
+    let attempt = async {
+        for address in addresses {
+            match TcpStream::connect(address).await {
+                Ok(stream) => return Some(stream),
+                Err(error) => tracing::debug!(kind = ?error.kind(), "address unreachable"),
+            }
+        }
+        None
+    };
+    tokio::time::timeout(timeout, attempt)
+        .await
+        .map_err(|_| timed_out())?
+        .ok_or_else(|| {
+            AppError::new(
+                ErrorCode::SshUnreachable,
+                "The server refused the connection or can't be reached on this port.",
+            )
+        })
+}
+
+#[async_trait]
+impl SshConnector for RusshConnector {
+    async fn connect(
+        &self,
+        request: ConnectRequest,
+        observer: Arc<dyn ConnectObserver>,
+    ) -> AppResult<Arc<dyn SshTransport>> {
+        // Problems with a local key surface before anything is sent.
+        let credentials = auth::prepare(request.auth).await?;
+
+        observer.state(ConnectionState::Resolving)?;
+        let lookup = lookup_host((request.hostname.as_str(), request.port));
+        let addresses: Vec<SocketAddr> = match tokio::time::timeout(request.timeout, lookup).await {
+            Err(_) => return Err(timed_out()),
+            Ok(Ok(addresses)) => addresses.collect(),
+            Ok(Err(_)) => vec![],
+        };
+        if addresses.is_empty() {
+            return Err(AppError::new(
+                ErrorCode::SshDnsFailed,
+                "No server was found with this hostname.",
+            ));
+        }
+
+        observer.state(ConnectionState::Connecting)?;
+        let stream = dial(addresses, request.timeout).await?;
+        let _ = stream.set_nodelay(true);
+
+        observer.state(ConnectionState::VerifyingHost)?;
+        let mut config = client::Config::default();
+        config.keepalive_interval = Some(request.keepalive).filter(|interval| !interval.is_zero());
+        config.preferred = preferred(&request.known_algorithms);
+        let refusal = Arc::new(Mutex::new(None));
+        let closed = CancellationToken::new();
+        let handler = Handler {
+            observer: observer.clone(),
+            refusal: refusal.clone(),
+            _closed: closed.clone().drop_guard(),
+        };
+        let connecting = client::connect_stream(Arc::new(config), stream, handler);
+        let connected = tokio::time::timeout(request.timeout, connecting)
+            .await
+            .map_err(|_| timed_out())?;
+        if let Some(error) = refusal
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            return Err(error);
+        }
+        let mut handle = connected.map_err(ssh_error)?;
+
+        observer.state(ConnectionState::Authenticating)?;
+        auth::authenticate(
+            &mut handle,
+            &request.username,
+            credentials,
+            observer.as_ref(),
+            request.timeout,
+        )
+        .await?;
+        Ok(Arc::new(RusshTransport::new(
+            handle,
+            closed,
+            request.timeout,
+        )))
+    }
+}

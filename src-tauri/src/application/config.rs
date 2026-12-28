@@ -1,0 +1,31 @@
+use std::time::Duration;
+
+/// Resource limits. Defaults are guardrails to tune after benchmarks, not product limits.
+#[derive(Debug, Clone)]
+pub struct CoreConfig {
+    pub max_handshakes: usize,
+    pub max_transfers: usize,
+    pub max_queued_transfers: usize,
+    pub max_sessions: usize,
+    /// Stop reading from a shell once this many bytes wait to be drawn.
+    pub terminal_pause_bytes: usize,
+    /// Start reading again below this.
+    pub terminal_resume_bytes: usize,
+    pub prompt_timeout: Duration,
+    pub shutdown_timeout: Duration,
+}
+
+impl Default for CoreConfig {
+    fn default() -> Self {
+        Self {
+            max_handshakes: 4,
+            max_transfers: 4,
+            max_queued_transfers: 500,
+            max_sessions: 32,
+            terminal_pause_bytes: 1024 * 1024,
+            terminal_resume_bytes: 512 * 1024,
+            prompt_timeout: Duration::from_secs(120),
+            shutdown_timeout: Duration::from_secs(5),
+        }
+    }
+}

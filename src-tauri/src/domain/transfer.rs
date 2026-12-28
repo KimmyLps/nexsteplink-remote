@@ -1,4 +1,7 @@
-use super::text_enum;
+use super::{
+    ids::{ServerId, TransferId},
+    text_enum,
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -26,8 +29,8 @@ impl TransferStatus {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct TransferJob {
-    pub id: String,
-    pub server_id: Option<String>,
+    pub id: TransferId,
+    pub server_id: Option<ServerId>,
     pub direction: TransferDirection,
     pub status: TransferStatus,
     pub local_path: String,

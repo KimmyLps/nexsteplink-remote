@@ -7,7 +7,7 @@
 
 ## 1. หลักการ
 
-- คำสั่งแคบและมีชนิดชัดเจน ไม่มีคำสั่งรัน shell หรืออ่านไฟล์แบบทั่วไป
+- คำสั่งแคบและมีชนิดชัดเจน ไม่มีคำสั่งที่รับข้อความไปรันเป็นโปรแกรม หรืออ่านไฟล์แบบทั่วไป
 - ชนิด TypeScript สร้างจาก Rust ด้วย `ts-rs` จึงไม่เขียนซ้ำสองที่
 - Rust ตรวจ input ทุกคำสั่ง และ capability อนุญาตทีละคำสั่ง
 - field ใช้ camelCase, id เป็น UUID, เวลาเป็น epoch milliseconds
@@ -19,7 +19,7 @@
 |---|---|
 | Catalog | `catalog_load`, `server_create`, `server_update`, `server_delete`, `group_create`, `group_update`, `group_delete`, `tag_create`, `tag_update`, `tag_delete`, `identity_pick` |
 | Connection | `connection_cancel`, `auth_prompt_respond`, `host_key_trust`, `host_key_list`, `host_key_delete` |
-| Terminal | `terminal_open`, `terminal_write`, `terminal_ack`, `terminal_resize`, `terminal_close` |
+| Terminal | `terminal_open`, `local_terminal_open`, `terminal_write`, `terminal_ack`, `terminal_resize`, `terminal_close` |
 | Files | `files_open`, `files_close`, `files_list`, `files_mkdir`, `files_rename`, `files_delete` |
 | Transfer | `transfer_upload`, `transfer_download`, `transfer_resolve`, `transfer_cancel`, `transfer_list`, `transfer_clear` |
 | Library | `snippet_list`, `snippet_create`, `snippet_update`, `snippet_delete`, `workspace_load`, `workspace_save`, `settings_load`, `settings_save`, `history_list`, `history_clear` |

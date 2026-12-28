@@ -1,4 +1,4 @@
-use super::required_text;
+use super::{ids::SnippetId, required_text};
 use crate::error::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -7,7 +7,7 @@ use ts_rs::TS;
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Snippet {
-    pub id: String,
+    pub id: SnippetId,
     #[serde(flatten)]
     pub content: SnippetInput,
 }
@@ -33,8 +33,14 @@ impl SnippetInput {
             return Err(AppError::validation("Command must be 16 KB or smaller."));
         }
         // Escape sequences could break out of bracketed paste and run on their own.
-        if self.command_text.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')) {
-            return Err(AppError::validation("Command contains control characters that can't be used."));
+        if self
+            .command_text
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        {
+            return Err(AppError::validation(
+                "Command contains control characters that can't be used.",
+            ));
         }
         let optional = |label: &str, value: Option<String>, max| match value {
             Some(text) if !text.trim().is_empty() => required_text(label, &text, max).map(Some),

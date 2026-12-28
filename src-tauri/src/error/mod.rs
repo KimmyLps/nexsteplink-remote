@@ -1,5 +1,6 @@
 //! Stable, library-independent errors shared by every layer.
 
+use crate::domain::ids::PendingKeyId;
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -12,6 +13,7 @@ pub enum ErrorCode {
     Conflict,
     LimitReached,
     Cancelled,
+    ShuttingDown,
     Internal,
     SshDnsFailed,
     SshTimeout,
@@ -40,6 +42,17 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
+    fn is_retryable(self) -> bool {
+        matches!(
+            self,
+            Self::SshDnsFailed
+                | Self::SshTimeout
+                | Self::SshUnreachable
+                | Self::SshConnectionLost
+                | Self::DbBusy
+        )
+    }
+
     /// The same identifier the frontend receives, for storage in history rows.
     pub fn as_string(self) -> String {
         match serde_json::to_value(self) {
@@ -59,11 +72,15 @@ pub enum CredentialKind {
 
 /// Data the UI needs to help the user recover. Never contains secrets.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
-#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 #[ts(export)]
 pub enum ErrorDetails {
     HostKey {
-        pending_id: String,
+        pending_id: PendingKeyId,
         hostname: String,
         port: u16,
         algorithm: String,
@@ -82,6 +99,8 @@ pub enum ErrorDetails {
 pub struct AppError {
     pub code: ErrorCode,
     pub message: String,
+    /// Trying the same thing again may work without changing anything.
+    pub retryable: bool,
     pub details: Option<ErrorDetails>,
 }
 
@@ -92,6 +111,7 @@ impl AppError {
         Self {
             code,
             message: message.into(),
+            retryable: code.is_retryable(),
             details: None,
         }
     }
@@ -106,7 +126,10 @@ impl AppError {
     }
 
     pub fn not_found(what: &str) -> Self {
-        Self::new(ErrorCode::NotFound, format!("This {what} no longer exists."))
+        Self::new(
+            ErrorCode::NotFound,
+            format!("This {what} no longer exists."),
+        )
     }
 
     pub fn cancelled() -> Self {
@@ -114,7 +137,10 @@ impl AppError {
     }
 
     pub fn internal() -> Self {
-        Self::new(ErrorCode::Internal, "Something went wrong inside Nex Remote.")
+        Self::new(
+            ErrorCode::Internal,
+            "Something went wrong inside Nex Remote.",
+        )
     }
 
     pub fn credential_required(credential: CredentialKind) -> Self {

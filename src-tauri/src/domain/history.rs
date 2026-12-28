@@ -1,4 +1,7 @@
-use super::text_enum;
+use super::{
+    ids::{HistoryId, ServerId},
+    text_enum,
+};
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -13,8 +16,8 @@ text_enum!(HistoryStatus {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct HistoryEntry {
-    pub id: String,
-    pub server_id: Option<String>,
+    pub id: HistoryId,
+    pub server_id: Option<ServerId>,
     pub status: HistoryStatus,
     #[ts(type = "number")]
     pub started_at: i64,
