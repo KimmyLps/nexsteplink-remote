@@ -21,7 +21,7 @@ use std::{
 use tokio::{
     fs,
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    sync::{Semaphore, oneshot},
+    sync::{Semaphore, SemaphorePermit, oneshot, watch},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -33,6 +33,7 @@ struct Active {
     job: TransferJob,
     cancel: CancellationToken,
     decision: Option<oneshot::Sender<ConflictChoice>>,
+    paused: watch::Sender<bool>,
 }
 
 pub struct TransferService {
@@ -160,6 +161,7 @@ impl TransferService {
                 job: job.clone(),
                 cancel: cancel.clone(),
                 decision: None,
+                paused: watch::Sender::new(false),
             };
             lock(&self.active).insert(job.id, active);
             self.events.publish(EventBody::TransferUpdated(job.clone()));
@@ -193,6 +195,16 @@ impl TransferService {
     pub fn cancel(&self, id: TransferId) {
         if let Some(active) = lock(&self.active).get(&id) {
             active.cancel.cancel();
+        }
+    }
+
+    /// Holds a running job where it is, and frees its slot for another. Does nothing to a job
+    /// that is queued, waiting for an answer or finished.
+    pub fn set_paused(&self, id: TransferId, paused: bool) {
+        if let Some(active) = lock(&self.active).get(&id)
+            && active.job.started_at.is_some()
+        {
+            active.paused.send_replace(paused);
         }
     }
 
@@ -306,7 +318,7 @@ impl TransferService {
                 ),
             },
         };
-        let _slot = until_cancelled(cancel, self.slots.acquire()).await?;
+        let mut slot = self.slot(cancel).await?;
         let mut source = fs::File::open(local).await.map_err(local_error)?;
         let metadata = source.metadata().await.map_err(local_error)?;
         if !metadata.is_file() {
@@ -326,6 +338,7 @@ impl TransferService {
                 job,
                 &mut source,
                 &mut sink,
+                &mut slot,
                 cancel,
                 sftp_io_error,
                 local_error,
@@ -401,7 +414,7 @@ impl TransferService {
                 _ => Target::New(free_local_name(&local).await?),
             },
         };
-        let _slot = until_cancelled(cancel, self.slots.acquire()).await?;
+        let mut slot = self.slot(cancel).await?;
         let mut source = until_cancelled(cancel, files.open_read(&job.remote_path)).await??;
         self.start(job, stat.size).await;
 
@@ -419,6 +432,7 @@ impl TransferService {
                 job,
                 &mut source,
                 &mut sink,
+                &mut slot,
                 cancel,
                 local_error,
                 sftp_io_error,
@@ -450,19 +464,56 @@ impl TransferService {
         result
     }
 
+    async fn slot(&self, cancel: &CancellationToken) -> Result<SemaphorePermit<'_>, Stop> {
+        let permit = until_cancelled(cancel, self.slots.acquire()).await?;
+        Ok(permit.map_err(|_| AppError::internal())?)
+    }
+
+    /// Returns at once unless the user paused this job.
+    async fn hold_while_paused<'a>(
+        &'a self,
+        job: &mut TransferJob,
+        paused: &mut watch::Receiver<bool>,
+        slot: &mut SemaphorePermit<'a>,
+        cancel: &CancellationToken,
+    ) -> Result<(), Stop> {
+        if !*paused.borrow_and_update() {
+            return Ok(());
+        }
+        drop(slot.split(1));
+        job.status = TransferStatus::Paused;
+        self.store(job).await;
+        self.announce(job);
+        // An error means the job was removed, which only its own task does.
+        let _ = until_cancelled(cancel, paused.wait_for(|paused| !paused)).await?;
+        *slot = self.slot(cancel).await?;
+        job.status = TransferStatus::Running;
+        self.store(job).await;
+        self.announce(job);
+        Ok(())
+    }
+
     /// Streams with a fixed buffer, and confirms every write before returning.
-    async fn copy(
-        &self,
+    #[allow(clippy::too_many_arguments)]
+    async fn copy<'a>(
+        &'a self,
         job: &mut TransferJob,
         source: &mut (dyn AsyncRead + Send + Unpin),
         sink: &mut (dyn AsyncWrite + Send + Unpin),
+        slot: &mut SemaphorePermit<'a>,
         cancel: &CancellationToken,
         write_error: fn(std::io::Error) -> AppError,
         read_error: fn(std::io::Error) -> AppError,
     ) -> Result<(), Stop> {
         let mut buffer = vec![0; BUFFER_BYTES];
         let mut reported = Instant::now();
+        let paused = lock(&self.active)
+            .get(&job.id)
+            .map(|active| active.paused.subscribe());
+        let mut paused = paused.ok_or_else(AppError::internal)?;
         loop {
+            self.hold_while_paused(job, &mut paused, slot, cancel)
+                .await?;
             let count = until_cancelled(cancel, source.read(&mut buffer))
                 .await?
                 .map_err(read_error)?;

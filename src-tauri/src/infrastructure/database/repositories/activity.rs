@@ -2,7 +2,7 @@ use super::{get, parse, parse_optional};
 use crate::{
     application::ports::{HistoryRepository, TransferRepository},
     domain::{
-        history::{HistoryEntry, HistoryStatus},
+        history::{Activity, HistoryEntry, HistoryStatus},
         ids::{HistoryId, ServerId, TransferId},
         transfer::{TransferDirection, TransferJob, TransferStatus},
     },
@@ -67,6 +67,28 @@ impl HistoryRepository for SqliteHistory {
                     ended_at: get(row, "ended_at")?,
                     latency_ms: get(row, "latency_ms")?,
                     error_code: get(row, "error_code")?,
+                })
+            })
+            .collect()
+    }
+
+    async fn activity(&self, since: i64) -> AppResult<Vec<Activity>> {
+        let rows = sqlx::query(
+            "SELECT server_id, started_at, latency_ms, status = 'failed' AS failed FROM connection_history
+             WHERE started_at >= ? AND server_id IS NOT NULL AND status <> 'cancelled'
+             ORDER BY started_at DESC LIMIT 5000",
+        )
+        .bind(since)
+        .fetch_all(&self.0)
+        .await
+        .map_err(db_error)?;
+        rows.iter()
+            .map(|row| {
+                Ok(Activity {
+                    server_id: parse(row, "server_id", |id| ServerId::parse(id).ok())?,
+                    started_at: get(row, "started_at")?,
+                    latency_ms: get(row, "latency_ms")?,
+                    failed: get(row, "failed")?,
                 })
             })
             .collect()

@@ -92,6 +92,12 @@ pub async fn tag_delete(core: Core<'_>, id: TagId) -> AppResult<()> {
     core.catalog.delete_tag(id).await
 }
 
+/// Fails when the OS password store is locked or missing.
+#[tauri::command]
+pub async fn vault_check(core: Core<'_>) -> AppResult<()> {
+    core.catalog.check_vault().await
+}
+
 /// Lets the user choose a private key. Returns its path, never its content.
 #[tauri::command]
 pub async fn identity_pick<R: Runtime>(app: AppHandle<R>) -> AppResult<Option<String>> {

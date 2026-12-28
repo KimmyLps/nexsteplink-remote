@@ -102,6 +102,7 @@ async fn the_workspace_and_settings_survive_a_restart() {
         config: TabConfig {
             version: 1,
             path: Some("/srv".into()),
+            panes: vec![None, Some(ServerId::new())],
         },
     };
     let tabs = vec![tab(TabType::Sftp, "b"), tab(TabType::LocalTerminal, "a")];

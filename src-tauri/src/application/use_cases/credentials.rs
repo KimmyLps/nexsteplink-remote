@@ -47,6 +47,11 @@ impl CredentialService {
         }
     }
 
+    /// Reads an entry that never exists, so nothing secret is touched.
+    pub async fn check(&self) -> AppResult<()> {
+        self.vault.get("availability-check").await.map(drop)
+    }
+
     /// Removes an entry nothing points to any more. A leftover is harmless, so only log it.
     pub async fn discard(&self, reference: &str) {
         if let Err(error) = self.vault.delete(reference).await {

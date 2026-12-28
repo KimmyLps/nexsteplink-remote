@@ -6,7 +6,7 @@ use crate::{
         WorkspaceRepository,
     },
     domain::{
-        history::HistoryEntry,
+        history::{Activity, HistoryEntry},
         ids::SnippetId,
         now_ms,
         settings::AppSettings,
@@ -70,6 +70,13 @@ impl LibraryService {
 
     pub async fn history(&self, before: Option<i64>) -> AppResult<Vec<HistoryEntry>> {
         self.history.list(before, 100).await
+    }
+
+    /// Attempts from the last 30 days, newest first.
+    pub async fn activity(&self) -> AppResult<Vec<Activity>> {
+        self.history
+            .activity(now_ms() - 30 * 24 * 60 * 60 * 1000)
+            .await
     }
 
     pub async fn clear_history(&self) -> AppResult<()> {

@@ -51,19 +51,7 @@ impl HostTrustRepository for SqliteHostTrust {
         rows.iter().map(record).collect()
     }
 
-    async fn trust(&self, record: &HostTrustRecord, replace: bool) -> AppResult<()> {
-        let mut tx = self.0.begin().await.map_err(db_error)?;
-        if replace {
-            sqlx::query(
-                "UPDATE host_trust_records SET trust_status = 'revoked'
-                 WHERE hostname = ? AND port = ? AND trust_status = 'trusted'",
-            )
-            .bind(&record.hostname)
-            .bind(record.port)
-            .execute(&mut *tx)
-            .await
-            .map_err(db_error)?;
-        }
+    async fn trust(&self, record: &HostTrustRecord) -> AppResult<()> {
         // The server may have been deleted while the question was open; trust belongs to the host.
         sqlx::query(
             "INSERT INTO host_trust_records (id, server_id, hostname, port, algorithm, fingerprint, public_key,
@@ -82,10 +70,20 @@ impl HostTrustRepository for SqliteHostTrust {
         .bind(record.status.as_str())
         .bind(record.first_seen_at)
         .bind(record.last_verified_at)
-        .execute(&mut *tx)
+        .execute(&self.0)
         .await
         .map_err(db_error)?;
-        tx.commit().await.map_err(db_error)
+        Ok(())
+    }
+
+    async fn revoke(&self, id: TrustRecordId) -> AppResult<()> {
+        let result =
+            sqlx::query("UPDATE host_trust_records SET trust_status = 'revoked' WHERE id = ?")
+                .bind(id.to_string())
+                .execute(&self.0)
+                .await
+                .map_err(db_error)?;
+        require_change(&result, "trusted host")
     }
 
     async fn mark_verified(&self, id: TrustRecordId, at: i64) -> AppResult<()> {

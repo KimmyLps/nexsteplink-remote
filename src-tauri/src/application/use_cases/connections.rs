@@ -49,7 +49,6 @@ struct PendingKey {
     hostname: String,
     port: u16,
     key: PresentedKey,
-    replaces: bool,
 }
 
 /// Reports an attempt's progress and rejects transitions the state model doesn't allow.
@@ -374,7 +373,7 @@ impl ConnectionService {
     }
 
     /// Trusts a key the server presented earlier. The key itself never passes through the UI.
-    pub async fn trust_host_key(&self, id: PendingKeyId, replace: bool) -> AppResult<()> {
+    pub async fn trust_host_key(&self, id: PendingKeyId) -> AppResult<()> {
         let pending = {
             let mut keys = lock(&self.pending_keys);
             let index = keys
@@ -386,11 +385,6 @@ impl ConnectionService {
                         "Connect again to check this server's key.",
                     )
                 })?;
-            if keys[index].1.replaces && !replace {
-                return Err(AppError::validation(
-                    "Confirm that you want to replace the trusted key.",
-                ));
-            }
             keys.remove(index).1
         };
         let now = now_ms();
@@ -404,7 +398,7 @@ impl ConnectionService {
             first_seen_at: now,
             last_verified_at: Some(now),
         };
-        self.trust.trust(&record, replace).await
+        self.trust.trust(&record).await
     }
 
     pub fn answer_prompt(&self, id: PromptId, answers: Vec<Secret>) -> AppResult<()> {
@@ -493,7 +487,7 @@ impl ConnectObserver for AttemptObserver {
             TrustDecision::Revoked => {
                 return Err(AppError::new(
                     ErrorCode::SshHostKeyRevoked,
-                    "This server presented a key you no longer trust. To allow it again, delete it from trusted hosts in Settings.",
+                    "This server presented a key you no longer trust. To allow it again, delete it from the trusted servers list.",
                 ));
             }
             TrustDecision::Unknown => (
@@ -509,7 +503,8 @@ impl ConnectObserver for AttemptObserver {
                 trusted_fingerprints,
             ),
         };
-        let pending_id = PendingKeyId::new();
+        let unknown = code == ErrorCode::SshHostKeyUnknown;
+        let pending_id = unknown.then(PendingKeyId::new);
         let details = ErrorDetails::HostKey {
             pending_id,
             hostname: hostname.clone(),
@@ -518,18 +513,19 @@ impl ConnectObserver for AttemptObserver {
             fingerprint: key.fingerprint.clone(),
             trusted_fingerprints,
         };
-        let mut keys = lock(&self.service.pending_keys);
-        if keys.len() >= MAX_PENDING_KEYS {
-            keys.remove(0);
+        if let Some(id) = pending_id {
+            let mut keys = lock(&self.service.pending_keys);
+            if keys.len() >= MAX_PENDING_KEYS {
+                keys.remove(0);
+            }
+            let pending = PendingKey {
+                server_id: self.server.id,
+                hostname: hostname.clone(),
+                port,
+                key,
+            };
+            keys.push((id, pending));
         }
-        let pending = PendingKey {
-            server_id: self.server.id,
-            hostname: hostname.clone(),
-            port,
-            key,
-            replaces: code == ErrorCode::SshHostKeyChanged,
-        };
-        keys.push((pending_id, pending));
         Err(AppError::new(code, message).with_details(details))
     }
 

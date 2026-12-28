@@ -108,7 +108,7 @@ async fn runs_a_terminal_from_first_trust_to_exit_code() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_changed_host_key_blocks_until_replaced_and_the_old_key_stays_revoked() {
+async fn a_changed_host_key_blocks_until_the_old_one_is_revoked_and_the_old_key_stays_revoked() {
     let (app, mut ssh, server) = ready().await;
     app.state
         .connections
@@ -137,19 +137,17 @@ async fn a_changed_host_key_blocks_until_replaced_and_the_old_key_stays_revoked(
     assert_eq!(trusted_fingerprints.len(), 1);
     assert_ne!(&trusted_fingerprints[0], fingerprint);
 
-    let pending = pending_key(&error);
-    assert!(
-        app.state
-            .connections
-            .trust_host_key(pending, false)
-            .await
-            .is_err()
-    );
-    app.state
-        .connections
-        .trust_host_key(pending, true)
-        .await
-        .unwrap();
+    assert!(matches!(
+        error.details,
+        Some(ErrorDetails::HostKey {
+            pending_id: None,
+            ..
+        })
+    ));
+
+    let old = app.state.catalog.trusted_hosts().await.unwrap().remove(0);
+    app.state.catalog.revoke_trusted_host(old.id).await.unwrap();
+    app.trust(server, None).await;
     app.state
         .connections
         .acquire(request(server, None))
@@ -512,6 +510,17 @@ async fn downloads_and_cleans_up_after_cancelling() {
         .download(access, vec![remote("huge.bin")], &folder)
         .await
         .unwrap();
+    let moving =
+        |job: &TransferJob| job.transferred_bytes > 0 && job.status == TransferStatus::Running;
+    let id_of = job(&mut app, moving).await.id;
+    app.state.transfers.set_paused(id_of, true);
+    let paused = job(&mut app, |job| job.status == TransferStatus::Paused).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(
+        app.state.transfers.list().await.unwrap()[0].transferred_bytes,
+        paused.transferred_bytes
+    );
+    app.state.transfers.set_paused(id_of, false);
     // The files tab can close without stopping its transfers.
     app.state.sessions.close(id);
     let running = job(&mut app, |job| {

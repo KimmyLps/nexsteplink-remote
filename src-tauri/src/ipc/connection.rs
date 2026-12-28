@@ -20,17 +20,19 @@ pub fn auth_prompt_respond(
 
 /// The key itself stays in Rust, so the UI can only trust one that a server really presented.
 #[tauri::command]
-pub async fn host_key_trust(
-    core: Core<'_>,
-    pending_id: PendingKeyId,
-    replace: bool,
-) -> AppResult<()> {
-    core.connections.trust_host_key(pending_id, replace).await
+pub async fn host_key_trust(core: Core<'_>, pending_id: PendingKeyId) -> AppResult<()> {
+    core.connections.trust_host_key(pending_id).await
 }
 
 #[tauri::command]
 pub async fn host_key_list(core: Core<'_>) -> AppResult<Vec<HostTrustView>> {
     core.catalog.trusted_hosts().await
+}
+
+/// Refuses this key from now on, including on connections that are open.
+#[tauri::command]
+pub async fn host_key_revoke(core: Core<'_>, id: TrustRecordId) -> AppResult<()> {
+    core.catalog.revoke_trusted_host(id).await
 }
 
 #[tauri::command]

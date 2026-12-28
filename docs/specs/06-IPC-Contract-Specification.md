@@ -12,17 +12,18 @@
 - Rust ตรวจ input ทุกคำสั่ง และ capability อนุญาตทีละคำสั่ง
 - field ใช้ camelCase, id เป็น UUID, เวลาเป็น epoch milliseconds
 - หน้าต่างเลือกไฟล์เปิดจาก Rust UI ไม่ส่ง path ในเครื่องสำหรับ upload, download หรือ backup
+- หน้าไฟล์แบบสองฝั่งดูได้เฉพาะโฟลเดอร์ที่ผู้ใช้เลือกในหน้าต่างนั้น UI อ้างด้วย id และ Rust ปฏิเสธ `..` กับลิงก์ที่ชี้ออกนอกโฟลเดอร์
 
 ## 2. คำสั่ง
 
 | กลุ่ม | คำสั่ง |
 |---|---|
-| Catalog | `catalog_load`, `server_create`, `server_update`, `server_delete`, `group_create`, `group_update`, `group_delete`, `tag_create`, `tag_update`, `tag_delete`, `identity_pick` |
-| Connection | `connection_cancel`, `auth_prompt_respond`, `host_key_trust`, `host_key_list`, `host_key_delete` |
+| Catalog | `catalog_load`, `server_create`, `server_update`, `server_delete`, `group_create`, `group_update`, `group_delete`, `tag_create`, `tag_update`, `tag_delete`, `identity_pick`, `vault_check` |
+| Connection | `connection_cancel`, `auth_prompt_respond`, `host_key_trust`, `host_key_list`, `host_key_revoke`, `host_key_delete` |
 | Terminal | `terminal_open`, `local_terminal_open`, `terminal_write`, `terminal_ack`, `terminal_resize`, `terminal_close` |
-| Files | `files_open`, `files_close`, `files_list`, `files_mkdir`, `files_rename`, `files_delete` |
-| Transfer | `transfer_upload`, `transfer_download`, `transfer_resolve`, `transfer_cancel`, `transfer_list`, `transfer_clear` |
-| Library | `snippet_list`, `snippet_create`, `snippet_update`, `snippet_delete`, `workspace_load`, `workspace_save`, `settings_load`, `settings_save`, `history_list`, `history_clear` |
+| Files | `files_open`, `files_close`, `files_list`, `files_mkdir`, `files_rename`, `files_delete`, `local_folder_pick`, `local_folder_list` |
+| Transfer | `transfer_upload`, `transfer_download`, `transfer_resolve`, `transfer_pause`, `transfer_cancel`, `transfer_list`, `transfer_clear` |
+| Library | `snippet_list`, `snippet_create`, `snippet_update`, `snippet_delete`, `workspace_load`, `workspace_save`, `settings_load`, `settings_save`, `history_list`, `history_activity`, `history_clear` |
 | Session | `session_list` |
 | Backup | `backup_create`, `backup_restore` |
 | App | `app_restart` |
