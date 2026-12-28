@@ -17,7 +17,9 @@ export function TopBar() {
   const state = useStore();
   const { tabs, panes, screen } = state;
   const active = useRef<HTMLDivElement>(null);
-  useEffect(() => active.current?.scrollIntoView({ block: "nearest", inline: "nearest" }), [state.activeTab, tabs.length]);
+  useEffect(() => {
+    active.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [state.activeTab, tabs.length]);
   return (
     <header className="top">
       <div className="brand">

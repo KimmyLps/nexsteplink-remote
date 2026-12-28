@@ -117,7 +117,9 @@ function PaneFrame({ pane, focused, last }: { pane: Pane; focused: boolean; last
 
 function TerminalScreen({ paneId, hidden, focused }: { paneId: string; hidden: boolean; focused: boolean }) {
   const inner = useRef<HTMLDivElement>(null);
-  useEffect(() => terminals.attach(paneId, inner.current!), [paneId]);
+  useEffect(() => {
+    return terminals.attach(paneId, inner.current!);
+  }, [paneId]);
   useEffect(() => {
     if (focused) terminals.focus(paneId);
     else terminals.blur(paneId);

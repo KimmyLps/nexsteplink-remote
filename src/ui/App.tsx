@@ -54,7 +54,9 @@ export function App() {
     return () => window.removeEventListener("keydown", listener);
   }, []);
   // After the class changes, because terminals read their colours from the page.
-  useLayoutEffect(() => terminals.refresh(), [light, terminal]);
+  useLayoutEffect(() => {
+    terminals.refresh();
+  }, [light, terminal]);
   useEffect(() => {
     document.documentElement.lang = appearance.language;
   }, [appearance.language]);
