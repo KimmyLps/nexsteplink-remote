@@ -1,8 +1,8 @@
 {
-  "identityName": "NexStepLink.NexRemote",
-  "publisher": "CN=00000000-0000-0000-0000-000000000000",
-  "publisherDisplayName": "NexStepLink",
-  "displayName": "Nex Remote",
+  "identityName": "NexStepLinkOne.NexRemotebyNexStepLink",
+  "publisher": "CN=86E11998-88C8-43D3-90B6-C78B4C040DC6",
+  "publisherDisplayName": "NexStepLink One",
+  "displayName": "Nex Remote by NexStepLink",
   "description": "Server management and remote access over SSH and SFTP",
   "packageVersion": "1.0.0.0"
 }
