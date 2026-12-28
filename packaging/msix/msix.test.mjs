@@ -31,5 +31,5 @@ it("describes every compressed block so that Windows can check it", () => {
 });
 
 it("refuses a file whose type the package can't declare", () => {
-  expect(() => packMsix([{ name: "notes.txt", data: Buffer.from("x") }])).toThrow(".txt");
+  expect(() => packMsix([{ name: "notes.md", data: Buffer.from("x") }])).toThrow(".md");
 });
