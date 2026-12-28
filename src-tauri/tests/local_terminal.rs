@@ -14,6 +14,13 @@ async fn runs_the_default_shell_and_reports_its_exit() {
         .open_local_terminal(SIZE, screen.clone())
         .await
         .unwrap();
+    // The Windows console asks where the cursor is and waits for the terminal to answer.
+    #[cfg(windows)]
+    app.state
+        .sessions
+        .write(id, b"\x1b[1;1R".to_vec())
+        .await
+        .unwrap();
     app.state
         .sessions
         .write(id, b"echo sum-$(40+2)-$((40+2))\r".to_vec())
