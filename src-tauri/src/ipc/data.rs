@@ -1,7 +1,7 @@
 use super::{Core, dialogs};
 use crate::{
     domain::{
-        history::HistoryEntry,
+        history::{Activity, HistoryEntry},
         ids::*,
         settings::AppSettings,
         snippet::{Snippet, SnippetInput},
@@ -58,6 +58,11 @@ pub async fn settings_save(core: Core<'_>, settings: AppSettings) -> AppResult<A
 #[tauri::command]
 pub async fn history_list(core: Core<'_>, before: Option<i64>) -> AppResult<Vec<HistoryEntry>> {
     core.library.history(before).await
+}
+
+#[tauri::command]
+pub async fn history_activity(core: Core<'_>) -> AppResult<Vec<Activity>> {
+    core.library.activity().await
 }
 
 #[tauri::command]

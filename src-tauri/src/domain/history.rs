@@ -12,6 +12,19 @@ text_enum!(HistoryStatus {
     Cancelled => "cancelled",
 });
 
+/// One finished or running attempt, reduced to what the server list shows.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Activity {
+    pub server_id: ServerId,
+    #[ts(type = "number")]
+    pub started_at: i64,
+    #[ts(type = "number | null")]
+    pub latency_ms: Option<i64>,
+    pub failed: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

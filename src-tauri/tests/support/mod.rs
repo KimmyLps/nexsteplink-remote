@@ -11,7 +11,7 @@ use nex_remote_lib::{
     domain::{
         ids::*,
         secret::Secret,
-        server::{AuthMethod, ServerInput},
+        server::{AuthMethod, Environment, ServerInput},
     },
     error::{AppError, AppResult, ErrorCode, ErrorDetails},
     events::{AppEvent, EventBody, Subscription},
@@ -152,7 +152,7 @@ impl TestApp {
         assert_eq!(error.code, ErrorCode::SshHostKeyUnknown, "{error}");
         self.state
             .connections
-            .trust_host_key(pending_key(&error), false)
+            .trust_host_key(pending_key(&error))
             .await
             .unwrap();
     }
@@ -168,6 +168,8 @@ pub fn server_input(port: u16, auth_method: AuthMethod, key: Option<&Path>) -> S
     ServerInput {
         group_id: None,
         name: "Test".into(),
+        environment: Environment::Production,
+        is_pinned: true,
         hostname: "127.0.0.1".into(),
         port,
         username: "kim".into(),
@@ -192,7 +194,10 @@ pub fn request(server_id: ServerId, secret: Option<&str>) -> OpenRequest {
 
 pub fn pending_key(error: &AppError) -> PendingKeyId {
     match &error.details {
-        Some(ErrorDetails::HostKey { pending_id, .. }) => *pending_id,
+        Some(ErrorDetails::HostKey {
+            pending_id: Some(id),
+            ..
+        }) => *id,
         other => panic!("no host key in {other:?}"),
     }
 }

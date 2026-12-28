@@ -1,6 +1,6 @@
 use crate::{
     domain::{
-        history::{HistoryEntry, HistoryStatus},
+        history::{Activity, HistoryEntry, HistoryStatus},
         host_trust::HostTrustRecord,
         ids::*,
         server::{ServerGroup, ServerProfile, ServerTag},
@@ -41,9 +41,9 @@ pub trait TagRepository: Send + Sync {
 pub trait HostTrustRepository: Send + Sync {
     async fn find(&self, hostname: &str, port: u16) -> AppResult<Vec<HostTrustRecord>>;
     async fn list(&self) -> AppResult<Vec<HostTrustRecord>>;
-    /// Stores a trusted key. With `replace`, every other trusted key of the host is revoked
-    /// in the same transaction.
-    async fn trust(&self, record: &HostTrustRecord, replace: bool) -> AppResult<()>;
+    /// Stores a trusted key.
+    async fn trust(&self, record: &HostTrustRecord) -> AppResult<()>;
+    async fn revoke(&self, id: TrustRecordId) -> AppResult<()>;
     async fn mark_verified(&self, id: TrustRecordId, at: i64) -> AppResult<()>;
     async fn delete(&self, id: TrustRecordId) -> AppResult<()>;
 }
@@ -54,6 +54,7 @@ pub trait HistoryRepository: Send + Sync {
     async fn finish(&self, id: HistoryId, status: HistoryStatus, ended_at: i64) -> AppResult<()>;
     /// Newest first, starting before `before` when given.
     async fn list(&self, before: Option<i64>, limit: u32) -> AppResult<Vec<HistoryEntry>>;
+    async fn activity(&self, since: i64) -> AppResult<Vec<Activity>>;
     async fn clear(&self) -> AppResult<()>;
     async fn prune(&self, before: i64) -> AppResult<()>;
     /// Closes entries left open by a crash. Their end time is unknown.

@@ -18,10 +18,28 @@ pub enum Accent {
     Teal,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum Language {
+    Th,
+    En,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum Density {
+    Cozy,
+    Compact,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
 #[ts(export)]
 pub struct AppearanceSettings {
+    pub language: Language,
+    pub density: Density,
     pub theme: Theme,
     pub accent: Accent,
 }
@@ -29,6 +47,8 @@ pub struct AppearanceSettings {
 impl Default for AppearanceSettings {
     fn default() -> Self {
         Self {
+            language: Language::Th,
+            density: Density::Cozy,
             theme: Theme::System,
             accent: Accent::Teal,
         }

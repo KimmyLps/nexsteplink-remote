@@ -8,6 +8,7 @@ use ts_rs::TS;
 
 pub const DEFAULT_WORKSPACE_ID: &str = "00000000-0000-4000-8000-000000000001";
 const MAX_TABS: usize = 64;
+const MAX_PANES: usize = 4;
 
 text_enum!(TabType {
     Terminal => "terminal",
@@ -31,6 +32,9 @@ pub struct WorkspaceTab {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
 pub struct TabConfig {
+    /// The server in each pane of a terminal tab; null is this computer.
+    #[serde(default)]
+    pub panes: Vec<Option<ServerId>>,
     pub version: u32,
     /// Last folder shown in a files tab.
     pub path: Option<String>,
@@ -40,6 +44,7 @@ impl Default for TabConfig {
     fn default() -> Self {
         Self {
             version: 1,
+            panes: Vec::new(),
             path: None,
         }
     }
@@ -55,6 +60,7 @@ pub fn validate_tabs(tabs: Vec<WorkspaceTab>) -> AppResult<Vec<WorkspaceTab>> {
         .map(|mut tab| {
             tab.title = required_text("Tab title", &tab.title, 120)?;
             if tab.config.version != 1
+                || tab.config.panes.len() > MAX_PANES
                 || tab
                     .config
                     .path

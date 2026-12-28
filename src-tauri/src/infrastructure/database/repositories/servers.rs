@@ -4,7 +4,7 @@ use crate::{
     domain::{
         ids::{GroupId, ServerId, TagId},
         now_ms,
-        server::{AuthMethod, ServerGroup, ServerProfile, ServerTag},
+        server::{AuthMethod, Environment, ServerGroup, ServerProfile, ServerTag},
     },
     error::{AppError, AppResult},
     infrastructure::database::db_error,
@@ -20,6 +20,8 @@ fn server(row: &SqliteRow, tag_ids: Vec<TagId>) -> AppResult<ServerProfile> {
         id: parse(row, "id", |id| ServerId::parse(id).ok())?,
         group_id: parse_optional(row, "group_id", |id| GroupId::parse(id).ok())?,
         name: get(row, "name")?,
+        environment: parse(row, "environment", Environment::parse)?,
+        is_pinned: get(row, "is_pinned")?,
         hostname: get(row, "hostname")?,
         port: get(row, "port")?,
         username: get(row, "username")?,
@@ -99,13 +101,15 @@ impl ServerRepository for SqliteServers {
     async fn insert(&self, server: &ServerProfile) -> AppResult<()> {
         let mut tx = self.0.begin().await.map_err(db_error)?;
         sqlx::query(
-            "INSERT INTO servers (id, group_id, name, hostname, port, username, auth_method, credential_ref,
+            "INSERT INTO servers (id, group_id, name, environment, is_pinned, hostname, port, username, auth_method, credential_ref,
                 identity_ref, connect_timeout, keepalive_interval, terminal_type, notes, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(server.id.to_string())
         .bind(server.group_id.map(|id| id.to_string()))
         .bind(&server.name)
+        .bind(server.environment.as_str())
+        .bind(server.is_pinned)
         .bind(&server.hostname)
         .bind(server.port)
         .bind(&server.username)
@@ -129,13 +133,15 @@ impl ServerRepository for SqliteServers {
     async fn update(&self, server: &ServerProfile) -> AppResult<()> {
         let mut tx = self.0.begin().await.map_err(db_error)?;
         let result = sqlx::query(
-            "UPDATE servers SET group_id = ?, name = ?, hostname = ?, port = ?, username = ?, auth_method = ?,
+            "UPDATE servers SET group_id = ?, name = ?, environment = ?, is_pinned = ?, hostname = ?, port = ?, username = ?, auth_method = ?,
                 identity_ref = ?, connect_timeout = ?, keepalive_interval = ?, terminal_type = ?, notes = ?,
                 updated_at = ?
              WHERE id = ?",
         )
         .bind(server.group_id.map(|id| id.to_string()))
         .bind(&server.name)
+        .bind(server.environment.as_str())
+        .bind(server.is_pinned)
         .bind(&server.hostname)
         .bind(server.port)
         .bind(&server.username)

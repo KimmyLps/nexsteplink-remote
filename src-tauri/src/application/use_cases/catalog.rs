@@ -192,6 +192,15 @@ impl CatalogService {
             .collect())
     }
 
+    pub async fn revoke_trusted_host(&self, id: TrustRecordId) -> AppResult<()> {
+        self.trust.revoke(id).await
+    }
+
+    /// Whether the OS vault can be used right now.
+    pub async fn check_vault(&self) -> AppResult<()> {
+        self.credentials.check().await
+    }
+
     pub async fn delete_trusted_host(&self, id: TrustRecordId) -> AppResult<()> {
         self.trust.delete(id).await
     }
@@ -208,6 +217,8 @@ fn profile(
         id,
         group_id: input.group_id,
         name: input.name,
+        environment: input.environment,
+        is_pinned: input.is_pinned,
         hostname: input.hostname,
         port: input.port,
         username: input.username,

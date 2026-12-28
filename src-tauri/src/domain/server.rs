@@ -14,12 +14,23 @@ text_enum!(AuthMethod {
     KeyboardInteractive => "keyboard_interactive",
 });
 
+text_enum!(
+    /// What a mistake on this server would cost. Production asks before running snippets.
+    Environment {
+        Production => "production",
+        Staging => "staging",
+        Development => "development",
+    }
+);
+
 /// A stored server profile. `credential_ref` points into the OS vault and never leaves the core.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ServerProfile {
     pub id: ServerId,
     pub group_id: Option<GroupId>,
     pub name: String,
+    pub environment: Environment,
+    pub is_pinned: bool,
     pub hostname: String,
     pub port: u16,
     pub username: String,
@@ -43,6 +54,8 @@ pub struct ServerView {
     pub id: ServerId,
     pub group_id: Option<GroupId>,
     pub name: String,
+    pub environment: Environment,
+    pub is_pinned: bool,
     pub hostname: String,
     pub port: u16,
     pub username: String,
@@ -63,6 +76,8 @@ impl From<ServerProfile> for ServerView {
             id: server.id,
             group_id: server.group_id,
             name: server.name,
+            environment: server.environment,
+            is_pinned: server.is_pinned,
             hostname: server.hostname,
             port: server.port,
             username: server.username,
@@ -83,6 +98,8 @@ impl From<ServerProfile> for ServerView {
 pub struct ServerInput {
     pub group_id: Option<GroupId>,
     pub name: String,
+    pub environment: Environment,
+    pub is_pinned: bool,
     pub hostname: String,
     pub port: u16,
     pub username: String,

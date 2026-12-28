@@ -2,7 +2,11 @@ use super::{Core, dialogs};
 use crate::{
     application::{
         ports::RemoteEntry,
-        use_cases::{connections::OpenRequest, sessions::FilesOpened},
+        use_cases::{
+            connections::OpenRequest,
+            local_files::{LocalEntry, LocalFolder, LocalPlace},
+            sessions::FilesOpened,
+        },
     },
     domain::{
         ids::*,
@@ -62,6 +66,24 @@ pub async fn files_delete(
     core.sessions.delete(session_id, &path, is_directory).await
 }
 
+/// Lets the user choose a folder on this computer to work with in the files view.
+#[tauri::command]
+pub async fn local_folder_pick<R: Runtime>(
+    app: AppHandle<R>,
+    core: Core<'_>,
+) -> AppResult<Option<LocalFolder>> {
+    match dialogs::folder(&app).await? {
+        Some(folder) => core.local_files.allow(&folder).await.map(Some),
+        None => Ok(None),
+    }
+}
+
+#[tauri::command]
+pub async fn local_folder_list(core: Core<'_>, place: LocalPlace) -> AppResult<Vec<LocalEntry>> {
+    core.local_files.list(&place).await
+}
+
+/// Uploads files from a folder chosen earlier, or asks for files when `from` is missing.
 /// Returns `false` when the user closed the dialog without choosing.
 #[tauri::command]
 pub async fn transfer_upload<R: Runtime>(
@@ -69,29 +91,46 @@ pub async fn transfer_upload<R: Runtime>(
     core: Core<'_>,
     session_id: SessionId,
     remote_dir: String,
+    from: Option<LocalPlace>,
+    names: Vec<String>,
 ) -> AppResult<bool> {
     // Taken before the dialog, so a tab closed meanwhile doesn't lose the choice.
     let access = core.sessions.file_access(session_id)?;
-    let Some(files) = dialogs::open_files(&app).await? else {
-        return Ok(false);
+    let files = match from {
+        Some(place) => core.local_files.files(&place, &names).await?,
+        None => match dialogs::open_files(&app).await? {
+            Some(files) => files,
+            None => return Ok(false),
+        },
     };
     core.transfers.upload(access, &remote_dir, files).await?;
     Ok(true)
 }
 
+/// Downloads into a folder chosen earlier, or asks for one when `to` is missing.
 #[tauri::command]
 pub async fn transfer_download<R: Runtime>(
     app: AppHandle<R>,
     core: Core<'_>,
     session_id: SessionId,
     paths: Vec<String>,
+    to: Option<LocalPlace>,
 ) -> AppResult<bool> {
     let access = core.sessions.file_access(session_id)?;
-    let Some(folder) = dialogs::folder(&app).await? else {
-        return Ok(false);
+    let folder = match to {
+        Some(place) => core.local_files.resolve(&place).await?,
+        None => match dialogs::folder(&app).await? {
+            Some(folder) => folder,
+            None => return Ok(false),
+        },
     };
     core.transfers.download(access, paths, &folder).await?;
     Ok(true)
+}
+
+#[tauri::command]
+pub fn transfer_pause(core: Core<'_>, id: TransferId, paused: bool) {
+    core.transfers.set_paused(id, paused);
 }
 
 #[tauri::command]

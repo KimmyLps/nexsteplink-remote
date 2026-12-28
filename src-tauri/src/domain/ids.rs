@@ -46,4 +46,5 @@ id_types!(
     SnippetId,
     TabId,
     EventId,
+    LocalFolderId,
 );

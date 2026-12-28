@@ -80,7 +80,9 @@ pub enum CredentialKind {
 #[ts(export)]
 pub enum ErrorDetails {
     HostKey {
-        pending_id: PendingKeyId,
+        /// Present only for an unknown key. A changed one can't be accepted from the prompt:
+        /// the user has to revoke the old key first.
+        pending_id: Option<PendingKeyId>,
         hostname: String,
         port: u16,
         algorithm: String,
