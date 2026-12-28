@@ -1,0 +1,128 @@
+//! Stable, library-independent errors shared by every layer.
+
+use serde::Serialize;
+use ts_rs::TS;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[ts(export)]
+pub enum ErrorCode {
+    ValidationFailed,
+    NotFound,
+    Conflict,
+    LimitReached,
+    Cancelled,
+    Internal,
+    SshDnsFailed,
+    SshTimeout,
+    SshUnreachable,
+    SshHostKeyUnknown,
+    SshHostKeyChanged,
+    SshHostKeyRevoked,
+    SshCredentialRequired,
+    SshAuthFailed,
+    SshKeyUnreadable,
+    SshAgentUnavailable,
+    SshProtocol,
+    SshConnectionLost,
+    SftpPermissionDenied,
+    SftpNotFound,
+    SftpUnavailable,
+    SftpFailed,
+    TransferInterrupted,
+    TransferIncomplete,
+    LocalFileFailed,
+    DbBusy,
+    DbFailed,
+    BackupInvalid,
+    VaultAccessDenied,
+    VaultUnavailable,
+}
+
+impl ErrorCode {
+    /// The same identifier the frontend receives, for storage in history rows.
+    pub fn as_string(self) -> String {
+        match serde_json::to_value(self) {
+            Ok(serde_json::Value::String(code)) => code,
+            _ => "INTERNAL".to_owned(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum CredentialKind {
+    Password,
+    Passphrase,
+}
+
+/// Data the UI needs to help the user recover. Never contains secrets.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[ts(export)]
+pub enum ErrorDetails {
+    HostKey {
+        pending_id: String,
+        hostname: String,
+        port: u16,
+        algorithm: String,
+        fingerprint: String,
+        trusted_fingerprints: Vec<String>,
+    },
+    Credential {
+        credential: CredentialKind,
+    },
+}
+
+#[derive(Debug, Clone, thiserror::Error, Serialize, TS)]
+#[error("{message}")]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AppError {
+    pub code: ErrorCode,
+    pub message: String,
+    pub details: Option<ErrorDetails>,
+}
+
+pub type AppResult<T> = Result<T, AppError>;
+
+impl AppError {
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            details: None,
+        }
+    }
+
+    pub fn with_details(mut self, details: ErrorDetails) -> Self {
+        self.details = Some(details);
+        self
+    }
+
+    pub fn validation(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::ValidationFailed, message)
+    }
+
+    pub fn not_found(what: &str) -> Self {
+        Self::new(ErrorCode::NotFound, format!("This {what} no longer exists."))
+    }
+
+    pub fn cancelled() -> Self {
+        Self::new(ErrorCode::Cancelled, "Cancelled.")
+    }
+
+    pub fn internal() -> Self {
+        Self::new(ErrorCode::Internal, "Something went wrong inside Nex Remote.")
+    }
+
+    pub fn credential_required(credential: CredentialKind) -> Self {
+        let message = match credential {
+            CredentialKind::Password => "Enter the password for this server.",
+            CredentialKind::Passphrase => "Enter the passphrase for this private key.",
+        };
+        Self::new(ErrorCode::SshCredentialRequired, message)
+            .with_details(ErrorDetails::Credential { credential })
+    }
+}
