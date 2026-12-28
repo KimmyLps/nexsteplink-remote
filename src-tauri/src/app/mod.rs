@@ -1,0 +1,112 @@
+//! Builds the application once and shuts it down in order.
+
+use crate::{
+    application::{
+        config::CoreConfig,
+        lifecycle::Lifecycle,
+        ports::{CredentialStore, LocalShell, SshConnector},
+        use_cases::{
+            backup::BackupService, catalog::CatalogService, connections::ConnectionService,
+            credentials::CredentialService, library::LibraryService, sessions::SessionService,
+            transfers::TransferService,
+        },
+    },
+    error::AppResult,
+    events::BroadcastBus,
+    infrastructure::database::*,
+};
+use std::{path::Path, sync::Arc};
+
+pub struct Adapters {
+    pub vault: Arc<dyn CredentialStore>,
+    pub connector: Arc<dyn SshConnector>,
+    pub local_shell: Arc<dyn LocalShell>,
+}
+
+pub struct AppState {
+    pub events: Arc<BroadcastBus>,
+    pub catalog: CatalogService,
+    pub library: LibraryService,
+    pub backup: BackupService,
+    pub connections: Arc<ConnectionService>,
+    pub sessions: Arc<SessionService>,
+    pub transfers: Arc<TransferService>,
+    database: Arc<Database>,
+    lifecycle: Lifecycle,
+    config: CoreConfig,
+}
+
+impl AppState {
+    pub async fn start(data_dir: &Path, adapters: Adapters, config: CoreConfig) -> AppResult<Self> {
+        let database = Arc::new(Database::open(data_dir).await?);
+        let pool = &database.pool;
+        let events = Arc::new(BroadcastBus::default());
+        let lifecycle = Lifecycle::new();
+
+        let servers = Arc::new(SqliteServers(pool.clone()));
+        let trust = Arc::new(SqliteHostTrust(pool.clone()));
+        let history = Arc::new(SqliteHistory(pool.clone()));
+        let transfer_log = Arc::new(SqliteTransfers(pool.clone()));
+        let credentials = Arc::new(CredentialService::new(adapters.vault, servers.clone()));
+
+        let catalog = CatalogService {
+            servers: servers.clone(),
+            groups: Arc::new(SqliteGroups(pool.clone())),
+            tags: Arc::new(SqliteTags(pool.clone())),
+            trust: trust.clone(),
+            credentials: credentials.clone(),
+        };
+        let library = LibraryService {
+            snippets: Arc::new(SqliteSnippets(pool.clone())),
+            settings: Arc::new(SqliteSettings(pool.clone())),
+            workspace: Arc::new(SqliteWorkspace(pool.clone())),
+            history: history.clone(),
+            transfers: transfer_log.clone(),
+        };
+        library.tidy().await?;
+
+        let connections = ConnectionService::new(
+            adapters.connector,
+            servers,
+            trust,
+            history,
+            credentials,
+            events.clone(),
+            lifecycle.clone(),
+            &config,
+        );
+        let sessions = SessionService::new(
+            connections.clone(),
+            adapters.local_shell,
+            events.clone(),
+            lifecycle.clone(),
+            config.clone(),
+        );
+        let transfers =
+            TransferService::new(transfer_log, events.clone(), lifecycle.clone(), &config);
+        Ok(Self {
+            events,
+            catalog,
+            library,
+            backup: BackupService {
+                database: database.clone(),
+            },
+            connections,
+            sessions,
+            transfers,
+            database,
+            lifecycle,
+            config,
+        })
+    }
+
+    /// Stops new work, lets running work clean up within the deadline, then closes storage.
+    pub async fn shutdown(&self) -> bool {
+        let finished = self.lifecycle.shutdown(self.config.shutdown_timeout).await;
+        if !finished {
+            tracing::warn!("some work did not stop in time; remote operations may be incomplete");
+        }
+        self.database.close().await;
+        finished
+    }
+}

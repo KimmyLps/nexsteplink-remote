@@ -28,7 +28,10 @@ pub struct AppearanceSettings {
 
 impl Default for AppearanceSettings {
     fn default() -> Self {
-        Self { theme: Theme::System, accent: Accent::Teal }
+        Self {
+            theme: Theme::System,
+            accent: Accent::Teal,
+        }
     }
 }
 
@@ -44,7 +47,12 @@ pub struct TerminalSettings {
 
 impl Default for TerminalSettings {
     fn default() -> Self {
-        Self { font_size: 13, font_family: "JetBrains Mono".into(), cursor_blink: true, scrollback: 5000 }
+        Self {
+            font_size: 13,
+            font_family: "JetBrains Mono".into(),
+            cursor_blink: true,
+            scrollback: 5000,
+        }
     }
 }
 
@@ -58,7 +66,10 @@ pub struct ConnectionSettings {
 
 impl Default for ConnectionSettings {
     fn default() -> Self {
-        Self { default_port: 22, connect_timeout: 15 }
+        Self {
+            default_port: 22,
+            connect_timeout: 15,
+        }
     }
 }
 
@@ -72,7 +83,10 @@ pub struct SecuritySettings {
 
 impl Default for SecuritySettings {
     fn default() -> Self {
-        Self { verify_host_key: true, remember_credentials: true }
+        Self {
+            verify_host_key: true,
+            remember_credentials: true,
+        }
     }
 }
 
@@ -104,23 +118,39 @@ impl AppSettings {
     pub fn validated(mut self) -> AppResult<Self> {
         let family = super::required_text("Terminal font", &self.terminal.font_family, 80)?;
         if family.contains(['"', '\'', ';', '{', '}', '\\']) {
-            return Err(AppError::validation("Enter a font name without quotes or symbols."));
+            return Err(AppError::validation(
+                "Enter a font name without quotes or symbols.",
+            ));
         }
         self.terminal.font_family = family;
         let in_range = [
             ("Font size", self.terminal.font_size as u32, 8, 32),
             ("Scrollback", self.terminal.scrollback, 0, 50_000),
-            ("Default port", self.connection.default_port as u32, 1, 65_535),
-            ("Connection timeout", self.connection.connect_timeout, 1, 300),
+            (
+                "Default port",
+                self.connection.default_port as u32,
+                1,
+                65_535,
+            ),
+            (
+                "Connection timeout",
+                self.connection.connect_timeout,
+                1,
+                300,
+            ),
             ("History retention", self.history.retention_days, 1, 3650),
         ];
         for (label, value, min, max) in in_range {
             if !(min..=max).contains(&value) {
-                return Err(AppError::validation(format!("{label} must be between {min} and {max}.")));
+                return Err(AppError::validation(format!(
+                    "{label} must be between {min} and {max}."
+                )));
             }
         }
         if !self.security.verify_host_key {
-            return Err(AppError::validation("Host key verification can't be turned off."));
+            return Err(AppError::validation(
+                "Host key verification can't be turned off.",
+            ));
         }
         Ok(self)
     }

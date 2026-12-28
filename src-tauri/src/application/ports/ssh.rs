@@ -1,0 +1,129 @@
+use super::{Shell, TerminalSize};
+use crate::{
+    domain::{connection::ConnectionState, host_trust::PresentedKey, secret::Secret},
+    error::AppResult,
+    events::PromptField,
+};
+use async_trait::async_trait;
+use serde::Serialize;
+use std::{path::PathBuf, sync::Arc, time::Duration};
+use tokio::io::{AsyncRead, AsyncWrite};
+use ts_rs::TS;
+
+pub enum AuthMaterial {
+    Password(Secret),
+    PrivateKey {
+        path: PathBuf,
+        passphrase: Option<Secret>,
+    },
+    Agent,
+    KeyboardInteractive,
+}
+
+pub struct ConnectRequest {
+    pub hostname: String,
+    pub port: u16,
+    pub username: String,
+    pub auth: AuthMaterial,
+    pub timeout: Duration,
+    /// Zero turns keepalives off.
+    pub keepalive: Duration,
+    /// Host key algorithms already trusted for this host, to be negotiated first.
+    pub known_algorithms: Vec<String>,
+}
+
+/// Callbacks made while connecting.
+#[async_trait]
+pub trait ConnectObserver: Send + Sync {
+    fn state(&self, state: ConnectionState) -> AppResult<()>;
+    /// Called before any credential is sent. An error aborts the connection.
+    async fn verify_host_key(&self, key: PresentedKey) -> AppResult<()>;
+    /// Asks the user to answer questions from the server.
+    async fn prompt(
+        &self,
+        title: String,
+        instructions: String,
+        fields: Vec<PromptField>,
+    ) -> AppResult<Vec<Secret>>;
+}
+
+#[async_trait]
+pub trait SshConnector: Send + Sync {
+    /// Dropping the future abandons the connection.
+    async fn connect(
+        &self,
+        request: ConnectRequest,
+        observer: Arc<dyn ConnectObserver>,
+    ) -> AppResult<Arc<dyn SshTransport>>;
+}
+
+#[async_trait]
+pub trait SshTransport: Send + Sync {
+    async fn open_shell(&self, terminal_type: &str, size: TerminalSize) -> AppResult<Shell>;
+    async fn open_files(&self) -> AppResult<Arc<dyn RemoteFiles>>;
+    fn is_closed(&self) -> bool;
+    /// Resolves when the transport is gone, whoever closed it.
+    async fn closed(&self);
+    async fn close(&self);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RemoteKind {
+    File,
+    Directory,
+    Symlink,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RemoteEntry {
+    pub name: String,
+    pub kind: RemoteKind,
+    /// For a symlink, whether it leads to a folder.
+    pub opens_as_directory: bool,
+    pub size: Option<u64>,
+    pub modified_at: Option<i64>,
+    /// Unix permission bits without the file type.
+    pub permissions: Option<u32>,
+    pub owner: Option<String>,
+    /// The name isn't valid UTF-8, so it is shown approximately and can't be acted on.
+    pub unsupported_name: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RemoteStat {
+    pub is_directory: bool,
+    pub size: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteMode {
+    /// Fails when the file exists.
+    CreateNew,
+    /// Rewrites an existing file in place, keeping its owner and permissions.
+    Overwrite,
+}
+
+pub type RemoteReader = Box<dyn AsyncRead + Send + Sync + Unpin>;
+pub type RemoteWriter = Box<dyn AsyncWrite + Send + Sync + Unpin>;
+
+/// File operations over SFTP. Paths are absolute and already validated.
+#[async_trait]
+pub trait RemoteFiles: Send + Sync {
+    async fn home(&self) -> AppResult<String>;
+    async fn list(&self, path: &str) -> AppResult<Vec<RemoteEntry>>;
+    /// Follows symlinks. `None` when nothing exists at the path.
+    async fn stat(&self, path: &str) -> AppResult<Option<RemoteStat>>;
+    async fn create_dir(&self, path: &str) -> AppResult<()>;
+    /// Fails rather than replacing an existing target.
+    async fn rename(&self, from: &str, to: &str) -> AppResult<()>;
+    async fn remove_file(&self, path: &str) -> AppResult<()>;
+    async fn remove_dir(&self, path: &str) -> AppResult<()>;
+    async fn open_read(&self, path: &str) -> AppResult<RemoteReader>;
+    async fn open_write(&self, path: &str, mode: WriteMode) -> AppResult<RemoteWriter>;
+    async fn close(&self);
+}

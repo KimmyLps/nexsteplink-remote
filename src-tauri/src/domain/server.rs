@@ -1,4 +1,7 @@
-use super::{required_text, text_enum};
+use super::{
+    ids::{GroupId, ServerId, TagId},
+    required_text, text_enum,
+};
 use crate::error::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, net::Ipv6Addr};
@@ -14,8 +17,8 @@ text_enum!(AuthMethod {
 /// A stored server profile. `credential_ref` points into the OS vault and never leaves the core.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ServerProfile {
-    pub id: String,
-    pub group_id: Option<String>,
+    pub id: ServerId,
+    pub group_id: Option<GroupId>,
     pub name: String,
     pub hostname: String,
     pub port: u16,
@@ -27,7 +30,7 @@ pub struct ServerProfile {
     pub keepalive_interval: u32,
     pub terminal_type: String,
     pub notes: Option<String>,
-    pub tag_ids: Vec<String>,
+    pub tag_ids: Vec<TagId>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -37,8 +40,8 @@ pub struct ServerProfile {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ServerView {
-    pub id: String,
-    pub group_id: Option<String>,
+    pub id: ServerId,
+    pub group_id: Option<GroupId>,
     pub name: String,
     pub hostname: String,
     pub port: u16,
@@ -50,7 +53,7 @@ pub struct ServerView {
     pub keepalive_interval: u32,
     pub terminal_type: String,
     pub notes: Option<String>,
-    pub tag_ids: Vec<String>,
+    pub tag_ids: Vec<TagId>,
 }
 
 impl From<ServerProfile> for ServerView {
@@ -78,7 +81,7 @@ impl From<ServerProfile> for ServerView {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ServerInput {
-    pub group_id: Option<String>,
+    pub group_id: Option<GroupId>,
     pub name: String,
     pub hostname: String,
     pub port: u16,
@@ -89,7 +92,7 @@ pub struct ServerInput {
     pub keepalive_interval: u32,
     pub terminal_type: String,
     pub notes: Option<String>,
-    pub tag_ids: Vec<String>,
+    pub tag_ids: Vec<TagId>,
 }
 
 impl ServerInput {
@@ -102,15 +105,22 @@ impl ServerInput {
             return Err(AppError::validation("Port must be between 1 and 65535."));
         }
         if !(1..=300).contains(&self.connect_timeout) {
-            return Err(AppError::validation("Connection timeout must be between 1 and 300 seconds."));
+            return Err(AppError::validation(
+                "Connection timeout must be between 1 and 300 seconds.",
+            ));
         }
         if self.keepalive_interval > 600 {
-            return Err(AppError::validation("Keepalive must be between 0 and 600 seconds."));
+            return Err(AppError::validation(
+                "Keepalive must be between 0 and 600 seconds.",
+            ));
         }
-        let valid_terminal = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '+');
+        let valid_terminal =
+            |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '+');
         self.terminal_type = required_text("Terminal type", &self.terminal_type, 64)?;
         if !self.terminal_type.chars().all(valid_terminal) {
-            return Err(AppError::validation("Terminal type can only use letters, numbers, - _ . and +."));
+            return Err(AppError::validation(
+                "Terminal type can only use letters, numbers, - _ . and +.",
+            ));
         }
         self.identity_path = match (self.auth_method, self.identity_path) {
             (AuthMethod::PrivateKey, Some(path)) if !path.trim().is_empty() => {
@@ -124,9 +134,18 @@ impl ServerInput {
             }
             _ => None,
         };
-        self.notes = self.notes.map(|notes| notes.trim().to_owned()).filter(|notes| !notes.is_empty());
-        if self.notes.as_ref().is_some_and(|notes| notes.chars().count() > 4000) {
-            return Err(AppError::validation("Notes must be 4000 characters or fewer."));
+        self.notes = self
+            .notes
+            .map(|notes| notes.trim().to_owned())
+            .filter(|notes| !notes.is_empty());
+        if self
+            .notes
+            .as_ref()
+            .is_some_and(|notes| notes.chars().count() > 4000)
+        {
+            return Err(AppError::validation(
+                "Notes must be 4000 characters or fewer.",
+            ));
         }
         self.tag_ids.sort();
         self.tag_ids.dedup();
@@ -138,7 +157,10 @@ impl ServerInput {
 /// brackets or an uncompressed IPv6 address.
 pub fn canonical_hostname(input: &str) -> AppResult<String> {
     let host = required_text("Hostname", input, 255)?;
-    let unbracketed = host.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).unwrap_or(&host);
+    let unbracketed = host
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+        .unwrap_or(&host);
     let (address, zone) = match unbracketed.split_once('%') {
         Some((address, zone)) => (address, Some(zone)),
         None => (unbracketed, None),
@@ -152,7 +174,9 @@ pub fn canonical_hostname(input: &str) -> AppResult<String> {
     let host = host.trim_end_matches('.').to_lowercase();
     let invalid = |c: char| c.is_whitespace() || "/\\@:[]%?#".contains(c);
     if host.is_empty() || host.starts_with('-') || host.contains(invalid) {
-        return Err(AppError::validation("Enter a hostname or IP address, without a username or port."));
+        return Err(AppError::validation(
+            "Enter a hostname or IP address, without a username or port.",
+        ));
     }
     Ok(host)
 }
@@ -161,24 +185,34 @@ pub fn canonical_hostname(input: &str) -> AppResult<String> {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ServerGroup {
-    pub id: String,
+    pub id: GroupId,
     pub name: String,
-    pub parent_id: Option<String>,
+    pub parent_id: Option<GroupId>,
     pub sort_order: i32,
 }
 
 /// Rejects a move that would place a group inside itself or one of its descendants.
-pub fn check_group_parent(groups: &[ServerGroup], id: &str, parent_id: Option<&str>) -> AppResult<()> {
-    let parents: HashMap<&str, Option<&str>> =
-        groups.iter().map(|group| (group.id.as_str(), group.parent_id.as_deref())).collect();
+pub fn check_group_parent(
+    groups: &[ServerGroup],
+    id: GroupId,
+    parent_id: Option<GroupId>,
+) -> AppResult<()> {
+    let parents: HashMap<GroupId, Option<GroupId>> = groups
+        .iter()
+        .map(|group| (group.id, group.parent_id))
+        .collect();
     let mut current = parent_id;
     let mut remaining = groups.len() + 1;
     while let Some(ancestor) = current {
         if ancestor == id || remaining == 0 {
-            return Err(AppError::validation("A folder can't be moved inside itself."));
+            return Err(AppError::validation(
+                "A folder can't be moved inside itself.",
+            ));
         }
         remaining -= 1;
-        current = *parents.get(ancestor).ok_or_else(|| AppError::not_found("folder"))?;
+        current = *parents
+            .get(&ancestor)
+            .ok_or_else(|| AppError::not_found("folder"))?;
     }
     Ok(())
 }
@@ -187,14 +221,16 @@ pub fn check_group_parent(groups: &[ServerGroup], id: &str, parent_id: Option<&s
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ServerTag {
-    pub id: String,
+    pub id: TagId,
     pub name: String,
     pub color: Option<String>,
 }
 
 pub fn validate_tag_color(color: Option<&str>) -> AppResult<()> {
     let valid = |color: &str| {
-        color.len() == 7 && color.starts_with('#') && color[1..].chars().all(|c| c.is_ascii_hexdigit())
+        color.len() == 7
+            && color.starts_with('#')
+            && color[1..].chars().all(|c| c.is_ascii_hexdigit())
     };
     match color {
         Some(color) if !color.is_ascii() || !valid(color) => {
@@ -219,21 +255,30 @@ mod tests {
             assert_eq!(canonical_hostname(input).unwrap(), expected);
         }
         for input in ["", "root@host", "host:22", "a b", "-oProxy", "http://x"] {
-            assert!(canonical_hostname(input).is_err(), "{input} should be rejected");
+            assert!(
+                canonical_hostname(input).is_err(),
+                "{input} should be rejected"
+            );
         }
     }
 
-    fn group(id: &str, parent: Option<&str>) -> ServerGroup {
-        ServerGroup { id: id.into(), name: id.into(), parent_id: parent.map(Into::into), sort_order: 0 }
+    fn group(id: GroupId, parent_id: Option<GroupId>) -> ServerGroup {
+        ServerGroup {
+            id,
+            name: "g".into(),
+            parent_id,
+            sort_order: 0,
+        }
     }
 
     #[test]
     fn group_cycles_are_rejected() {
-        let groups = [group("a", None), group("b", Some("a")), group("c", Some("b"))];
-        assert!(check_group_parent(&groups, "a", Some("c")).is_err());
-        assert!(check_group_parent(&groups, "a", Some("a")).is_err());
-        assert!(check_group_parent(&groups, "c", Some("a")).is_ok());
-        assert!(check_group_parent(&groups, "c", Some("missing")).is_err());
+        let [a, b, c] = std::array::from_fn(|_| GroupId::new());
+        let groups = [group(a, None), group(b, Some(a)), group(c, Some(b))];
+        assert!(check_group_parent(&groups, a, Some(c)).is_err());
+        assert!(check_group_parent(&groups, a, Some(a)).is_err());
+        assert!(check_group_parent(&groups, c, Some(a)).is_ok());
+        assert!(check_group_parent(&groups, c, Some(GroupId::new())).is_err());
     }
 
     #[test]

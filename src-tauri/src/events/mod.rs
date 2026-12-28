@@ -1,6 +1,15 @@
 //! Typed events published by the core. Payloads never carry secrets or terminal output.
 
-use crate::domain::{connection::ConnectionState, transfer::TransferJob};
+mod bus;
+
+pub use bus::{BroadcastBus, Subscription};
+
+use crate::domain::{
+    connection::ConnectionState,
+    ids::{AttemptId, EventId, PromptId, ServerId, SessionId},
+    session::SessionView,
+    transfer::TransferJob,
+};
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -12,18 +21,23 @@ pub enum EventBody {
     ConnectionStateChanged(ConnectionStateChanged),
     #[serde(rename = "auth.prompt")]
     AuthPrompt(AuthPromptEvent),
+    #[serde(rename = "session.created")]
+    SessionCreated(SessionView),
     #[serde(rename = "session.closed")]
     SessionClosed(SessionClosed),
     #[serde(rename = "transfer.updated")]
     TransferUpdated(TransferJob),
+    /// The listener fell behind and must query current state again.
+    #[serde(rename = "events.missed")]
+    EventsMissed,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ConnectionStateChanged {
-    pub attempt_id: String,
-    pub server_id: String,
+    pub attempt_id: AttemptId,
+    pub server_id: ServerId,
     pub state: ConnectionState,
 }
 
@@ -39,8 +53,8 @@ pub struct PromptField {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct AuthPromptEvent {
-    pub prompt_id: String,
-    pub attempt_id: String,
+    pub prompt_id: PromptId,
+    pub attempt_id: AttemptId,
     pub title: String,
     pub instructions: String,
     pub fields: Vec<PromptField>,
@@ -62,7 +76,7 @@ pub enum SessionCloseReason {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct SessionClosed {
-    pub session_id: String,
+    pub session_id: SessionId,
     pub reason: SessionCloseReason,
     pub exit_code: Option<u32>,
 }
@@ -71,7 +85,7 @@ pub struct SessionClosed {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct AppEvent {
-    pub event_id: String,
+    pub event_id: EventId,
     #[ts(type = "number")]
     pub occurred_at: i64,
     #[serde(flatten)]
@@ -81,13 +95,14 @@ pub struct AppEvent {
 impl AppEvent {
     pub fn new(body: EventBody) -> Self {
         Self {
-            event_id: crate::domain::new_id(),
+            event_id: EventId::new(),
             occurred_at: crate::domain::now_ms(),
             body,
         }
     }
 }
 
+/// Notifications only: publishing never blocks, and state is always queryable elsewhere.
 pub trait EventBus: Send + Sync {
     fn publish(&self, body: EventBody);
 }

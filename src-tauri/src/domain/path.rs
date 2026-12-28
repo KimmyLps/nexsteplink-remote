@@ -9,7 +9,10 @@ pub fn remote_path(input: &str) -> AppResult<String> {
         return Err(AppError::validation("That isn't a valid remote path."));
     }
     let mut path = String::with_capacity(input.len());
-    for part in input.split('/').filter(|part| !part.is_empty() && *part != ".") {
+    for part in input
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+    {
         if part == ".." {
             return Err(AppError::validation("Remote paths can't contain \"..\"."));
         }
@@ -24,7 +27,10 @@ pub fn remote_path(input: &str) -> AppResult<String> {
 
 /// Checks a single file or folder name.
 pub fn remote_name(input: &str) -> AppResult<&str> {
-    let bad = input.is_empty() || matches!(input, "." | "..") || input.contains(['/', '\0']) || input.len() > 255;
+    let bad = input.is_empty()
+        || matches!(input, "." | "..")
+        || input.contains(['/', '\0'])
+        || input.len() > 255;
     if bad {
         return Err(AppError::validation("Enter a name without \"/\"."));
     }
@@ -33,7 +39,11 @@ pub fn remote_name(input: &str) -> AppResult<&str> {
 
 pub fn join_remote(dir: &str, name: &str) -> AppResult<String> {
     let name = remote_name(name)?;
-    Ok(if dir == "/" { format!("/{name}") } else { format!("{dir}/{name}") })
+    Ok(if dir == "/" {
+        format!("/{name}")
+    } else {
+        format!("{dir}/{name}")
+    })
 }
 
 pub fn split_remote(path: &str) -> (&str, &str) {
@@ -48,16 +58,30 @@ pub fn split_remote(path: &str) -> (&str, &str) {
 pub fn local_name(remote: &str) -> String {
     let cleaned: String = remote
         .chars()
-        .map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c })
+        .map(|c| {
+            if c.is_control() || "<>:\"/\\|?*".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect();
     let cleaned = cleaned.trim_end_matches(['.', ' ']);
-    let stem = cleaned.split('.').next().unwrap_or_default().to_ascii_uppercase();
+    let stem = cleaned
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
     let numbered = |prefix: &str| {
-        stem.strip_prefix(prefix).is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
+        stem.strip_prefix(prefix)
+            .is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
     };
     if cleaned.is_empty() {
         "_".to_owned()
-    } else if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT") {
+    } else if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || numbered("COM")
+        || numbered("LPT")
+    {
         format!("_{cleaned}")
     } else {
         cleaned.to_owned()

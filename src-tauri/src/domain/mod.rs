@@ -3,9 +3,11 @@
 pub mod connection;
 pub mod history;
 pub mod host_trust;
+pub mod ids;
 pub mod path;
 pub mod secret;
 pub mod server;
+pub mod session;
 pub mod settings;
 pub mod snippet;
 pub mod transfer;
@@ -17,10 +19,6 @@ pub fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis() as i64)
-}
-
-pub fn new_id() -> String {
-    uuid::Uuid::new_v4().to_string()
 }
 
 /// Declares an enum stored in SQLite as text, with one spelling for storage and IPC.
@@ -45,17 +43,25 @@ macro_rules! text_enum {
 pub(crate) use text_enum;
 
 /// Trims `value` and checks it is present, printable and at most `max` characters.
-pub(crate) fn required_text(label: &str, value: &str, max: usize) -> crate::error::AppResult<String> {
+pub(crate) fn required_text(
+    label: &str,
+    value: &str,
+    max: usize,
+) -> crate::error::AppResult<String> {
     use crate::error::AppError;
     let value = value.trim();
     if value.is_empty() {
         return Err(AppError::validation(format!("{label} is required.")));
     }
     if value.chars().count() > max {
-        return Err(AppError::validation(format!("{label} must be {max} characters or fewer.")));
+        return Err(AppError::validation(format!(
+            "{label} must be {max} characters or fewer."
+        )));
     }
     if value.chars().any(char::is_control) {
-        return Err(AppError::validation(format!("{label} contains characters that can't be used.")));
+        return Err(AppError::validation(format!(
+            "{label} contains characters that can't be used."
+        )));
     }
     Ok(value.to_owned())
 }

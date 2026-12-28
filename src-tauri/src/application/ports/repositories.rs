@@ -1,0 +1,90 @@
+use crate::{
+    domain::{
+        history::{HistoryEntry, HistoryStatus},
+        host_trust::HostTrustRecord,
+        ids::*,
+        server::{ServerGroup, ServerProfile, ServerTag},
+        settings::AppSettings,
+        snippet::Snippet,
+        transfer::TransferJob,
+        workspace::WorkspaceTab,
+    },
+    error::AppResult,
+};
+use async_trait::async_trait;
+
+#[async_trait]
+pub trait ServerRepository: Send + Sync {
+    async fn list(&self) -> AppResult<Vec<ServerProfile>>;
+    async fn get(&self, id: ServerId) -> AppResult<ServerProfile>;
+    async fn insert(&self, server: &ServerProfile) -> AppResult<()>;
+    async fn update(&self, server: &ServerProfile) -> AppResult<()>;
+    async fn set_credential_ref(&self, id: ServerId, reference: Option<&str>) -> AppResult<()>;
+    async fn delete(&self, id: ServerId) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait GroupRepository: Send + Sync {
+    async fn list(&self) -> AppResult<Vec<ServerGroup>>;
+    async fn save(&self, group: &ServerGroup) -> AppResult<()>;
+    async fn delete(&self, id: GroupId) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait TagRepository: Send + Sync {
+    async fn list(&self) -> AppResult<Vec<ServerTag>>;
+    async fn save(&self, tag: &ServerTag) -> AppResult<()>;
+    async fn delete(&self, id: TagId) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait HostTrustRepository: Send + Sync {
+    async fn find(&self, hostname: &str, port: u16) -> AppResult<Vec<HostTrustRecord>>;
+    async fn list(&self) -> AppResult<Vec<HostTrustRecord>>;
+    /// Stores a trusted key. With `replace`, every other trusted key of the host is revoked
+    /// in the same transaction.
+    async fn trust(&self, record: &HostTrustRecord, replace: bool) -> AppResult<()>;
+    async fn mark_verified(&self, id: TrustRecordId, at: i64) -> AppResult<()>;
+    async fn delete(&self, id: TrustRecordId) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait HistoryRepository: Send + Sync {
+    async fn insert(&self, entry: &HistoryEntry) -> AppResult<()>;
+    async fn finish(&self, id: HistoryId, status: HistoryStatus, ended_at: i64) -> AppResult<()>;
+    /// Newest first, starting before `before` when given.
+    async fn list(&self, before: Option<i64>, limit: u32) -> AppResult<Vec<HistoryEntry>>;
+    async fn clear(&self) -> AppResult<()>;
+    async fn prune(&self, before: i64) -> AppResult<()>;
+    /// Closes entries left open by a crash. Their end time is unknown.
+    async fn close_abandoned(&self) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait TransferRepository: Send + Sync {
+    async fn save(&self, job: &TransferJob) -> AppResult<()>;
+    async fn list(&self, limit: u32) -> AppResult<Vec<TransferJob>>;
+    async fn clear_finished(&self) -> AppResult<()>;
+    async fn prune(&self, before: i64) -> AppResult<()>;
+    /// Fails jobs left unfinished by a crash.
+    async fn fail_abandoned(&self, at: i64) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait SnippetRepository: Send + Sync {
+    async fn list(&self) -> AppResult<Vec<Snippet>>;
+    async fn save(&self, snippet: &Snippet) -> AppResult<()>;
+    async fn delete(&self, id: SnippetId) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait WorkspaceRepository: Send + Sync {
+    async fn load_tabs(&self) -> AppResult<Vec<WorkspaceTab>>;
+    async fn save_tabs(&self, tabs: &[WorkspaceTab]) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait SettingsRepository: Send + Sync {
+    async fn load(&self) -> AppResult<AppSettings>;
+    async fn save(&self, settings: &AppSettings) -> AppResult<()>;
+}

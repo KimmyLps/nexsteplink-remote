@@ -4,6 +4,7 @@ use zeroize::Zeroizing;
 
 /// A secret held in memory only: redacted when printed and wiped when dropped.
 #[derive(Clone, Deserialize, ts_rs::TS)]
+#[serde(from = "String")]
 #[ts(export, type = "string")]
 pub struct Secret(Zeroizing<String>);
 
@@ -14,6 +15,12 @@ impl Secret {
 
     pub fn expose(&self) -> &str {
         &self.0
+    }
+}
+
+impl From<String> for Secret {
+    fn from(value: String) -> Self {
+        Self::new(value)
     }
 }
 
@@ -29,6 +36,9 @@ mod tests {
 
     #[test]
     fn debug_output_is_redacted() {
-        assert_eq!(format!("{:?}", Secret::new("hunter2".into())), "Secret([redacted])");
+        assert_eq!(
+            format!("{:?}", Secret::new("hunter2".into())),
+            "Secret([redacted])"
+        );
     }
 }

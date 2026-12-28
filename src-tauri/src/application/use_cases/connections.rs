@@ -1,0 +1,562 @@
+//! Establishes, shares and closes SSH transports.
+
+use super::credentials::CredentialService;
+use crate::{
+    application::{config::CoreConfig, lifecycle::Lifecycle, ports::*},
+    domain::{
+        connection::{ConnectionKey, ConnectionState},
+        history::{HistoryEntry, HistoryStatus},
+        host_trust::{HostTrustRecord, PresentedKey, TrustDecision, TrustStatus, evaluate},
+        ids::*,
+        now_ms,
+        secret::Secret,
+        server::{AuthMethod, ServerProfile},
+    },
+    error::{AppError, AppResult, CredentialKind, ErrorCode, ErrorDetails},
+    events::{AuthPromptEvent, ConnectionStateChanged, EventBody, EventBus, PromptField},
+};
+use async_trait::async_trait;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
+    time::{Duration, Instant},
+};
+use tokio::sync::{Mutex as AsyncMutex, Semaphore, oneshot};
+use tokio_util::sync::CancellationToken;
+
+const MAX_PENDING_KEYS: usize = 32;
+
+/// Locks a mutex that only guards short, panic-free sections.
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub struct OpenRequest {
+    pub server_id: ServerId,
+    pub attempt_id: AttemptId,
+    /// Typed just now by the user; otherwise the vault is used.
+    pub secret: Option<Secret>,
+    pub remember: bool,
+}
+
+struct PendingKey {
+    server_id: ServerId,
+    hostname: String,
+    port: u16,
+    key: PresentedKey,
+    replaces: bool,
+}
+
+/// Reports an attempt's progress and rejects transitions the state model doesn't allow.
+struct StateReporter {
+    attempt_id: AttemptId,
+    server_id: ServerId,
+    current: Mutex<ConnectionState>,
+    events: Arc<dyn EventBus>,
+}
+
+impl StateReporter {
+    fn advance(&self, next: ConnectionState) -> AppResult<()> {
+        let mut current = lock(&self.current);
+        if !current.can_become(next) {
+            tracing::error!(from = ?*current, to = ?next, "invalid connection state change");
+            return Err(AppError::internal());
+        }
+        *current = next;
+        drop(current);
+        self.events
+            .publish(EventBody::ConnectionStateChanged(ConnectionStateChanged {
+                attempt_id: self.attempt_id,
+                server_id: self.server_id,
+                state: next,
+            }));
+        Ok(())
+    }
+}
+
+/// An authenticated transport. Sessions and transfers share it through `Arc`; dropping the
+/// last one closes it.
+pub struct ManagedConnection {
+    pub id: ConnectionId,
+    pub server: ServerProfile,
+    pub transport: Arc<dyn SshTransport>,
+    host_key: PresentedKey,
+    history_id: HistoryId,
+    history: Arc<dyn HistoryRepository>,
+    reporter: Arc<StateReporter>,
+    lifecycle: Lifecycle,
+}
+
+impl Drop for ManagedConnection {
+    fn drop(&mut self) {
+        let (transport, history) = (self.transport.clone(), self.history.clone());
+        let (reporter, history_id) = (self.reporter.clone(), self.history_id);
+        self.lifecycle.spawn(async move {
+            let _ = reporter.advance(ConnectionState::Closing);
+            transport.close().await;
+            let _ = reporter.advance(ConnectionState::Closed);
+            if let Err(error) = history
+                .finish(history_id, HistoryStatus::Disconnected, now_ms())
+                .await
+            {
+                tracing::warn!(code = ?error.code, "connection history could not be updated");
+            }
+        });
+    }
+}
+
+type Slot = Arc<AsyncMutex<Weak<ManagedConnection>>>;
+
+pub struct ConnectionService {
+    connector: Arc<dyn SshConnector>,
+    servers: Arc<dyn ServerRepository>,
+    trust: Arc<dyn HostTrustRepository>,
+    history: Arc<dyn HistoryRepository>,
+    credentials: Arc<CredentialService>,
+    events: Arc<dyn EventBus>,
+    lifecycle: Lifecycle,
+    prompt_timeout: Duration,
+    handshakes: Semaphore,
+    slots: Mutex<HashMap<ConnectionKey, Slot>>,
+    attempts: Mutex<HashMap<AttemptId, CancellationToken>>,
+    pending_keys: Mutex<Vec<(PendingKeyId, PendingKey)>>,
+    prompts: Mutex<HashMap<PromptId, oneshot::Sender<Vec<Secret>>>>,
+}
+
+impl ConnectionService {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        connector: Arc<dyn SshConnector>,
+        servers: Arc<dyn ServerRepository>,
+        trust: Arc<dyn HostTrustRepository>,
+        history: Arc<dyn HistoryRepository>,
+        credentials: Arc<CredentialService>,
+        events: Arc<dyn EventBus>,
+        lifecycle: Lifecycle,
+        config: &CoreConfig,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            connector,
+            servers,
+            trust,
+            history,
+            credentials,
+            events,
+            lifecycle,
+            prompt_timeout: config.prompt_timeout,
+            handshakes: Semaphore::new(config.max_handshakes),
+            slots: Mutex::default(),
+            attempts: Mutex::default(),
+            pending_keys: Mutex::default(),
+            prompts: Mutex::default(),
+        })
+    }
+
+    /// Returns a live transport for the server, connecting if none can be shared.
+    pub async fn acquire(
+        self: &Arc<Self>,
+        request: OpenRequest,
+    ) -> AppResult<Arc<ManagedConnection>> {
+        self.lifecycle.ensure_running()?;
+        let cancel = self.lifecycle.child_token();
+        lock(&self.attempts).insert(request.attempt_id, cancel.clone());
+        let attempt_id = request.attempt_id;
+        let result = tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err(AppError::cancelled()),
+            result = self.acquire_shared(request) => result,
+        };
+        lock(&self.attempts).remove(&attempt_id);
+        result
+    }
+
+    /// Safe to call at any time, including after the attempt has ended.
+    pub fn cancel(&self, attempt_id: AttemptId) {
+        if let Some(token) = lock(&self.attempts).get(&attempt_id) {
+            token.cancel();
+        }
+    }
+
+    async fn acquire_shared(
+        self: &Arc<Self>,
+        request: OpenRequest,
+    ) -> AppResult<Arc<ManagedConnection>> {
+        let server = self.servers.get(request.server_id).await?;
+        let slot = {
+            let mut slots = lock(&self.slots);
+            // Forget idle keys so edited or deleted profiles don't accumulate.
+            slots.retain(|_, slot| {
+                Arc::strong_count(slot) > 1
+                    || slot.try_lock().is_ok_and(|held| held.strong_count() > 0)
+            });
+            slots
+                .entry(ConnectionKey::from(&server))
+                .or_default()
+                .clone()
+        };
+        // Held while connecting, so tabs opened together share one login.
+        let mut held = slot.lock().await;
+        if let Some(existing) = held.upgrade()
+            && !existing.transport.is_closed()
+            && self.still_trusted(&existing).await?
+        {
+            return Ok(existing);
+        }
+        let connection = self.connect(server, request).await?;
+        *held = Arc::downgrade(&connection);
+        Ok(connection)
+    }
+
+    async fn still_trusted(&self, connection: &ManagedConnection) -> AppResult<bool> {
+        let records = self
+            .trust
+            .find(&connection.server.hostname, connection.server.port)
+            .await?;
+        Ok(matches!(
+            evaluate(&records, &connection.host_key),
+            TrustDecision::Trusted { .. }
+        ))
+    }
+
+    async fn connect(
+        self: &Arc<Self>,
+        server: ServerProfile,
+        request: OpenRequest,
+    ) -> AppResult<Arc<ManagedConnection>> {
+        let auth = self.auth_material(&server, request.secret.clone()).await?;
+        let known = self.trust.find(&server.hostname, server.port).await?;
+        let _permit = self
+            .handshakes
+            .acquire()
+            .await
+            .map_err(|_| AppError::internal())?;
+
+        let reporter = Arc::new(StateReporter {
+            attempt_id: request.attempt_id,
+            server_id: server.id,
+            current: Mutex::new(ConnectionState::Disconnected),
+            events: self.events.clone(),
+        });
+        let observer = Arc::new(AttemptObserver {
+            service: self.clone(),
+            reporter: reporter.clone(),
+            server: server.clone(),
+            verified: Mutex::default(),
+        });
+        let mut record = HistoryGuard {
+            service: self.clone(),
+            reporter: reporter.clone(),
+            started_at: now_ms(),
+            outcome: Some(HistoryStatus::Cancelled),
+        };
+        let started = Instant::now();
+        let connected = self
+            .connector
+            .connect(
+                ConnectRequest {
+                    hostname: server.hostname.clone(),
+                    port: server.port,
+                    username: server.username.clone(),
+                    auth,
+                    timeout: Duration::from_secs(server.connect_timeout.into()),
+                    keepalive: Duration::from_secs(server.keepalive_interval.into()),
+                    known_algorithms: known
+                        .into_iter()
+                        .filter(|record| record.status == TrustStatus::Trusted)
+                        .map(|record| record.key.algorithm)
+                        .collect(),
+                },
+                observer.clone(),
+            )
+            .await;
+        // From here on the outcome is known, so the guard must not record a cancellation.
+        record.outcome = None;
+        let transport = match connected {
+            Ok(transport) => transport,
+            Err(error) => {
+                let _ = reporter.advance(ConnectionState::Failed { code: error.code });
+                // Asking the user something isn't a failed connection.
+                if !matches!(
+                    error.code,
+                    ErrorCode::SshCredentialRequired | ErrorCode::SshHostKeyUnknown
+                ) {
+                    self.record(HistoryEntry {
+                        ended_at: Some(now_ms().max(record.started_at)),
+                        error_code: Some(error.code.as_string()),
+                        ..entry(server.id, HistoryStatus::Failed, record.started_at)
+                    })
+                    .await;
+                }
+                return Err(error);
+            }
+        };
+        let Some(host_key) = lock(&observer.verified).take() else {
+            transport.close().await;
+            tracing::error!("transport became ready without a verified host key");
+            return Err(AppError::internal());
+        };
+        reporter.advance(ConnectionState::Ready)?;
+
+        let history = HistoryEntry {
+            latency_ms: Some(started.elapsed().as_millis() as i64),
+            ..entry(server.id, HistoryStatus::Connected, record.started_at)
+        };
+        let connection = Arc::new(ManagedConnection {
+            id: ConnectionId::new(),
+            transport,
+            host_key,
+            history_id: history.id,
+            history: self.history.clone(),
+            reporter,
+            lifecycle: self.lifecycle.clone(),
+            server,
+        });
+        self.record(history).await;
+        if let (Some(secret), true) = (&request.secret, request.remember) {
+            self.remember(&connection.server, secret).await;
+        }
+        Ok(connection)
+    }
+
+    /// The login already worked, so a vault problem must not end the connection.
+    async fn remember(&self, server: &ServerProfile, secret: &Secret) {
+        if let Err(error) = self
+            .credentials
+            .replace(server.id, server.credential_ref.as_deref(), secret)
+            .await
+        {
+            tracing::warn!(code = ?error.code, "credential could not be saved");
+        }
+    }
+
+    async fn record(&self, entry: HistoryEntry) {
+        if let Err(error) = self.history.insert(&entry).await {
+            tracing::warn!(code = ?error.code, "connection history could not be saved");
+        }
+    }
+
+    async fn auth_material(
+        &self,
+        server: &ServerProfile,
+        typed: Option<Secret>,
+    ) -> AppResult<AuthMaterial> {
+        let secret = match (typed, server.auth_method) {
+            (Some(secret), _) => Some(secret),
+            (None, AuthMethod::Password | AuthMethod::PrivateKey) => {
+                self.credentials
+                    .read(server.credential_ref.as_deref())
+                    .await?
+            }
+            (None, _) => None,
+        };
+        Ok(match server.auth_method {
+            AuthMethod::Password => AuthMaterial::Password(
+                secret.ok_or_else(|| AppError::credential_required(CredentialKind::Password))?,
+            ),
+            AuthMethod::PrivateKey => AuthMaterial::PrivateKey {
+                path: server
+                    .identity_path
+                    .clone()
+                    .ok_or_else(|| {
+                        AppError::validation("Choose a private key file for this server.")
+                    })?
+                    .into(),
+                passphrase: secret,
+            },
+            AuthMethod::Agent => AuthMaterial::Agent,
+            AuthMethod::KeyboardInteractive => AuthMaterial::KeyboardInteractive,
+        })
+    }
+
+    /// Trusts a key the server presented earlier. The key itself never passes through the UI.
+    pub async fn trust_host_key(&self, id: PendingKeyId, replace: bool) -> AppResult<()> {
+        let pending = {
+            let mut keys = lock(&self.pending_keys);
+            let index = keys
+                .iter()
+                .position(|(pending, _)| *pending == id)
+                .ok_or_else(|| {
+                    AppError::new(
+                        ErrorCode::NotFound,
+                        "Connect again to check this server's key.",
+                    )
+                })?;
+            if keys[index].1.replaces && !replace {
+                return Err(AppError::validation(
+                    "Confirm that you want to replace the trusted key.",
+                ));
+            }
+            keys.remove(index).1
+        };
+        let now = now_ms();
+        let record = HostTrustRecord {
+            id: TrustRecordId::new(),
+            server_id: Some(pending.server_id),
+            hostname: pending.hostname,
+            port: pending.port,
+            key: pending.key,
+            status: TrustStatus::Trusted,
+            first_seen_at: now,
+            last_verified_at: Some(now),
+        };
+        self.trust.trust(&record, replace).await
+    }
+
+    pub fn answer_prompt(&self, id: PromptId, answers: Vec<Secret>) -> AppResult<()> {
+        let waiting = lock(&self.prompts).remove(&id);
+        waiting
+            .and_then(|sender| sender.send(answers).ok())
+            .ok_or_else(|| {
+                AppError::new(
+                    ErrorCode::NotFound,
+                    "The server stopped waiting for this answer.",
+                )
+            })
+    }
+}
+
+fn entry(server_id: ServerId, status: HistoryStatus, started_at: i64) -> HistoryEntry {
+    HistoryEntry {
+        id: HistoryId::new(),
+        server_id: Some(server_id),
+        status,
+        started_at,
+        ended_at: None,
+        latency_ms: None,
+        error_code: None,
+    }
+}
+
+/// Records a cancelled attempt when the connecting future is dropped part-way.
+struct HistoryGuard {
+    service: Arc<ConnectionService>,
+    reporter: Arc<StateReporter>,
+    started_at: i64,
+    outcome: Option<HistoryStatus>,
+}
+
+impl Drop for HistoryGuard {
+    fn drop(&mut self) {
+        if let Some(status) = self.outcome.take() {
+            let _ = self.reporter.advance(ConnectionState::Closed);
+            let service = self.service.clone();
+            let entry = HistoryEntry {
+                ended_at: Some(now_ms().max(self.started_at)),
+                ..entry(self.reporter.server_id, status, self.started_at)
+            };
+            self.service
+                .lifecycle
+                .spawn(async move { service.record(entry).await });
+        }
+    }
+}
+
+struct AttemptObserver {
+    service: Arc<ConnectionService>,
+    reporter: Arc<StateReporter>,
+    server: ServerProfile,
+    verified: Mutex<Option<PresentedKey>>,
+}
+
+/// Forgets an unanswered prompt, however the wait ends.
+struct PromptGuard<'a>(&'a ConnectionService, PromptId);
+
+impl Drop for PromptGuard<'_> {
+    fn drop(&mut self) {
+        lock(&self.0.prompts).remove(&self.1);
+    }
+}
+
+#[async_trait]
+impl ConnectObserver for AttemptObserver {
+    fn state(&self, state: ConnectionState) -> AppResult<()> {
+        self.reporter.advance(state)
+    }
+
+    async fn verify_host_key(&self, key: PresentedKey) -> AppResult<()> {
+        let (hostname, port) = (&self.server.hostname, self.server.port);
+        let records = self.service.trust.find(hostname, port).await?;
+        let (code, message, trusted_fingerprints) = match evaluate(&records, &key) {
+            TrustDecision::Trusted { record_id } => {
+                self.service
+                    .trust
+                    .mark_verified(record_id, now_ms())
+                    .await?;
+                *lock(&self.verified) = Some(key);
+                return Ok(());
+            }
+            TrustDecision::Revoked => {
+                return Err(AppError::new(
+                    ErrorCode::SshHostKeyRevoked,
+                    "This server presented a key you no longer trust. To allow it again, delete it from trusted hosts in Settings.",
+                ));
+            }
+            TrustDecision::Unknown => (
+                ErrorCode::SshHostKeyUnknown,
+                "This is the first connection to this server.",
+                vec![],
+            ),
+            TrustDecision::Changed {
+                trusted_fingerprints,
+            } => (
+                ErrorCode::SshHostKeyChanged,
+                "This server's identity has changed. Someone could be intercepting the connection.",
+                trusted_fingerprints,
+            ),
+        };
+        let pending_id = PendingKeyId::new();
+        let details = ErrorDetails::HostKey {
+            pending_id,
+            hostname: hostname.clone(),
+            port,
+            algorithm: key.algorithm.clone(),
+            fingerprint: key.fingerprint.clone(),
+            trusted_fingerprints,
+        };
+        let mut keys = lock(&self.service.pending_keys);
+        if keys.len() >= MAX_PENDING_KEYS {
+            keys.remove(0);
+        }
+        let pending = PendingKey {
+            server_id: self.server.id,
+            hostname: hostname.clone(),
+            port,
+            key,
+            replaces: code == ErrorCode::SshHostKeyChanged,
+        };
+        keys.push((pending_id, pending));
+        Err(AppError::new(code, message).with_details(details))
+    }
+
+    async fn prompt(
+        &self,
+        title: String,
+        instructions: String,
+        fields: Vec<PromptField>,
+    ) -> AppResult<Vec<Secret>> {
+        let (prompt_id, expected) = (PromptId::new(), fields.len());
+        let (sender, answer) = oneshot::channel();
+        lock(&self.service.prompts).insert(prompt_id, sender);
+        let _guard = PromptGuard(&self.service, prompt_id);
+        self.service
+            .events
+            .publish(EventBody::AuthPrompt(AuthPromptEvent {
+                prompt_id,
+                attempt_id: self.reporter.attempt_id,
+                title,
+                instructions,
+                fields,
+            }));
+        match tokio::time::timeout(self.service.prompt_timeout, answer).await {
+            Ok(Ok(answers)) if answers.len() == expected => Ok(answers),
+            Ok(Ok(_)) => Err(AppError::validation(
+                "Answer every question from the server.",
+            )),
+            Ok(Err(_)) => Err(AppError::cancelled()),
+            Err(_) => Err(AppError::new(
+                ErrorCode::SshTimeout,
+                "The login questions weren't answered in time.",
+            )),
+        }
+    }
+}
