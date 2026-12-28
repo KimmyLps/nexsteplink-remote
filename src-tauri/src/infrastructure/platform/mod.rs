@@ -1,6 +1,7 @@
 //! OS-specific behaviour.
 
 pub mod local_shell;
+pub mod package;
 
 use std::{io, path::Path};
 

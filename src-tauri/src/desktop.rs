@@ -6,7 +6,9 @@ use crate::{
     domain::settings::Language,
     error::{AppError, AppResult},
     infrastructure::{
-        credential_vault::OsCredentialStore, logging, platform::local_shell::NativeShell,
+        credential_vault::OsCredentialStore,
+        logging,
+        platform::{local_shell::NativeShell, package::package_data_dir},
         ssh::RusshConnector,
     },
     ipc,
@@ -54,10 +56,13 @@ pub fn run() {
 }
 
 fn start_core(app: &App) -> AppResult<Arc<AppState>> {
-    let data_dir = app.path().app_data_dir().map_err(|error| {
-        tracing::error!(%error, "no data folder");
-        AppError::internal()
-    })?;
+    let data_dir = match package_data_dir() {
+        Some(folder) => folder,
+        None => app.path().app_data_dir().map_err(|error| {
+            tracing::error!(%error, "no data folder");
+            AppError::internal()
+        })?,
+    };
     let adapters = Adapters {
         vault: Arc::new(OsCredentialStore),
         connector: Arc::new(RusshConnector),
@@ -74,7 +79,11 @@ fn open_window(app: &App, core: Arc<AppState>) -> tauri::Result<()> {
         core.events.subscribe(),
     ));
     app.manage(core);
-    WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?.build()?;
+    let mut window = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
+    if let Some(folder) = package_data_dir() {
+        window = window.data_directory(folder.join("webview"));
+    }
+    window.build()?;
     Ok(())
 }
 
