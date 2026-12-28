@@ -9,6 +9,7 @@ const CONTENT_TYPES = {
   dll: "application/x-msdownload",
   exe: "application/x-msdownload",
   png: "image/png",
+  txt: "text/plain",
   xml: "application/vnd.ms-appx.manifest+xml",
 };
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
