@@ -61,6 +61,21 @@ These rules are enforced on `main`:
 GitHub does not let anyone approve their own pull request, so while the project has one maintainer,
 the maintainer may merge their own pull requests without an approval. They still need a pull request.
 
+## Releasing
+
+For maintainers. The version is in `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`,
+`src-tauri/Cargo.toml` and `src-tauri/Cargo.lock`. The Microsoft Store package has its own in
+`packaging/msix/store.json`.
+
+1. Raise the version in a pull request and merge it.
+2. Publish a [new release](https://github.com/KimmyLps/nexsteplink-remote/releases/new) with a new tag
+   on `main` that matches the version, such as `v1.2.3`.
+3. The [Release workflow](.github/workflows/release.yml) builds the installers, installs and starts
+   each one, and adds them to that release.
+
+To try the installers without a release, run the workflow by hand from the Actions tab. The files are
+then attached to the run.
+
 ## Who decides
 
 [@KimmyLps](https://github.com/KimmyLps) maintains the project and has the final say on what goes in.
