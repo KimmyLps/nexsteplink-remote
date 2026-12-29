@@ -1,0 +1,47 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please remove passwords, keys and real server names or addresses before you post.
+        For a security problem, use the private report instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it
+      placeholder: |
+        1. Open a terminal to a server
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Nex Remote version
+      description: Or the commit, if you built it yourself.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your computer
+      options: [Windows, macOS, Linux]
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: The server's system
+      description: Only if the problem happens while connected, for example Ubuntu 24.04 with OpenSSH 9.6.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or error messages
