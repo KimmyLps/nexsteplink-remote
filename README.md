@@ -35,3 +35,13 @@ Running the Rust tests also rewrites the TypeScript types in `src/ipc/bindings`.
 | `docs/specs` | Architecture, database, SSH, IPC and security specifications |
 | `src-tauri/src` | Rust core: `domain`, `application`, `infrastructure`, and the Tauri commands in `ipc` |
 | `src/state`, `src/terminal`, `src/ui` | Interface state, terminals and screens |
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, and
+report security problems privately as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+Nex Remote is licensed under the [Apache License 2.0](LICENSE). The bundled fonts keep their own
+licenses, listed in [packaging/licenses/fonts.txt](packaging/licenses/fonts.txt).
