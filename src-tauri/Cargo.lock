@@ -3059,6 +3059,9 @@ dependencies = [
  "ts-rs",
  "ttf-parser",
  "uuid",
+ "windows",
+ "windows-collections",
+ "windows-future",
  "windows-sys 0.61.2",
  "zeroize",
 ]

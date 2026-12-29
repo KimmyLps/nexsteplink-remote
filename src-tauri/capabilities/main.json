@@ -84,6 +84,8 @@
     "allow-session-list",
     "allow-backup-create",
     "allow-backup-restore",
-    "allow-app-restart"
+    "allow-app-restart",
+    "allow-update-check",
+    "allow-update-open"
   ]
 }

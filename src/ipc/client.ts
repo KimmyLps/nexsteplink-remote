@@ -135,6 +135,8 @@ export const ipc = {
   clearHistory: () => invoke<void>("history_clear"),
   createBackup: () => invoke<boolean>("backup_create"),
   restoreBackup: () => invoke<boolean>("backup_restore"),
+  hasUpdate: () => invoke<boolean>("update_check"),
+  openUpdate: () => invoke<void>("update_open"),
   restart: () => invoke<void>("app_restart"),
 
   onEvent: (handle: (event: AppEvent) => void) => listen<AppEvent>("app-event", (event) => handle(event.payload)),

@@ -5,6 +5,7 @@ import { ipc } from "../ipc/client";
 import { fontsLoaded, terminalFont } from "../lib/fonts";
 import { attempt } from "./errors";
 import { startMonitoring } from "./monitor";
+import { watchForUpdates } from "./updates";
 import { checkVault, handleEvent, newPane } from "./sessions";
 import { get, set, useStore, type Pane, type State, type Tab } from "./store";
 
@@ -103,6 +104,7 @@ export async function start(): Promise<void> {
   void loadActivity();
   void checkVault();
   void attempt(startMonitoring);
+  watchForUpdates();
 }
 
 let settingsTimer: ReturnType<typeof setTimeout> | undefined;

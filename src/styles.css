@@ -49,6 +49,7 @@ body{margin:0}
 .led.fail{background:var(--err);border-color:var(--err);border-radius:1px}
 @keyframes sp{to{transform:rotate(360deg)}}
 .nx .find{display:flex;align-items:center;gap:9px;height:30px;align-self:center;padding:0 9px;border-radius:7px;border:1px solid var(--line);color:var(--mut);background:var(--panel);width:236px;flex:none;margin-left:10px;overflow:hidden;white-space:nowrap}
+.nx .update{height:30px;align-self:center;flex:none;margin-left:10px;color:var(--acc);border-color:var(--acc)}
 .nx .find:hover{border-color:var(--mut)}
 .kbd{font-size:11.5px;border:1px solid var(--line);border-radius:4px;padding:0 5px;color:var(--mut);white-space:nowrap}
 /* body */
@@ -154,7 +155,7 @@ body{margin:0}
 .nx input[type=range],.nx input[type=checkbox],.nx input[type=radio]{accent-color:var(--acc)}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 @media (max-width:1180px){.work.dk .panes{grid-template-columns:minmax(0,1fr)!important}.insp{display:none}.dock{width:270px}.nx .find{width:176px}.hide-m{display:none}}
-@media (max-width:860px){.body{grid-template-columns:54px minmax(0,1fr)}.brand{width:54px}.brand span,.nav span,.sideh,.side .pinrow{display:none}.dock{position:absolute;right:46px;top:46px;bottom:30px;background:var(--panel);z-index:5}.panes{grid-template-columns:minmax(0,1fr)!important}.nx .find{width:36px}.find span{display:none}.page{padding:18px 16px}.tb{min-width:800px}.scrollx{overflow-x:auto}.two{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:860px){.body{grid-template-columns:54px minmax(0,1fr)}.brand{width:54px}.brand span,.nav span,.sideh,.side .pinrow{display:none}.dock{position:absolute;right:46px;top:46px;bottom:30px;background:var(--panel);z-index:5}.panes{grid-template-columns:minmax(0,1fr)!important}.nx .find{width:36px}.find span,.update span{display:none}.page{padding:18px 16px}.tb{min-width:800px}.scrollx{overflow-x:auto}.two{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){.nx *{animation:none!important}.led.busy{border-right-color:var(--acc)}}
 
 /* the rest of a past command, drawn after the cursor */

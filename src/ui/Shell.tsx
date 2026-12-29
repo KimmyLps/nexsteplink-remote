@@ -1,9 +1,22 @@
-import { ArrowLeftRight, Code, KeyRound, Plus, Search, Server, Settings, SquareTerminal, Sun, X } from "lucide-react";
+import {
+  ArrowLeftRight,
+  CloudDownload,
+  Code,
+  KeyRound,
+  Plus,
+  Search,
+  Server,
+  Settings,
+  SquareTerminal,
+  Sun,
+  X,
+} from "lucide-react";
 import { useEffect, useRef } from "react";
 import { ENVIRONMENTS } from "../lib/format";
 import { changeSettings } from "../state/data";
 import { closeTab, openServer, showTab } from "../state/sessions";
 import { activeTab, focusedPane, isOpenTransfer, serverOf, set, useStore, useText, type Screen } from "../state/store";
+import { openUpdate } from "../state/updates";
 import { environmentOf, IconButton, Led, overallStatus, serverStatus, Tape } from "./parts";
 
 export const PALETTE_KEY = navigator.userAgent.includes("Mac") ? "⌘K" : "Ctrl Shift K";
@@ -55,6 +68,16 @@ export function TopBar() {
           </IconButton>
         </div>
       </div>
+      {state.hasUpdate && (
+        <button
+          className="btn update"
+          title={t("มีเวอร์ชันใหม่ กดเพื่อไปอัปเดตใน Microsoft Store", "A new version is ready. Update it in the Microsoft Store.")}
+          onClick={openUpdate}
+        >
+          <CloudDownload size={16} />
+          <span>{t("มีอัปเดต", "Update")}</span>
+        </button>
+      )}
       <button className="find" onClick={openPalette}>
         <Search size={15} />
         <span className="grow cut">{t("ไปที่ หรือสั่งงาน", "Go to or run")}</span>

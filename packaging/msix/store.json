@@ -4,5 +4,5 @@
   "publisherDisplayName": "NexStepLink One",
   "displayName": "Nex Remote by NexStepLink",
   "description": "Server management and remote access over SSH and SFTP",
-  "packageVersion": "1.0.2.0"
+  "packageVersion": "1.0.3.0"
 }

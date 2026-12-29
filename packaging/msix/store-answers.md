@@ -45,7 +45,7 @@ Fill in the date and the contact address, and have the publisher read it before 
 > transfer and your sign-in details go to those servers over an encrypted connection.
 >
 > **Microsoft.** On Windows the window is drawn by Microsoft Edge WebView2, and the app comes from the
-> Microsoft Store. Microsoft's own privacy statement covers both.
+> Microsoft Store. The app asks the Store on your computer whether a newer version is available. Microsoft's own privacy statement covers both.
 >
 > **Deleting your information.** Delete servers in the app, or uninstall it. Saved passwords can also
 > be removed in Windows Credential Manager.

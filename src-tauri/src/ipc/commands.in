@@ -68,4 +68,6 @@
     "backup_create",
     "backup_restore",
     "app_restart",
+    "update_check",
+    "update_open",
 ]

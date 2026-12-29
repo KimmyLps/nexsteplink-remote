@@ -8,6 +8,7 @@ mod dialogs;
 mod files;
 mod monitoring;
 mod terminal;
+mod updates;
 
 use crate::{app::AppState, events::Subscription};
 use std::sync::Arc;
@@ -89,6 +90,8 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         data::backup_create,
         data::backup_restore,
         data::app_restart,
+        updates::update_check,
+        updates::update_open,
     ]
 }
 
