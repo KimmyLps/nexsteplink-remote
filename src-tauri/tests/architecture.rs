@@ -38,13 +38,15 @@ fn check(layer: &str, forbidden: &[&str]) {
     assert!(files > 0, "no source found for {layer}");
 }
 
-const LIBRARIES: [&str; 6] = [
+const LIBRARIES: [&str; 8] = [
     "tauri::",
     "sqlx::",
     "russh::",
     "russh_sftp::",
     "keyring::",
     "portable_pty::",
+    "reqwest::",
+    "rustls::",
 ];
 
 #[test]

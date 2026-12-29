@@ -3,6 +3,7 @@ mod automation;
 mod host_trust;
 mod library;
 mod monitoring;
+mod releases;
 mod servers;
 
 pub use activity::{SqliteHistory, SqliteTransfers};
@@ -10,6 +11,7 @@ pub use automation::{SqliteOnConnect, SqliteSyncPairs, SqliteTunnels};
 pub use host_trust::SqliteHostTrust;
 pub use library::{SqliteSettings, SqliteSnippets, SqliteWorkspace};
 pub use monitoring::SqliteMonitoring;
+pub use releases::{SqliteRanchers, SqliteReleases};
 pub use servers::{SqliteGroups, SqliteServers, SqliteTags};
 
 use super::db_error;

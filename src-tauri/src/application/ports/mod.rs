@@ -1,9 +1,11 @@
 //! Interfaces the core needs from the outside world. Infrastructure implements them.
 
+mod rancher;
 mod repositories;
 mod shell;
 mod ssh;
 
+pub use rancher::*;
 pub use repositories::*;
 pub use shell::*;
 pub use ssh::*;

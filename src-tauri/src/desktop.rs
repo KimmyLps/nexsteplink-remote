@@ -9,6 +9,7 @@ use crate::{
         credential_vault::OsCredentialStore,
         logging,
         platform::{self, local_shell::NativeShell, package::package_data_dir},
+        rancher::HttpsRancher,
         ssh::RusshConnector,
     },
     ipc,
@@ -38,7 +39,10 @@ pub fn run() {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
                 let core = app.state::<Arc<AppState>>();
-                if core.transfers.active_count() > 0 || core.sync.is_running() {
+                if core.transfers.active_count() > 0
+                    || core.sync.is_running()
+                    || core.releases.is_running()
+                {
                     api.prevent_close();
                     tauri::async_runtime::spawn(confirm_exit(app.clone()));
                 }
@@ -69,6 +73,7 @@ fn start_core(app: &App) -> AppResult<Arc<AppState>> {
         connector: Arc::new(RusshConnector),
         local_shell: Arc::new(NativeShell::new(&data_dir)),
         import_places: platform::imports::places(),
+        rancher: Arc::new(HttpsRancher::default()),
     };
     let core = AppState::start(&data_dir, adapters, CoreConfig::default());
     tauri::async_runtime::block_on(core).map(Arc::new)
@@ -112,12 +117,20 @@ async fn confirm_exit(app: AppHandle<Wry>) {
     };
     let (message, quit, stay) = match language {
         Language::Th => (
-            "ยังโอนหรือซิงก์ไฟล์ไม่เสร็จ ปิดโปรแกรมและยกเลิกหรือไม่",
+            if core.releases.is_running() {
+                "ยัง Release ไม่เสร็จ ปิดโปรแกรมแล้วจะหยุดที่ขั้นตอนนี้ ปิดเลยหรือไม่"
+            } else {
+                "ยังโอนหรือซิงก์ไฟล์ไม่เสร็จ ปิดโปรแกรมและยกเลิกหรือไม่"
+            },
             "ปิดและยกเลิก",
             "ทำต่อ",
         ),
         Language::En => (
-            "Files are still being transferred or synced. Quit and cancel?",
+            if core.releases.is_running() {
+                "A release isn't finished. Quitting stops it at this step. Quit now?"
+            } else {
+                "Files are still being transferred or synced. Quit and cancel?"
+            },
             "Quit",
             "Keep going",
         ),

@@ -5,7 +5,12 @@ use crate::{
         ids::*,
         monitoring::MonitoringPreference,
         on_connect::OnConnect,
-        server::{DeletedGroup, DeletedTag, ServerGroup, ServerPlace, ServerProfile, ServerTag},
+        rancher::Rancher,
+        release::{Release, ReleaseApp},
+        server::{
+            DeletedGroup, DeletedTag, Environment, ServerGroup, ServerPlace, ServerProfile,
+            ServerTag,
+        },
         settings::AppSettings,
         snippet::Snippet,
         sync::SyncPair,
@@ -146,4 +151,34 @@ pub trait WorkspaceRepository: Send + Sync {
 pub trait SettingsRepository: Send + Sync {
     async fn load(&self) -> AppResult<AppSettings>;
     async fn save(&self, settings: &AppSettings) -> AppResult<()>;
+}
+
+/// What the user calls a namespace.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NamespaceMark {
+    pub cluster: String,
+    pub namespace: String,
+    pub environment: Environment,
+}
+
+#[async_trait]
+pub trait RancherRepository: Send + Sync {
+    async fn list(&self) -> AppResult<Vec<Rancher>>;
+    async fn get(&self, id: RancherId) -> AppResult<Rancher>;
+    async fn save(&self, rancher: &Rancher) -> AppResult<()>;
+    async fn delete(&self, id: RancherId) -> AppResult<()>;
+    async fn marks(&self, id: RancherId) -> AppResult<Vec<NamespaceMark>>;
+    async fn mark(&self, id: RancherId, mark: &NamespaceMark) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait ReleaseRepository: Send + Sync {
+    async fn list(&self) -> AppResult<Vec<ReleaseApp>>;
+    async fn get(&self, id: ReleaseAppId) -> AppResult<ReleaseApp>;
+    /// Tracks that are no longer in the app go, with their history.
+    async fn save(&self, app: &ReleaseApp) -> AppResult<()>;
+    async fn delete(&self, id: ReleaseAppId) -> AppResult<()>;
+    /// Newest first.
+    async fn releases(&self, id: TrackId, limit: u32) -> AppResult<Vec<Release>>;
+    async fn save_release(&self, release: &Release) -> AppResult<()>;
 }

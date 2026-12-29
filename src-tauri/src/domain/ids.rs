@@ -49,4 +49,9 @@ id_types!(
     LocalFolderId,
     TunnelId,
     SyncPairId,
+    RancherId,
+    ReleaseAppId,
+    TrackId,
+    ReleaseId,
+    RunId,
 );

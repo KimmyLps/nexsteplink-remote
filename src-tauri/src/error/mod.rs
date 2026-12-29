@@ -43,6 +43,30 @@ pub enum ErrorCode {
     /// The server's settings don't allow connections through it.
     TunnelForbidden,
     SyncChanged,
+    RancherUnreachable,
+    /// The certificate isn't one this computer or the user has accepted.
+    RancherCertificate,
+    /// Expired, deleted or mistyped.
+    RancherTokenRejected,
+    /// There is no token to use.
+    RancherTokenRequired,
+    RancherForbidden,
+    /// The workload runs something else than the user was shown.
+    RancherChanged,
+    RancherFailed,
+    /// Files in the code folder have changes nobody committed.
+    ReleaseDirty,
+    ReleaseCommandFailed,
+    ReleaseTagExists,
+    /// This environment has had a release with this tag.
+    ReleaseTagUsed,
+    ReleaseImageMissing,
+    /// The registry couldn't be asked whether a tag is taken.
+    ReleaseUnchecked,
+    /// Pods of the new version don't start.
+    ReleaseRolloutFailed,
+    /// Another run works in the same folder.
+    ReleaseFolderBusy,
     ImportUnreadable,
     DbBusy,
     DbFailed,
@@ -60,6 +84,7 @@ impl ErrorCode {
                 | Self::SshUnreachable
                 | Self::SshConnectionLost
                 | Self::DbBusy
+                | Self::RancherUnreachable
         )
     }
 
@@ -105,6 +130,18 @@ pub enum ErrorDetails {
     /// A port on this computer that is free right now, to use instead of the one asked for.
     FreePort {
         port: u16,
+    },
+    /// What Rancher presented, for the user to compare.
+    Certificate {
+        host: String,
+        fingerprint: String,
+        issuer: String,
+        valid_until: Option<String>,
+        /// Another certificate was accepted here before.
+        changed: bool,
+    },
+    ExitCode {
+        code: Option<u32>,
     },
 }
 

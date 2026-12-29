@@ -8,6 +8,8 @@ mod dialogs;
 mod files;
 mod imports;
 mod monitoring;
+mod rancher;
+mod releases;
 mod sync;
 mod terminal;
 mod tunnels;
@@ -107,6 +109,35 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         sync::sync_cancel,
         sync::sync_close,
         sync::sync_runs,
+        releases::release_list,
+        releases::release_save,
+        releases::release_delete,
+        releases::release_history,
+        releases::release_tags,
+        releases::release_images,
+        releases::release_connect,
+        releases::release_start,
+        releases::release_proceed,
+        releases::release_stop,
+        releases::release_retry,
+        releases::release_close,
+        releases::release_runs,
+        releases::release_output,
+        releases::release_plan_back,
+        releases::release_go_back,
+        releases::release_export,
+        releases::release_import,
+        rancher::rancher_list,
+        rancher::rancher_connect,
+        rancher::rancher_delete,
+        rancher::rancher_clusters,
+        rancher::rancher_load,
+        rancher::rancher_mark,
+        rancher::workload_detail,
+        rancher::workload_log,
+        rancher::workload_change,
+        rancher::rollout_list,
+        rancher::rollout_dismiss,
         data::history_list,
         data::history_activity,
         data::history_clear,

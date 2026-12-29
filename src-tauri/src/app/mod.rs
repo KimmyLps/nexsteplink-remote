@@ -4,12 +4,21 @@ use crate::{
     application::{
         config::CoreConfig,
         lifecycle::Lifecycle,
-        ports::{CredentialStore, ImportPlaces, LocalShell, SshConnector},
+        ports::{CredentialStore, ImportPlaces, LocalShell, RancherApi, SshConnector},
         use_cases::{
-            backup::BackupService, catalog::CatalogService, connections::ConnectionService,
-            credentials::CredentialService, imports::ImportService, library::LibraryService,
-            local_files::LocalFileService, sessions::SessionService, sync::SyncService,
-            transfers::TransferService, tunnels::TunnelService,
+            backup::BackupService,
+            catalog::CatalogService,
+            connections::ConnectionService,
+            credentials::CredentialService,
+            imports::ImportService,
+            library::LibraryService,
+            local_files::LocalFileService,
+            rancher::{Pace, RancherService},
+            releases::ReleaseService,
+            sessions::SessionService,
+            sync::SyncService,
+            transfers::TransferService,
+            tunnels::TunnelService,
         },
     },
     domain::ids::ServerId,
@@ -24,6 +33,7 @@ pub struct Adapters {
     pub connector: Arc<dyn SshConnector>,
     pub local_shell: Arc<dyn LocalShell>,
     pub import_places: ImportPlaces,
+    pub rancher: Arc<dyn RancherApi>,
 }
 
 pub struct AppState {
@@ -38,6 +48,8 @@ pub struct AppState {
     pub transfers: Arc<TransferService>,
     pub tunnels: Arc<TunnelService>,
     pub sync: Arc<SyncService>,
+    pub rancher: Arc<RancherService>,
+    pub releases: Arc<ReleaseService>,
     database: Arc<Database>,
     lifecycle: Lifecycle,
     config: CoreConfig,
@@ -81,10 +93,10 @@ impl AppState {
 
         let connections = ConnectionService::new(
             adapters.connector,
-            servers,
+            servers.clone(),
             trust,
             history,
-            credentials,
+            credentials.clone(),
             events.clone(),
             lifecycle.clone(),
             &config,
@@ -98,6 +110,25 @@ impl AppState {
         let sync = SyncService::new(
             Arc::new(SqliteSyncPairs(pool.clone())),
             connections.clone(),
+            events.clone(),
+            lifecycle.clone(),
+        );
+        let rancher = RancherService::new(
+            adapters.rancher,
+            Arc::new(SqliteRanchers(pool.clone())),
+            credentials,
+            events.clone(),
+            lifecycle.clone(),
+            Pace {
+                poll: config.rollout_poll,
+                settle: config.rollout_settle,
+            },
+        );
+        let releases = ReleaseService::new(
+            Arc::new(SqliteReleases(pool.clone())),
+            servers,
+            connections.clone(),
+            rancher.clone(),
             events.clone(),
             lifecycle.clone(),
         );
@@ -124,6 +155,8 @@ impl AppState {
             transfers,
             tunnels,
             sync,
+            rancher,
+            releases,
             database,
             lifecycle,
             config,

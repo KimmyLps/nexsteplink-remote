@@ -40,6 +40,13 @@ impl CredentialService {
         Ok(())
     }
 
+    /// Keeps a secret that doesn't belong to a server, and returns where.
+    pub async fn keep(&self, owner: &str, secret: &Secret) -> AppResult<String> {
+        let reference = format!("{owner}/{}", uuid::Uuid::new_v4());
+        self.vault.put(&reference, secret).await?;
+        Ok(reference)
+    }
+
     pub async fn read(&self, reference: Option<&str>) -> AppResult<Option<Secret>> {
         match reference {
             Some(reference) => self.vault.get(reference).await,
