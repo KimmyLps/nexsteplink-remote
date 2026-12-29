@@ -29,6 +29,8 @@
 | On connect | `on_connect_list`, `on_connect_save` |
 | Tunnel | `tunnel_list`, `tunnel_save`, `tunnel_delete`, `tunnel_start`, `tunnel_stop`, `tunnel_statuses` |
 | Sync | `sync_list`, `sync_save`, `sync_delete`, `sync_compare`, `sync_run`, `sync_cancel`, `sync_close`, `sync_runs` |
+| Rancher | `rancher_list`, `rancher_connect`, `rancher_delete`, `rancher_clusters`, `rancher_load`, `rancher_mark`, `workload_detail`, `workload_log`, `workload_change`, `rollout_list`, `rollout_dismiss` |
+| Release | `release_list`, `release_save`, `release_delete`, `release_history`, `release_tags`, `release_images`, `release_connect`, `release_start`, `release_proceed`, `release_stop`, `release_retry`, `release_close`, `release_runs`, `release_output`, `release_plan_back`, `release_go_back`, `release_export`, `release_import` |
 | Session | `session_list` |
 | Backup | `backup_create`, `backup_restore` |
 | App | `app_restart`, `update_check`, `update_open` |
@@ -55,7 +57,9 @@
 | `transfer.updated` | สถานะหรือความคืบหน้าของการโอนเปลี่ยน |
 | `tunnel.updated` | สถานะหรือจำนวนการเชื่อมต่อของ tunnel เปลี่ยน |
 | `sync.updated` | สถานะหรือความคืบหน้าของการซิงก์เปลี่ยน |
-| `events.missed` | UI รับไม่ทัน ต้องเรียก `session_list`, `transfer_list`, `tunnel_statuses` และ `sync_runs` ใหม่ |
+| `release.updated` | สถานะหรือขั้นของ release เปลี่ยน (ผลลัพธ์ของคำสั่งอ่านด้วย `release_output`) |
+| `rollout.updated` | ความคืบหน้าของการเปลี่ยน image ใน Rancher เปลี่ยน |
+| `events.missed` | UI รับไม่ทัน ต้องเรียก `session_list`, `transfer_list`, `tunnel_statuses`, `sync_runs`, `release_runs` และ `rollout_list` ใหม่ |
 
 คิวจำกัด 1,024 event เนื้อหาใน terminal ไม่ผ่าน event แต่ใช้ Tauri `Channel` แบบไบต์ของแต่ละ session
 

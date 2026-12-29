@@ -58,12 +58,12 @@ export function questionAsked(attemptId: string): void {
   void ipc.cancelConnection(attemptId);
 }
 
-function needsSignIn(attemptId: string, { code }: AppError): boolean {
+export function needsSignIn(attemptId: string, { code }: AppError): boolean {
   return asked.delete(attemptId) || NEEDS_SIGN_IN.has(code);
 }
 
 /** Signs in in a tab, then carries on over that login. */
-function signInFor(key: string, serverId: string, run: () => void): void {
+export function signInFor(key: string, serverId: string, run: () => void): void {
   if (Object.values(get().panes).some((pane) => pane.serverId === serverId && pane.status === "ready")) return run();
   waiting.set(key, { serverId, run });
   openServer(serverId);

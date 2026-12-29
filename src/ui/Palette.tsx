@@ -3,11 +3,15 @@ import { Code, Search, Server, SquareTerminal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Environment } from "../ipc/bindings/Environment";
 import { ENVIRONMENTS } from "../lib/format";
+import { keyText } from "../lib/images";
+import { trackLabel } from "../lib/release";
 import { fillVariables, isMissingValues } from "../lib/snippets";
 import { parseSshCommand } from "../lib/ssh-command";
 import { isTunnelOn, openPair, toggleTunnel, tunnelLook } from "../state/automation";
 import { insertCommand } from "../state/commands";
 import { openMonitor } from "../state/monitor";
+import { showWorkload } from "../state/rancher";
+import { openRelease } from "../state/release";
 import { openBeside, openServer, showTab } from "../state/sessions";
 import { focusedPane, get, searchText, serverOf, set, useStore, useText, type State } from "../state/store";
 import { closeOverlays, CloseButton, Modal, Tape } from "./parts";
@@ -115,6 +119,29 @@ function useItems(query: string, light: boolean): Item[] {
       "sync folder upload download",
       () => openPair(id),
     ]),
+    ...state.releaseApps.flatMap((app) =>
+      app.tracks.map((track): (typeof actions)[number] => {
+        const label = trackLabel(app, track);
+        return [
+          `release ${track.id}`,
+          t(`ออกเวอร์ชัน ${label}`, `Release ${label}`),
+          "release deploy build push tag ออกเวอร์ชัน",
+          () => openRelease(track.id),
+        ];
+      }),
+    ),
+    ...Object.values(state.clusterContents)
+      .flatMap(({ workloads }) => workloads)
+      .filter(({ canChange }) => canChange)
+      .map(({ key }): (typeof actions)[number] => [
+        `workload ${keyText(key)}`,
+        t(`เปลี่ยนเวอร์ชัน ${key.name} ใน ${key.namespace}`, `Change the version of ${key.name} in ${key.namespace}`),
+        "rancher deploy tag",
+        () => {
+          showWorkload(key);
+          set({ dialog: { kind: "workload", change: { workload: key, action: "version", container: null, to: "" } } });
+        },
+      ]),
     [
       "group",
       t("สร้างกลุ่มเซิร์ฟเวอร์", "New server group"),

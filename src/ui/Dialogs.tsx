@@ -5,6 +5,8 @@ import { useStore, useText, type Dialog, type Question } from "../state/store";
 import { GroupDialog } from "./GroupDialog";
 import { OnConnectDialog } from "./OnConnectDialog";
 import { closeOverlays, Modal } from "./parts";
+import { NamespacesDialog, RancherDialog, WorkloadChangeDialog } from "./RancherDialogs";
+import { NewReleaseDialog, NewStepDialog } from "./ReleaseDialogs";
 import { ServerDialog } from "./ServerDialog";
 import { SnippetDialog } from "./SnippetsPage";
 import { SyncPairDialog } from "./SyncPairDialog";
@@ -30,6 +32,16 @@ export function Dialogs() {
       return <TunnelDialog tunnel={dialog.tunnel} serverId={dialog.serverId} />;
     case "syncPair":
       return <SyncPairDialog pair={dialog.pair} />;
+    case "rancher":
+      return <RancherDialog rancher={dialog.rancher} />;
+    case "namespaces":
+      return <NamespacesDialog rancherId={dialog.rancherId} />;
+    case "workload":
+      return <WorkloadChangeDialog change={dialog.change} />;
+    case "newRelease":
+      return <NewReleaseDialog from={dialog.from} />;
+    case "newStep":
+      return <NewStepDialog />;
     case "name":
       return <NameDialog dialog={dialog} />;
     case "question":
@@ -52,17 +64,19 @@ function QuestionDialog({ question }: { question: Question }) {
         )}
         <div className="row" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
           <button className={dangerous ? "btn pri" : "btn"} data-autofocus onClick={closeOverlays}>
-            {cancel ?? t("ยกเลิก", "Cancel")}
+            {cancel ?? (confirm === null ? t("ปิด", "Close") : t("ยกเลิก", "Cancel"))}
           </button>
-          <button
-            className={dangerous ? "btn bad" : "btn pri"}
-            onClick={() => {
-              closeOverlays();
-              onConfirm();
-            }}
-          >
-            {confirm}
-          </button>
+          {confirm !== null && (
+            <button
+              className={dangerous ? "btn bad" : "btn pri"}
+              onClick={() => {
+                closeOverlays();
+                onConfirm?.();
+              }}
+            >
+              {confirm}
+            </button>
+          )}
         </div>
       </div>
     </Modal>

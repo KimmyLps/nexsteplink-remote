@@ -6,6 +6,8 @@ import { fontsLoaded, terminalFont } from "../lib/fonts";
 import { loadAutomation } from "./automation";
 import { attempt } from "./errors";
 import { startMonitoring } from "./monitor";
+import { loadRanchers } from "./rancher";
+import { loadReleases } from "./release";
 import { watchForUpdates } from "./updates";
 import { checkVault, handleEvent, newPane } from "./sessions";
 import { get, set, useStore, type Pane, type State, type Tab } from "./store";
@@ -105,6 +107,8 @@ export async function start(): Promise<void> {
   void loadActivity();
   void checkVault();
   void attempt(loadAutomation);
+  void attempt(loadRanchers);
+  void attempt(loadReleases);
   void attempt(startMonitoring);
   watchForUpdates();
 }
