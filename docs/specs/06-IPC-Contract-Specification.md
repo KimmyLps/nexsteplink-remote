@@ -25,13 +25,17 @@
 | Transfer | `transfer_upload`, `transfer_download`, `transfer_resolve`, `transfer_pause`, `transfer_cancel`, `transfer_list`, `transfer_clear` |
 | Monitoring | `monitoring_load`, `monitoring_save`, `monitor_open`, `monitor_read`, `monitor_close`, `docker_read`, `docker_stats`, `docker_disk_use`, `docker_logs`, `docker_control` |
 | Library | `snippet_list`, `snippet_create`, `snippet_update`, `snippet_delete`, `workspace_load`, `workspace_save`, `settings_load`, `settings_save`, `font_list`, `history_list`, `history_activity`, `history_clear` |
+| Import | `import_sources`, `import_read`, `import_pick`, `import_add` |
+| On connect | `on_connect_list`, `on_connect_save` |
+| Tunnel | `tunnel_list`, `tunnel_save`, `tunnel_delete`, `tunnel_start`, `tunnel_stop`, `tunnel_statuses` |
+| Sync | `sync_list`, `sync_save`, `sync_delete`, `sync_compare`, `sync_run`, `sync_cancel`, `sync_close`, `sync_runs` |
 | Session | `session_list` |
 | Backup | `backup_create`, `backup_restore` |
 | App | `app_restart`, `update_check`, `update_open` |
 
 ## 3. ลำดับการเชื่อมต่อ
 
-`terminal_open` และ `files_open` รับ `serverId`, `attemptId`, `secret` (ถ้ามี) และ `remember`
+`terminal_open`, `files_open`, `tunnel_start` และ `sync_compare` รับ `serverId`, `attemptId`, `secret` (ถ้ามี) และ `remember`
 
 1. UI สร้าง `attemptId` และเรียกคำสั่ง
 2. Rust ส่ง `connection.state_changed` ตาม `attemptId`
@@ -49,7 +53,9 @@
 | `auth.prompt` | server ถามข้อมูลล็อกอินเพิ่ม |
 | `session.created`, `session.closed` | session เริ่มหรือจบ |
 | `transfer.updated` | สถานะหรือความคืบหน้าของการโอนเปลี่ยน |
-| `events.missed` | UI รับไม่ทัน ต้องเรียก `session_list` และ `transfer_list` ใหม่ |
+| `tunnel.updated` | สถานะหรือจำนวนการเชื่อมต่อของ tunnel เปลี่ยน |
+| `sync.updated` | สถานะหรือความคืบหน้าของการซิงก์เปลี่ยน |
+| `events.missed` | UI รับไม่ทัน ต้องเรียก `session_list`, `transfer_list`, `tunnel_statuses` และ `sync_runs` ใหม่ |
 
 คิวจำกัด 1,024 event เนื้อหาใน terminal ไม่ผ่าน event แต่ใช้ Tauri `Channel` แบบไบต์ของแต่ละ session
 
@@ -62,6 +68,8 @@
 | ทั่วไป | `VALIDATION_FAILED`, `NOT_FOUND`, `CONFLICT`, `LIMIT_REACHED`, `CANCELLED`, `SHUTTING_DOWN`, `INTERNAL` |
 | SSH | `SSH_DNS_FAILED`, `SSH_TIMEOUT`, `SSH_UNREACHABLE`, `SSH_HOST_KEY_UNKNOWN`, `SSH_HOST_KEY_CHANGED`, `SSH_HOST_KEY_REVOKED`, `SSH_CREDENTIAL_REQUIRED`, `SSH_AUTH_FAILED`, `SSH_KEY_UNREADABLE`, `SSH_AGENT_UNAVAILABLE`, `SSH_PROTOCOL`, `SSH_CONNECTION_LOST` |
 | ไฟล์ | `SFTP_PERMISSION_DENIED`, `SFTP_NOT_FOUND`, `SFTP_UNAVAILABLE`, `SFTP_FAILED`, `TRANSFER_INTERRUPTED`, `TRANSFER_INCOMPLETE`, `LOCAL_FILE_FAILED` |
+| Tunnel | `TUNNEL_PORT_IN_USE` (`details` มีพอร์ตว่างถัดไป), `TUNNEL_REFUSED` |
+| Sync และนำเข้า | `SYNC_CHANGED`, `IMPORT_UNREADABLE` |
 | Monitoring | `MONITORING_UNSUPPORTED`, `DOCKER_FAILED` |
 | ข้อมูล | `DB_BUSY`, `DB_FAILED`, `BACKUP_INVALID`, `VAULT_ACCESS_DENIED`, `VAULT_UNAVAILABLE` |
 

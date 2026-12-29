@@ -6,8 +6,11 @@ mod connection;
 mod data;
 mod dialogs;
 mod files;
+mod imports;
 mod monitoring;
+mod sync;
 mod terminal;
+mod tunnels;
 mod updates;
 
 use crate::{app::AppState, events::Subscription};
@@ -84,6 +87,26 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         data::settings_load,
         data::settings_save,
         data::font_list,
+        imports::import_sources,
+        imports::import_read,
+        imports::import_pick,
+        imports::import_add,
+        data::on_connect_list,
+        data::on_connect_save,
+        tunnels::tunnel_list,
+        tunnels::tunnel_save,
+        tunnels::tunnel_delete,
+        tunnels::tunnel_start,
+        tunnels::tunnel_stop,
+        tunnels::tunnel_statuses,
+        sync::sync_list,
+        sync::sync_save,
+        sync::sync_delete,
+        sync::sync_compare,
+        sync::sync_run,
+        sync::sync_cancel,
+        sync::sync_close,
+        sync::sync_runs,
         data::history_list,
         data::history_activity,
         data::history_clear,

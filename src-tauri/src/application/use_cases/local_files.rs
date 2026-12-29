@@ -143,9 +143,12 @@ fn unreadable(error: std::io::Error) -> AppError {
 }
 
 /// Windows prefixes canonical paths with `\\?\`, which means nothing to the user.
-fn display(path: &Path) -> String {
+pub(super) fn display(path: &Path) -> String {
     let text = path.to_string_lossy();
-    text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned()
+    match text.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None => text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned(),
+    }
 }
 
 #[cfg(test)]

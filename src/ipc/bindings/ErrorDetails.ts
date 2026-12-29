@@ -10,4 +10,4 @@ export type ErrorDetails = { "kind": "hostKey",
  * Present only for an unknown key. A changed one can't be accepted from the prompt:
  * the user has to revoke the old key first.
  */
-pendingId: PendingKeyId | null, hostname: string, port: number, algorithm: string, fingerprint: string, trustedFingerprints: Array<string>, } | { "kind": "credential", credential: CredentialKind, };
+pendingId: PendingKeyId | null, hostname: string, port: number, algorithm: string, fingerprint: string, trustedFingerprints: Array<string>, } | { "kind": "credential", credential: CredentialKind, } | { "kind": "freePort", port: number, };

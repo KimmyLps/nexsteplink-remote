@@ -16,11 +16,16 @@ import type { DockerReport } from "./bindings/DockerReport";
 import type { FilesOpened } from "./bindings/FilesOpened";
 import type { FolderInfo } from "./bindings/FolderInfo";
 import type { HostTrustView } from "./bindings/HostTrustView";
+import type { ImportChoice } from "./bindings/ImportChoice";
+import type { ImportFormat } from "./bindings/ImportFormat";
+import type { ImportPreview } from "./bindings/ImportPreview";
+import type { ImportSource } from "./bindings/ImportSource";
 import type { LocalEntry } from "./bindings/LocalEntry";
 import type { LocalFolder } from "./bindings/LocalFolder";
 import type { LocalPlace } from "./bindings/LocalPlace";
 import type { MonitoringPreference } from "./bindings/MonitoringPreference";
 import type { MonitorSnapshot } from "./bindings/MonitorSnapshot";
+import type { OnConnect } from "./bindings/OnConnect";
 import type { OpenRequest } from "./bindings/OpenRequest";
 import type { RemoteEntry } from "./bindings/RemoteEntry";
 import type { SavedServer } from "./bindings/SavedServer";
@@ -32,8 +37,18 @@ import type { ServerTag } from "./bindings/ServerTag";
 import type { SessionView } from "./bindings/SessionView";
 import type { Snippet } from "./bindings/Snippet";
 import type { SnippetInput } from "./bindings/SnippetInput";
+import type { SyncChoice } from "./bindings/SyncChoice";
+import type { SyncComparison } from "./bindings/SyncComparison";
+import type { SyncPair } from "./bindings/SyncPair";
+import type { SyncPairInput } from "./bindings/SyncPairInput";
+import type { SyncRun } from "./bindings/SyncRun";
+import type { SyncStart } from "./bindings/SyncStart";
 import type { TerminalSize } from "./bindings/TerminalSize";
 import type { TransferJob } from "./bindings/TransferJob";
+import type { Tunnel } from "./bindings/Tunnel";
+import type { TunnelInput } from "./bindings/TunnelInput";
+import type { TunnelStart } from "./bindings/TunnelStart";
+import type { TunnelStatus } from "./bindings/TunnelStatus";
 import type { WorkspaceTab } from "./bindings/WorkspaceTab";
 
 type Output = (data: Uint8Array) => void;
@@ -130,6 +145,33 @@ export const ipc = {
   createSnippet: (input: SnippetInput) => invoke<Snippet>("snippet_create", { input }),
   updateSnippet: (id: string, input: SnippetInput) => invoke<Snippet>("snippet_update", { id, input }),
   deleteSnippet: (id: string) => invoke<void>("snippet_delete", { id }),
+  listOnConnect: () => invoke<OnConnect[]>("on_connect_list"),
+  saveOnConnect: (value: OnConnect) => invoke<OnConnect>("on_connect_save", { value }),
+
+  importSources: () => invoke<ImportSource[]>("import_sources"),
+  readImport: (format: ImportFormat) => invoke<ImportPreview>("import_read", { format }),
+  pickImport: () => invoke<ImportPreview | null>("import_pick"),
+  addImport: (choices: ImportChoice[]) => invoke<string[]>("import_add", { choices }),
+
+  listTunnels: () => invoke<Tunnel[]>("tunnel_list"),
+  saveTunnel: (id: string | null, input: TunnelInput) => invoke<Tunnel>("tunnel_save", { id, input }),
+  deleteTunnel: (id: string) => invoke<void>("tunnel_delete", { id }),
+  startTunnel: (request: TunnelStart) => invoke<void>("tunnel_start", { request }),
+  stopTunnel: (id: string) => invoke<void>("tunnel_stop", { id }),
+  tunnelStatuses: () => invoke<TunnelStatus[]>("tunnel_statuses"),
+
+  listSyncPairs: () => invoke<SyncPair[]>("sync_list"),
+  /** `folderId` is a folder just picked. Without it the pair keeps its own. */
+  saveSyncPair: (id: string | null, input: SyncPairInput, folderId: string | null) =>
+    invoke<SyncPair>("sync_save", { id, input, folderId }),
+  deleteSyncPair: (id: string) => invoke<void>("sync_delete", { id }),
+  compareFolders: (request: SyncStart) => invoke<SyncComparison>("sync_compare", { request }),
+  runSync: (id: string, choice: SyncChoice) => invoke<void>("sync_run", { id, choice }),
+  cancelSync: (id: string) => invoke<void>("sync_cancel", { id }),
+  /** Forgets the comparison and lets go of the connection. */
+  closeSync: (id: string) => invoke<void>("sync_close", { id }),
+  syncRuns: () => invoke<SyncRun[]>("sync_runs"),
+
   loadWorkspace: () => invoke<WorkspaceTab[]>("workspace_load"),
   saveWorkspace: (tabs: WorkspaceTab[]) => invoke<void>("workspace_save", { tabs }),
   loadSettings: () => invoke<AppSettings>("settings_load"),

@@ -47,4 +47,6 @@ id_types!(
     TabId,
     EventId,
     LocalFolderId,
+    TunnelId,
+    SyncPairId,
 );

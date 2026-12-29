@@ -36,6 +36,10 @@ pub enum ErrorCode {
     LocalFileFailed,
     MonitoringUnsupported,
     DockerFailed,
+    TunnelPortInUse,
+    TunnelRefused,
+    SyncChanged,
+    ImportUnreadable,
     DbBusy,
     DbFailed,
     BackupInvalid,
@@ -93,6 +97,10 @@ pub enum ErrorDetails {
     },
     Credential {
         credential: CredentialKind,
+    },
+    /// A port on this computer that is free right now, to use instead of the one asked for.
+    FreePort {
+        port: u16,
     },
 }
 

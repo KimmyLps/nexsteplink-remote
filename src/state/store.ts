@@ -6,13 +6,19 @@ import type { AuthPromptEvent } from "../ipc/bindings/AuthPromptEvent";
 import type { CredentialKind } from "../ipc/bindings/CredentialKind";
 import type { Environment } from "../ipc/bindings/Environment";
 import type { HostTrustView } from "../ipc/bindings/HostTrustView";
+import type { OnConnect } from "../ipc/bindings/OnConnect";
 import type { ServerGroup } from "../ipc/bindings/ServerGroup";
 import type { ServerTag } from "../ipc/bindings/ServerTag";
 import type { ServerView } from "../ipc/bindings/ServerView";
 import type { Snippet } from "../ipc/bindings/Snippet";
+import type { SyncPair } from "../ipc/bindings/SyncPair";
+import type { SyncRun } from "../ipc/bindings/SyncRun";
 import type { TransferJob } from "../ipc/bindings/TransferJob";
+import type { Tunnel } from "../ipc/bindings/Tunnel";
+import type { TunnelStatus } from "../ipc/bindings/TunnelStatus";
 import { DEFAULT_FONT } from "../lib/fonts";
 import { groupPath } from "../lib/groups";
+import type { OnConnectRun } from "../terminal/onConnect";
 
 export type Screen = "servers" | "tabs" | "snippets" | "credentials" | "settings" | "look" | "monitor";
 
@@ -47,6 +53,10 @@ export interface Pane {
   /** The remote folder: reported by the shell in a terminal, chosen by the user in a files view. */
   folder: string | null;
   exitCode: number | null;
+  /** Whether this pane has been connected before. */
+  hasConnected: boolean;
+  /** The server's saved commands, while or after they are typed. */
+  onConnect: OnConnectRun | null;
 }
 
 export interface Tab {
@@ -89,6 +99,14 @@ export interface State {
   hostKeys: HostTrustView[];
   vaultAvailable: boolean;
   transfers: Record<string, TransferJob>;
+  /** By server. */
+  onConnect: Record<string, OnConnect>;
+  tunnels: Tunnel[];
+  /** By tunnel. Those missing are off. */
+  tunnelStatuses: Record<string, TunnelStatus>;
+  syncPairs: SyncPair[];
+  /** The last run of each pair since the app started. */
+  syncRuns: Record<string, SyncRun>;
 
   screen: Screen;
   /** What the monitor screen shows. */
@@ -149,6 +167,11 @@ const initial: State = {
   hostKeys: [],
   vaultAvailable: true,
   transfers: {},
+  onConnect: {},
+  tunnels: [],
+  tunnelStatuses: {},
+  syncPairs: [],
+  syncRuns: {},
   screen: "servers",
   monitorServer: null,
   monitorView: "overview",

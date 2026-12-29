@@ -1,24 +1,47 @@
-use super::{connector::Handler, sftp::SftpFiles, ssh_error, timed_out};
+use super::{
+    connector::{Forwards, Handler},
+    sftp::SftpFiles,
+    ssh_error, timed_out,
+};
 use crate::{
     application::ports::{
         RemoteFiles, Shell, ShellEvent, ShellReader, ShellWriter, SshTransport, TerminalSize,
+        TunnelStream,
     },
     error::{AppError, AppResult, ErrorCode},
 };
 use async_trait::async_trait;
 use russh::{
-    Channel, ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Disconnect,
+    Channel, ChannelMsg, ChannelOpenFailure, ChannelReadHalf, ChannelWriteHalf, Disconnect,
     client::{Handle, Msg},
 };
-use std::{sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::{Arc, MutexGuard, PoisonError},
+    time::Duration,
+};
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_SCRIPT_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 
+/// Connections that may wait for the tunnel to pick them up.
+const FORWARD_BACKLOG: usize = 32;
+/// Servers listen on their loopback addresses for this name.
+const FORWARD_ADDRESS: &str = "localhost";
+
+fn remote_port_refused() -> AppError {
+    AppError::new(
+        ErrorCode::TunnelPortInUse,
+        "The server refused to listen on this port. It may be in use, or not allowed for this account.",
+    )
+}
+
 pub(super) struct RusshTransport {
     handle: Handle<Handler>,
     closed: CancellationToken,
+    forwards: Forwards,
     timeout: Duration,
 }
 
@@ -26,11 +49,13 @@ impl RusshTransport {
     pub(super) fn new(
         handle: Handle<Handler>,
         closed: CancellationToken,
+        forwards: Forwards,
         timeout: Duration,
     ) -> Self {
         Self {
             handle,
             closed,
+            forwards,
             timeout,
         }
     }
@@ -40,6 +65,10 @@ impl RusshTransport {
             .await
             .map_err(|_| timed_out())?
             .map_err(ssh_error)
+    }
+
+    fn forwards(&self) -> MutexGuard<'_, HashMap<u32, mpsc::Sender<TunnelStream>>> {
+        self.forwards.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Waits for the server to accept or refuse the last channel request.
@@ -147,6 +176,56 @@ impl SshTransport for RusshTransport {
             .unwrap_or_else(|_| Err(timed_out()));
         let _ = tokio::time::timeout(CLOSE_TIMEOUT, channel.close()).await;
         result
+    }
+
+    async fn connect_to(&self, host: &str, port: u16) -> AppResult<TunnelStream> {
+        use ChannelOpenFailure::*;
+        let opening = self
+            .handle
+            .channel_open_direct_tcpip(host, port.into(), "127.0.0.1", 0);
+        let refused = |message| AppError::new(ErrorCode::TunnelRefused, message);
+        match tokio::time::timeout(self.timeout, opening).await {
+            Ok(Ok(channel)) => Ok(Box::new(channel.into_stream())),
+            Ok(Err(russh::Error::ChannelOpenFailure(AdministrativelyProhibited))) => {
+                Err(refused("This server doesn't allow tunnels."))
+            }
+            Ok(Err(russh::Error::ChannelOpenFailure(ConnectFailed))) | Err(_) => Err(refused(
+                "The server can't reach the target. Check its host and port.",
+            )),
+            Ok(Err(error)) => Err(ssh_error(error)),
+        }
+    }
+
+    async fn listen(&self, port: u16) -> AppResult<mpsc::Receiver<TunnelStream>> {
+        let abandoned = {
+            let forwards = self.forwards();
+            forwards.get(&port.into()).map(mpsc::Sender::is_closed)
+        };
+        match abandoned {
+            Some(true) => self.stop_listening(port).await,
+            Some(false) => return Err(remote_port_refused()),
+            None => {}
+        }
+        let (sender, receiver) = mpsc::channel(FORWARD_BACKLOG);
+        let port = u32::from(port);
+        self.forwards().insert(port, sender);
+        let listening = self.handle.tcpip_forward(FORWARD_ADDRESS, port);
+        let result = match tokio::time::timeout(self.timeout, listening).await {
+            Ok(Ok(_)) => return Ok(receiver),
+            Ok(Err(russh::Error::RequestDenied)) => Err(remote_port_refused()),
+            Ok(Err(error)) => Err(ssh_error(error)),
+            Err(_) => Err(timed_out()),
+        };
+        self.forwards().remove(&port);
+        result
+    }
+
+    async fn stop_listening(&self, port: u16) {
+        let port = u32::from(port);
+        if self.forwards().remove(&port).is_some() {
+            let stopping = self.handle.cancel_tcpip_forward(FORWARD_ADDRESS, port);
+            let _ = tokio::time::timeout(CLOSE_TIMEOUT, stopping).await;
+        }
     }
 
     fn is_closed(&self) -> bool {

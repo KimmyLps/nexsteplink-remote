@@ -10,7 +10,7 @@ pub use ssh::*;
 
 use crate::{domain::secret::Secret, error::AppResult};
 use async_trait::async_trait;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The OS credential vault. There is no plaintext fallback.
 #[async_trait]
@@ -27,4 +27,14 @@ pub trait DatabaseBackup: Send + Sync {
     async fn backup_to(&self, path: &Path) -> AppResult<()>;
     /// Validates a backup and sets it aside to replace the database at the next start.
     async fn stage_restore(&self, path: &Path) -> AppResult<()>;
+}
+
+/// Where this computer's other programs keep their servers.
+pub struct ImportPlaces {
+    pub home: PathBuf,
+    /// Files MobaXterm may use, most likely first.
+    pub mobaxterm: Vec<PathBuf>,
+    pub username: String,
+    /// Reads text that isn't UTF-8.
+    pub decode: fn(&[u8]) -> String,
 }

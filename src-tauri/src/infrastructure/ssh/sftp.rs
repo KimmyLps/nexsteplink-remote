@@ -75,6 +75,10 @@ fn sftp_error(error: Error) -> AppError {
     AppError::new(code, message)
 }
 
+fn modified_at(attributes: &FileAttributes) -> Option<i64> {
+    attributes.mtime.map(|seconds| i64::from(seconds) * 1000)
+}
+
 fn entry(name: &SftpString, attributes: &FileAttributes) -> RemoteEntry {
     let file_type = attributes.file_type();
     let kind = if file_type.is_dir() {
@@ -91,7 +95,7 @@ fn entry(name: &SftpString, attributes: &FileAttributes) -> RemoteEntry {
         kind,
         opens_as_directory: kind == RemoteKind::Directory,
         size: attributes.size,
-        modified_at: attributes.mtime.map(|seconds| i64::from(seconds) * 1000),
+        modified_at: modified_at(attributes),
         permissions: attributes.permissions.map(|mode| mode & 0o7777),
         owner: attributes
             .user
@@ -137,6 +141,8 @@ impl RemoteFiles for SftpFiles {
             Ok(attributes) => Ok(Some(RemoteStat {
                 is_directory: attributes.file_type().is_dir(),
                 size: attributes.size,
+                modified_at: modified_at(&attributes),
+                permissions: attributes.permissions.map(|mode| mode & 0o7777),
             })),
             Err(Error::Status(status)) if status.status_code == StatusCode::NoSuchFile => Ok(None),
             Err(error) => Err(sftp_error(error)),
@@ -156,6 +162,35 @@ impl RemoteFiles for SftpFiles {
             return Err(name_taken());
         }
         self.0.rename(from, to).await.map_err(sftp_error)
+    }
+
+    async fn replace(&self, from: &str, to: &str) -> AppResult<()> {
+        if self.0.posix_rename(from, to).await.map_err(sftp_error)? {
+            return Ok(());
+        }
+        // Without the extension there is a moment when neither name exists.
+        match self.0.remove_file(to).await {
+            Err(Error::Status(status)) if status.status_code == StatusCode::NoSuchFile => {}
+            result => result.map_err(sftp_error)?,
+        }
+        self.0.rename(from, to).await.map_err(sftp_error)
+    }
+
+    async fn set_attributes(
+        &self,
+        path: &str,
+        modified_at: i64,
+        permissions: Option<u32>,
+    ) -> AppResult<()> {
+        let mut attributes = FileAttributes::empty();
+        let seconds = u32::try_from(modified_at.div_euclid(1000)).ok();
+        attributes.mtime = seconds;
+        attributes.atime = seconds;
+        attributes.permissions = permissions;
+        self.0
+            .set_metadata(path, attributes)
+            .await
+            .map_err(sftp_error)
     }
 
     async fn remove_file(&self, path: &str) -> AppResult<()> {

@@ -4,6 +4,7 @@ import { ipc } from "../ipc/client";
 import type { ServerActivity } from "../lib/activity";
 import { formatDate } from "../lib/format";
 import { NO_GROUP } from "../lib/groups";
+import { loadAutomation } from "../state/automation";
 import { attempt } from "../state/errors";
 import { moveServers, setPicked } from "../state/organise";
 import { openServer } from "../state/sessions";
@@ -47,6 +48,7 @@ function deleteServer(server: ServerView): void {
         setPicked([server.id], false);
         const servers = get().servers.filter((other) => other.id !== server.id);
         set({ servers, selectedServer: servers[0]?.id ?? null });
+        await loadAutomation();
       }),
   });
 }

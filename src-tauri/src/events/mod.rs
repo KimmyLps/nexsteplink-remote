@@ -8,7 +8,9 @@ use crate::domain::{
     connection::ConnectionState,
     ids::{AttemptId, EventId, PromptId, ServerId, SessionId},
     session::SessionView,
+    sync::SyncRun,
     transfer::TransferJob,
+    tunnel::TunnelStatus,
 };
 use serde::Serialize;
 use ts_rs::TS;
@@ -27,6 +29,10 @@ pub enum EventBody {
     SessionClosed(SessionClosed),
     #[serde(rename = "transfer.updated")]
     TransferUpdated(TransferJob),
+    #[serde(rename = "tunnel.updated")]
+    TunnelUpdated(TunnelStatus),
+    #[serde(rename = "sync.updated")]
+    SyncUpdated(SyncRun),
     /// The listener fell behind and must query current state again.
     #[serde(rename = "events.missed")]
     EventsMissed,

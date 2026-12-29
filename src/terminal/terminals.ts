@@ -12,6 +12,7 @@ import { environmentOf, get, patchPane, say, tr } from "../state/store";
 import { Blocks, type BlockOptions } from "./blocks";
 import { CommandLine, forgetCommands, type CommandLineOptions } from "./commandLine";
 import { isLight, promptColors, themeVariables, type Colors } from "./looks";
+import { OnConnectRunner } from "./onConnect";
 import { bashSetup } from "./prompt";
 
 /** Rust takes 64 KiB per write, and a UTF-16 unit needs at most 3 bytes. */
@@ -31,6 +32,8 @@ interface Entry {
   folder: string | null;
   /** The next first prompt gets the line that makes the server's shell report results. */
   needsSetup: boolean;
+  /** Types the server's saved commands. */
+  onConnect: OnConnectRunner | null;
   promptCount: number;
   webgl: WebglAddon | null;
   sessionId: string | null;
@@ -168,21 +171,26 @@ function hasRoom(element: HTMLElement): boolean {
   return element.clientWidth > 40 && element.clientHeight > 20;
 }
 
-/** Asks for the git branch over a channel of its own, and prepares the server's shell the first time. */
-async function promptAppeared(paneId: string, entry: Entry, folder: string | null): Promise<void> {
+/**
+ * Asks for the git branch over a channel of its own, and prepares the server's shell the first time.
+ * Returns whether the prompt is still free: preparing the shell uses it up and brings a new one.
+ */
+async function promptAppeared(paneId: string, entry: Entry, folder: string | null): Promise<boolean> {
   const { sessionId, blocks, needsSetup } = entry;
   const count = ++entry.promptCount;
   const { showBranch } = get().settings.terminal;
-  if (!sessionId || !folder || (!showBranch && !needsSetup)) return;
+  if (!sessionId || !folder || (!showBranch && !needsSetup)) return true;
   entry.needsSetup = false;
   // Without an answer, such as from an account that may only open a terminal, nothing is shown.
   const info = await ipc.describeFolder(sessionId, folder).catch(() => null);
-  if (!info || entry.sessionId !== sessionId || entries.get(paneId) !== entry) return;
+  if (entry.sessionId !== sessionId || entries.get(paneId) !== entry) return false;
+  const isCurrent = entry.promptCount === count;
+  if (!info) return isCurrent;
   const width = blocks.untouchedPrompt();
-  if (needsSetup && info.shell === "bash" && width !== null) {
-    send(entry, `${bashSetup(width, entry.terminal.cols)}\r`);
-  }
-  if (entry.promptCount === count) blocks.setBranch(showBranch ? info.branch : null);
+  const prepares = needsSetup && info.shell === "bash" && width !== null;
+  if (prepares) send(entry, `${bashSetup(width, entry.terminal.cols)}\r`);
+  if (isCurrent) blocks.setBranch(showBranch ? info.branch : null);
+  return isCurrent && !prepares;
 }
 
 function create(paneId: string): Entry {
@@ -212,7 +220,10 @@ function create(paneId: string): Entry {
       onPrompt: ({ folder, isFirstHost }) => {
         const current = entry.folder ?? folder;
         entry.folder = null;
-        void promptAppeared(paneId, entry, isFirstHost ? current : null);
+        void promptAppeared(paneId, entry, isFirstHost ? current : null).then((isFree) => {
+          // Something the user started typing isn't mixed with a saved command.
+          if (isFree && blocks.untouchedPrompt() !== null) entry.onConnect?.promptIsFree();
+        });
       },
       onCopy: (output, lines) => {
         if (!output) return say(tr("คำสั่งนี้ไม่มีผลลัพธ์", "This command has no output"));
@@ -232,6 +243,7 @@ function create(paneId: string): Entry {
     blocks,
     folder: null,
     needsSetup: false,
+    onConnect: null,
     promptCount: 0,
     webgl: null,
     sessionId: null,
@@ -372,9 +384,16 @@ export const terminals = {
     return { columns: cols, rows };
   },
 
-  /** Where Rust sends a session's output. */
-  output(paneId: string): (data: Uint8Array) => void {
+  /** Where Rust sends a session's output. `commands` are typed once the shell is ready for them. */
+  output(paneId: string, commands: string[] = []): (data: Uint8Array) => void {
     const entry = entryOf(paneId);
+    entry.onConnect = commands.length
+      ? new OnConnectRunner(
+          commands,
+          (command) => terminals.run(paneId, command),
+          (onConnect) => patchPane(paneId, { onConnect }),
+        )
+      : null;
     const isServer = get().panes[paneId]?.serverId !== null;
     const needsSetup = isServer && get().settings.terminal.commandResults === "all";
     Object.assign(entry, { opening: true, input: "", folder: null, needsSetup });
@@ -401,7 +420,8 @@ export const terminals = {
   ended(paneId: string): void {
     const entry = entries.get(paneId);
     if (!entry) return;
-    Object.assign(entry, { sessionId: null, opening: false, drawn: 0, input: "" });
+    entry.onConnect?.stop();
+    Object.assign(entry, { sessionId: null, opening: false, drawn: 0, input: "", onConnect: null });
     // Once everything before it is drawn. Leaving the full-screen buffer also moves the cursor,
     // so it is only done when a program left it open.
     entry.terminal.write("", () => {
@@ -416,6 +436,7 @@ export const terminals = {
     if (!entry) return;
     clearTimeout(entry.resizeTimer);
     entries.delete(paneId);
+    entry.onConnect?.stop();
     entry.terminal.dispose();
     entry.host.remove();
   },
@@ -445,6 +466,16 @@ export const terminals = {
     entry.line.entered();
     entry.blocks.entered();
     send(entry, "\r");
+  },
+
+  /** Types the next of the server's saved commands without waiting for a prompt. */
+  sendNextOnConnect(paneId: string): void {
+    entries.get(paneId)?.onConnect?.sendNext();
+  },
+
+  /** Leaves the rest of the server's saved commands untyped. */
+  stopOnConnect(paneId: string): void {
+    entries.get(paneId)?.onConnect?.stop();
   },
 
   /** Applies changed settings or colours to every terminal. */

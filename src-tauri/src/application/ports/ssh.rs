@@ -7,7 +7,10 @@ use crate::{
 use async_trait::async_trait;
 use serde::Serialize;
 use std::{path::PathBuf, sync::Arc, time::Duration};
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::{
+    io::{AsyncRead, AsyncWrite},
+    sync::mpsc,
+};
 use ts_rs::TS;
 
 pub enum AuthMaterial {
@@ -58,6 +61,12 @@ pub trait SshConnector: Send + Sync {
     ) -> AppResult<Arc<dyn SshTransport>>;
 }
 
+pub trait Duplex: AsyncRead + AsyncWrite + Send + Unpin {}
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> Duplex for T {}
+
+/// One connection inside a tunnel.
+pub type TunnelStream = Box<dyn Duplex>;
+
 #[async_trait]
 pub trait SshTransport: Send + Sync {
     async fn open_shell(&self, terminal_type: &str, size: TerminalSize) -> AppResult<Shell>;
@@ -66,6 +75,12 @@ pub trait SshTransport: Send + Sync {
     /// the shell's input, so the account's own login shell doesn't matter. Text
     /// from the UI or the server must go through `shell_quote` first.
     async fn run_script(&self, script: &str, timeout: Duration) -> AppResult<String>;
+    /// Opens a connection from the server to `host`, which the server looks up.
+    async fn connect_to(&self, host: &str, port: u16) -> AppResult<TunnelStream>;
+    /// Listens on the server, for programs on the server only. Connections arrive on the
+    /// returned channel until `stop_listening`.
+    async fn listen(&self, port: u16) -> AppResult<mpsc::Receiver<TunnelStream>>;
+    async fn stop_listening(&self, port: u16);
     fn is_closed(&self) -> bool;
     /// Resolves when the transport is gone, whoever closed it.
     async fn closed(&self);
@@ -103,6 +118,8 @@ pub struct RemoteEntry {
 pub struct RemoteStat {
     pub is_directory: bool,
     pub size: Option<u64>,
+    pub modified_at: Option<i64>,
+    pub permissions: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,6 +143,15 @@ pub trait RemoteFiles: Send + Sync {
     async fn create_dir(&self, path: &str) -> AppResult<()>;
     /// Fails rather than replacing an existing target.
     async fn rename(&self, from: &str, to: &str) -> AppResult<()>;
+    /// Puts `from` where `to` is, in one step when the server can.
+    async fn replace(&self, from: &str, to: &str) -> AppResult<()>;
+    /// Sets the modification time in milliseconds and, when given, the permission bits.
+    async fn set_attributes(
+        &self,
+        path: &str,
+        modified_at: i64,
+        permissions: Option<u32>,
+    ) -> AppResult<()>;
     async fn remove_file(&self, path: &str) -> AppResult<()>;
     async fn remove_dir(&self, path: &str) -> AppResult<()>;
     async fn open_read(&self, path: &str) -> AppResult<RemoteReader>;

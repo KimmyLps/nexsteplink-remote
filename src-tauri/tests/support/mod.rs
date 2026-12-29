@@ -5,7 +5,7 @@ use nex_remote_lib::{
     app::{Adapters, AppState},
     application::{
         config::CoreConfig,
-        ports::{CredentialStore, TerminalSink, TerminalSize},
+        ports::{CredentialStore, ImportPlaces, TerminalSink, TerminalSize},
         use_cases::{catalog::SecretUpdate, connections::OpenRequest},
     },
     domain::{
@@ -97,6 +97,12 @@ impl TestApp {
             vault: vault.clone(),
             connector: Arc::new(RusshConnector),
             local_shell: Arc::new(NativeShell::new(dir.path())),
+            import_places: ImportPlaces {
+                home: dir.path().join("home"),
+                mobaxterm: vec![dir.path().join("MobaXterm.ini")],
+                username: "local-user".into(),
+                decode: |bytes| String::from_utf8_lossy(bytes).into_owned(),
+            },
         };
         let state = Arc::new(
             AppState::start(&dir.path().join("data"), adapters, config)

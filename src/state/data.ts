@@ -3,6 +3,7 @@ import type { AppSettings } from "../ipc/bindings/AppSettings";
 import type { WorkspaceTab } from "../ipc/bindings/WorkspaceTab";
 import { ipc } from "../ipc/client";
 import { fontsLoaded, terminalFont } from "../lib/fonts";
+import { loadAutomation } from "./automation";
 import { attempt } from "./errors";
 import { startMonitoring } from "./monitor";
 import { watchForUpdates } from "./updates";
@@ -103,6 +104,7 @@ export async function start(): Promise<void> {
   saveTabsOnChange();
   void loadActivity();
   void checkVault();
+  void attempt(loadAutomation);
   void attempt(startMonitoring);
   watchForUpdates();
 }

@@ -4,13 +4,15 @@ use crate::{
     application::{
         config::CoreConfig,
         lifecycle::Lifecycle,
-        ports::{CredentialStore, LocalShell, SshConnector},
+        ports::{CredentialStore, ImportPlaces, LocalShell, SshConnector},
         use_cases::{
             backup::BackupService, catalog::CatalogService, connections::ConnectionService,
-            credentials::CredentialService, library::LibraryService, local_files::LocalFileService,
-            sessions::SessionService, transfers::TransferService,
+            credentials::CredentialService, imports::ImportService, library::LibraryService,
+            local_files::LocalFileService, sessions::SessionService, sync::SyncService,
+            transfers::TransferService, tunnels::TunnelService,
         },
     },
+    domain::ids::ServerId,
     error::AppResult,
     events::BroadcastBus,
     infrastructure::database::*,
@@ -21,17 +23,21 @@ pub struct Adapters {
     pub vault: Arc<dyn CredentialStore>,
     pub connector: Arc<dyn SshConnector>,
     pub local_shell: Arc<dyn LocalShell>,
+    pub import_places: ImportPlaces,
 }
 
 pub struct AppState {
     pub events: Arc<BroadcastBus>,
     pub catalog: CatalogService,
     pub library: LibraryService,
+    pub imports: ImportService,
     pub backup: BackupService,
     pub connections: Arc<ConnectionService>,
     pub local_files: LocalFileService,
     pub sessions: Arc<SessionService>,
     pub transfers: Arc<TransferService>,
+    pub tunnels: Arc<TunnelService>,
+    pub sync: Arc<SyncService>,
     database: Arc<Database>,
     lifecycle: Lifecycle,
     config: CoreConfig,
@@ -57,9 +63,15 @@ impl AppState {
             trust: trust.clone(),
             credentials: credentials.clone(),
         };
+        let imports = ImportService {
+            servers: servers.clone(),
+            groups: catalog.groups.clone(),
+            places: Arc::new(adapters.import_places),
+        };
         let library = LibraryService {
             snippets: Arc::new(SqliteSnippets(pool.clone())),
             monitoring: Arc::new(SqliteMonitoring(pool.clone())),
+            on_connect: Arc::new(SqliteOnConnect(pool.clone())),
             settings: Arc::new(SqliteSettings(pool.clone())),
             workspace: Arc::new(SqliteWorkspace(pool.clone())),
             history: history.clone(),
@@ -77,6 +89,18 @@ impl AppState {
             lifecycle.clone(),
             &config,
         );
+        let tunnels = TunnelService::new(
+            Arc::new(SqliteTunnels(pool.clone())),
+            connections.clone(),
+            events.clone(),
+            lifecycle.clone(),
+        );
+        let sync = SyncService::new(
+            Arc::new(SqliteSyncPairs(pool.clone())),
+            connections.clone(),
+            events.clone(),
+            lifecycle.clone(),
+        );
         let sessions = SessionService::new(
             connections.clone(),
             adapters.local_shell,
@@ -90,6 +114,7 @@ impl AppState {
             events,
             catalog,
             library,
+            imports,
             backup: BackupService {
                 database: database.clone(),
             },
@@ -97,10 +122,19 @@ impl AppState {
             local_files: LocalFileService::default(),
             sessions,
             transfers,
+            tunnels,
+            sync,
             database,
             lifecycle,
             config,
         })
+    }
+
+    pub async fn delete_server(&self, id: ServerId) -> AppResult<()> {
+        self.catalog.delete_server(id).await?;
+        self.tunnels.stop_server(id);
+        self.sync.close_server(id);
+        Ok(())
     }
 
     /// Stops new work, lets running work clean up within the deadline, then closes storage.
