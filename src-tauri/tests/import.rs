@@ -26,6 +26,7 @@ fn choice(row: &ImportRow) -> ImportChoice {
         folder: row.folder.clone(),
         commands: row.commands.clone(),
         tunnels: row.tunnels.clone(),
+        jump: row.jump,
     }
 }
 
@@ -43,7 +44,8 @@ async fn openssh_servers_come_over_with_their_commands_and_tunnels() {
     fs::write(
         ssh.join("config"),
         "Include conf.d/*.conf\nHost db\n  HostName DB.internal\n  RemoteCommand cd /srv\n  \
-         LocalForward 5433 localhost:5432\nHost inner\n  ProxyJump db\nHost *\n  IdentityFile ~/.ssh/gone\n",
+         LocalForward 5433 localhost:5432\nHost inner\n  ProxyJump db\n\
+         Host lost\n  ProxyJump odd\nHost odd\n  ProxyCommand nc %h %p\nHost *\n  IdentityFile ~/.ssh/gone\n",
     )
     .unwrap();
     fs::write(
@@ -56,17 +58,31 @@ async fn openssh_servers_come_over_with_their_commands_and_tunnels() {
     let sources = imports.sources().await.unwrap();
     assert_eq!(sources.len(), 1);
     let preview = imports.read(sources[0].format).await.unwrap();
-    let [shop, db, inner] = &preview.servers[..] else {
+    let [shop, db, inner, lost, _odd] = &preview.servers[..] else {
         panic!("{preview:?}")
     };
     assert!(shop.identity_found && shop.identity_path.as_ref().unwrap().ends_with("shop"));
     assert_eq!(shop.auth_method, AuthMethod::PrivateKey);
     assert_eq!(db.username.as_deref(), Some("local-user"));
     assert!(!db.identity_found && db.identity_path.is_some());
-    assert_eq!(inner.obstacle, Some(ImportObstacle::JumpHost));
+    assert_eq!((inner.obstacle, inner.jump), (None, Some(1)));
+    assert_eq!(lost.obstacle, Some(ImportObstacle::JumpHost));
     assert_eq!(preview.skipped[0].reason, SkipReason::Pattern);
 
-    let ids = imports.add(vec![choice(shop), choice(db)]).await.unwrap();
+    // `inner` comes before the server it needs, as it may in a file.
+    let mut chosen = vec![choice(shop), choice(inner), choice(db)];
+    chosen[1].jump = Some(9);
+    let error = imports.add(chosen.clone()).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    chosen[1].jump = Some(1);
+    let error = imports.add(chosen.clone()).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    chosen[1].jump = Some(2);
+    let mut ids = imports.add(chosen).await.unwrap();
+    let inner = ids.remove(1);
+    let catalog = app.state.catalog.load().await.unwrap();
+    let saved = catalog.servers.iter().find(|server| server.id == inner);
+    assert_eq!(saved.unwrap().jump_server_id, Some(ids[1]));
     let on_connect = app.state.library.on_connect().await.unwrap();
     assert_eq!(
         (on_connect[0].server_id, &on_connect[0].commands[..]),
@@ -79,9 +95,12 @@ async fn openssh_servers_come_over_with_their_commands_and_tunnels() {
 
     let again = imports.read(ImportFormat::SshConfig).await.unwrap();
     let existing: Vec<Option<ServerId>> = again.servers.iter().map(|row| row.existing).collect();
-    assert_eq!(existing, [Some(ids[0]), Some(ids[1]), None]);
+    assert_eq!(existing[..3], [Some(ids[0]), Some(ids[1]), Some(inner)]);
 
-    // Commands and tunnels go with their server.
+    // Commands and tunnels go with their server, once nothing is reached through it.
+    let error = app.state.delete_server(ids[1]).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    app.state.delete_server(inner).await.unwrap();
     app.state.delete_server(ids[1]).await.unwrap();
     assert!(app.state.library.on_connect().await.unwrap().is_empty());
     assert!(app.state.tunnels.list().await.unwrap().is_empty());

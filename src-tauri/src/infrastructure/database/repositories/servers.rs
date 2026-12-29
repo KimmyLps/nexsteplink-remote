@@ -31,6 +31,7 @@ fn server(row: &SqliteRow, tag_ids: Vec<TagId>) -> AppResult<ServerProfile> {
         auth_method: parse(row, "auth_method", AuthMethod::parse)?,
         credential_ref: get(row, "credential_ref")?,
         identity_path: get(row, "identity_ref")?,
+        jump_server_id: parse_optional(row, "jump_server_id", |id| ServerId::parse(id).ok())?,
         connect_timeout: get(row, "connect_timeout")?,
         keepalive_interval: get(row, "keepalive_interval")?,
         terminal_type: get(row, "terminal_type")?,
@@ -59,8 +60,8 @@ pub(super) async fn insert_server(
 ) -> AppResult<()> {
     sqlx::query(
         "INSERT INTO servers (id, group_id, name, environment, is_pinned, hostname, port, username, auth_method, credential_ref,
-            identity_ref, connect_timeout, keepalive_interval, terminal_type, notes, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            identity_ref, connect_timeout, keepalive_interval, terminal_type, notes, created_at, updated_at, jump_server_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(server.id.to_string())
     .bind(server.group_id.map(|id| id.to_string()))
@@ -79,6 +80,7 @@ pub(super) async fn insert_server(
     .bind(&server.notes)
     .bind(server.created_at)
     .bind(server.updated_at)
+    .bind(server.jump_server_id.map(|id| id.to_string()))
     .execute(&mut **tx)
     .await
     .map_err(db_error)?;
@@ -149,7 +151,7 @@ impl ServerRepository for SqliteServers {
         let result = sqlx::query(
             "UPDATE servers SET group_id = ?, name = ?, environment = ?, is_pinned = ?, hostname = ?, port = ?, username = ?, auth_method = ?,
                 identity_ref = ?, connect_timeout = ?, keepalive_interval = ?, terminal_type = ?, notes = ?,
-                updated_at = ?
+                updated_at = ?, jump_server_id = ?
              WHERE id = ?",
         )
         .bind(server.group_id.map(|id| id.to_string()))
@@ -166,6 +168,7 @@ impl ServerRepository for SqliteServers {
         .bind(&server.terminal_type)
         .bind(&server.notes)
         .bind(server.updated_at)
+        .bind(server.jump_server_id.map(|id| id.to_string()))
         .bind(server.id.to_string())
         .execute(&mut *tx)
         .await

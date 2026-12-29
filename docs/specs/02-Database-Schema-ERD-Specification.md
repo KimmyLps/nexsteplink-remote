@@ -462,6 +462,16 @@ CREATE INDEX idx_sync_pairs_server ON sync_pairs(server_id);
 
 No passwords, and no state of what is running: a tunnel or a sync that was on when the app closed is off when it opens, unless the tunnel has `start_with_app`.
 
+### 6.12 Jump Servers (v1.x)
+
+```sql
+ALTER TABLE servers ADD COLUMN jump_server_id TEXT
+  REFERENCES servers(id) DEFERRABLE INITIALLY DEFERRED;
+CREATE INDEX idx_servers_jump ON servers(jump_server_id);
+```
+
+The saved server that this one is reached through, or `NULL` for a direct connection. The use case refuses circles and more than 8 jumps, and refuses to delete a server that others go through.
+
 ## 7. Table Inventory and Module Ownership
 
 | Table | Owning module | Release |

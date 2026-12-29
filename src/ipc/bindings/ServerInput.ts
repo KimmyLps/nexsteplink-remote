@@ -2,6 +2,11 @@
 import type { AuthMethod } from "./AuthMethod";
 import type { Environment } from "./Environment";
 import type { GroupId } from "./GroupId";
+import type { ServerId } from "./ServerId";
 import type { TagId } from "./TagId";
 
-export type ServerInput = { groupId: GroupId | null, name: string, environment: Environment, isPinned: boolean, hostname: string, port: number, username: string, authMethod: AuthMethod, identityPath: string | null, connectTimeout: number, keepaliveInterval: number, terminalType: string, notes: string | null, tagIds: Array<TagId>, };
+export type ServerInput = { groupId: GroupId | null, name: string, environment: Environment, isPinned: boolean, hostname: string, port: number, username: string, authMethod: AuthMethod, identityPath: string | null, 
+/**
+ * The saved server this one is reached through.
+ */
+jumpServerId: ServerId | null, connectTimeout: number, keepaliveInterval: number, terminalType: string, notes: string | null, tagIds: Array<TagId>, };

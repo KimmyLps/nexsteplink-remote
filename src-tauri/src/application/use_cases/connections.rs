@@ -10,7 +10,7 @@ use crate::{
         ids::*,
         now_ms,
         secret::Secret,
-        server::{AuthMethod, ServerProfile},
+        server::{AuthMethod, MAX_JUMPS, ServerProfile},
     },
     error::{AppError, AppResult, CredentialKind, ErrorCode, ErrorDetails},
     events::{AuthPromptEvent, ConnectionStateChanged, EventBody, EventBus, PromptField},
@@ -41,6 +41,8 @@ pub struct OpenRequest {
     pub attempt_id: AttemptId,
     /// Typed just now by the user; otherwise the vault is used.
     pub secret: Option<Secret>,
+    /// The jump server the secret is for. Missing when it is for the server itself.
+    pub secret_for: Option<ServerId>,
     pub remember: bool,
 }
 
@@ -85,6 +87,8 @@ pub struct ManagedConnection {
     pub server: ServerProfile,
     pub transport: Arc<dyn SshTransport>,
     host_key: PresentedKey,
+    /// Kept open for as long as this connection, which runs inside it.
+    via: Option<Arc<ManagedConnection>>,
     history_id: HistoryId,
     history: Arc<dyn HistoryRepository>,
     reporter: Arc<StateReporter>,
@@ -95,9 +99,11 @@ impl Drop for ManagedConnection {
     fn drop(&mut self) {
         let (transport, history) = (self.transport.clone(), self.history.clone());
         let (reporter, history_id) = (self.reporter.clone(), self.history_id);
+        let via = self.via.take();
         self.lifecycle.spawn(async move {
             let _ = reporter.advance(ConnectionState::Closing);
             transport.close().await;
+            drop(via);
             let _ = reporter.advance(ConnectionState::Closed);
             if let Err(error) = history
                 .finish(history_id, HistoryStatus::Disconnected, now_ms())
@@ -174,6 +180,7 @@ impl ConnectionService {
             server_id,
             attempt_id: AttemptId::new(),
             secret: None,
+            secret_for: None,
             remember: false,
         };
         self.acquire_as(request, true).await
@@ -191,7 +198,7 @@ impl ConnectionService {
         let result = tokio::select! {
             biased;
             () = cancel.cancelled() => Err(AppError::cancelled()),
-            result = self.acquire_shared(request, quiet) => result,
+            result = self.acquire_shared(request, quiet, 0) => result,
         };
         lock(&self.attempts).remove(&attempt_id);
         result
@@ -208,6 +215,7 @@ impl ConnectionService {
         self: &Arc<Self>,
         request: OpenRequest,
         quiet: bool,
+        jumps: usize,
     ) -> AppResult<Arc<ManagedConnection>> {
         let server = self.servers.get(request.server_id).await?;
         let slot = {
@@ -230,20 +238,71 @@ impl ConnectionService {
         {
             return Ok(existing);
         }
-        let connection = self.connect(server, request, quiet).await?;
+        let via = self.jump(&server, &request, quiet, jumps).await?;
+        let connection = self.connect(server, request, quiet, via.clone()).await;
+        if let (Err(error), Some(via)) = (&connection, via)
+            && (asks(error) || error.code == ErrorCode::SshAuthFailed)
+        {
+            self.keep_for_answer(via);
+        }
+        let connection = connection?;
         *held = Arc::downgrade(&connection);
         Ok(connection)
     }
 
+    /// Connects to the server that this one is reached through, if there is one.
+    async fn jump(
+        self: &Arc<Self>,
+        server: &ServerProfile,
+        request: &OpenRequest,
+        quiet: bool,
+        jumps: usize,
+    ) -> AppResult<Option<Arc<ManagedConnection>>> {
+        let Some(jump) = server.jump_server_id else {
+            return Ok(None);
+        };
+        if jumps == MAX_JUMPS {
+            return Err(AppError::validation(format!(
+                "A server can be reached through up to {MAX_JUMPS} others."
+            )));
+        }
+        let request = OpenRequest {
+            server_id: jump,
+            attempt_id: request.attempt_id,
+            secret: request.secret.clone(),
+            secret_for: request.secret_for.or(Some(request.server_id)),
+            remember: request.remember,
+        };
+        let opening = Box::pin(self.acquire_shared(request, quiet, jumps + 1));
+        let connection = opening.await.map_err(|mut error| {
+            error.jump_server_id.get_or_insert(jump);
+            error
+        })?;
+        Ok(Some(connection))
+    }
+
+    /// The user is about to be asked something about the server behind this one. Without this,
+    /// the way there would close, and a password typed for it would have to be typed again.
+    fn keep_for_answer(&self, via: Arc<ManagedConnection>) {
+        let (stop, wait) = (self.lifecycle.child_token(), self.prompt_timeout);
+        self.lifecycle.spawn(async move {
+            let _ = tokio::time::timeout(wait, stop.cancelled()).await;
+            drop(via);
+        });
+    }
+
     async fn still_trusted(&self, connection: &ManagedConnection) -> AppResult<bool> {
-        let records = self
-            .trust
-            .find(&connection.server.hostname, connection.server.port)
-            .await?;
-        Ok(matches!(
-            evaluate(&records, &connection.host_key),
-            TrustDecision::Trusted { .. }
-        ))
+        let mut next = Some(connection);
+        while let Some(connection) = next {
+            let server = &connection.server;
+            let records = self.trust.find(&server.hostname, server.port).await?;
+            let decision = evaluate(&records, &connection.host_key);
+            if !matches!(decision, TrustDecision::Trusted { .. }) {
+                return Ok(false);
+            }
+            next = connection.via.as_deref();
+        }
+        Ok(true)
     }
 
     async fn connect(
@@ -251,8 +310,11 @@ impl ConnectionService {
         server: ServerProfile,
         request: OpenRequest,
         quiet: bool,
+        via: Option<Arc<ManagedConnection>>,
     ) -> AppResult<Arc<ManagedConnection>> {
-        let auth = self.auth_material(&server, request.secret.clone()).await?;
+        let is_for_this = request.secret_for.is_none_or(|id| id == server.id);
+        let typed = request.secret.filter(|_| is_for_this);
+        let auth = self.auth_material(&server, typed.clone()).await?;
         let known = self.trust.find(&server.hostname, server.port).await?;
         let _permit = self
             .handshakes
@@ -295,6 +357,7 @@ impl ConnectionService {
                         .filter(|record| record.status == TrustStatus::Trusted)
                         .map(|record| record.key.algorithm)
                         .collect(),
+                    via: via.as_ref().map(|via| via.transport.clone()),
                 },
                 observer.clone(),
             )
@@ -306,11 +369,7 @@ impl ConnectionService {
             Err(error) => {
                 let _ = reporter.advance(ConnectionState::Failed { code: error.code });
                 // Asking the user something isn't a failed connection.
-                let asks = matches!(
-                    error.code,
-                    ErrorCode::SshCredentialRequired | ErrorCode::SshHostKeyUnknown
-                );
-                if !asks && !quiet {
+                if !asks(&error) && !quiet {
                     self.record(HistoryEntry {
                         ended_at: Some(now_ms().max(record.started_at)),
                         error_code: Some(error.code.as_string()),
@@ -336,6 +395,7 @@ impl ConnectionService {
             id: ConnectionId::new(),
             transport,
             host_key,
+            via,
             history_id: history.id,
             history: self.history.clone(),
             reporter,
@@ -343,7 +403,7 @@ impl ConnectionService {
             server,
         });
         self.record(history).await;
-        if let (Some(secret), true) = (&request.secret, request.remember) {
+        if let (Some(secret), true) = (&typed, request.remember) {
             self.remember(&connection.server, secret).await;
         }
         Ok(connection)
@@ -440,6 +500,13 @@ impl ConnectionService {
                 )
             })
     }
+}
+
+fn asks(error: &AppError) -> bool {
+    matches!(
+        error.code,
+        ErrorCode::SshCredentialRequired | ErrorCode::SshHostKeyUnknown
+    )
 }
 
 fn entry(server_id: ServerId, status: HistoryStatus, started_at: i64) -> HistoryEntry {

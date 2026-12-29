@@ -34,6 +34,8 @@ pub struct ConnectRequest {
     pub keepalive: Duration,
     /// Host key algorithms already trusted for this host, to be negotiated first.
     pub known_algorithms: Vec<String>,
+    /// The jump server to go through. It also looks up the hostname.
+    pub via: Option<Arc<dyn SshTransport>>,
 }
 
 /// Callbacks made while connecting.

@@ -24,6 +24,8 @@ pub struct FoundServer {
     pub folder: Vec<String>,
     pub command: Option<String>,
     pub tunnels: Vec<TunnelRoute>,
+    /// The place in the list of the server this one is reached through.
+    pub jump: Option<usize>,
     pub obstacle: Option<ImportObstacle>,
 }
 
@@ -32,7 +34,7 @@ pub struct FoundServer {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum ImportObstacle {
-    /// Reached through another server.
+    /// Reached through another server, which can't be used itself.
     JumpHost,
     /// Reached through a program or proxy on this computer.
     Proxy,
@@ -200,7 +202,111 @@ pub fn parse_ssh_config(text: &str, include: &mut dyn FnMut(&str) -> Vec<String>
         }
         found.servers.append(&mut added);
     }
+    // Servers that are only named as a jump server join the list, and may have one themselves.
+    let mut index = 0;
+    while index < found.servers.len() {
+        let server = &found.servers[index];
+        if server.jump.is_none()
+            && let Some(way) = way_to(&server.name, &blocks)
+        {
+            let hops = way.split(',').map(|hop| jump_host(hop, &blocks));
+            match hops.collect() {
+                Some(hops) => link_jumps(&mut found.servers, index, hops),
+                None => found.servers[index].obstacle = Some(ImportObstacle::JumpHost),
+            }
+        }
+        index += 1;
+    }
     found
+}
+
+/// The first value given for a setting by the blocks that apply to a host.
+fn setting<'a>(name: &str, blocks: &'a [Block], keyword: &str) -> Option<&'a Vec<String>> {
+    let applying = blocks.iter().filter(|block| block.applies_to(name));
+    let mut options = applying.flat_map(|block| &block.options);
+    options
+        .find(|(key, _)| key == keyword)
+        .map(|(_, values)| values)
+}
+
+/// `ProxyJump`, or the same thing said with `ProxyCommand ssh -W %h:%p host`.
+fn way_to(name: &str, blocks: &[Block]) -> Option<String> {
+    if let Some(way) = setting(name, blocks, "proxyjump").and_then(|values| values.first()) {
+        return Some(way.clone()).filter(|way| !way.eq_ignore_ascii_case("none"));
+    }
+    let mut words = setting(name, blocks, "proxycommand")?.iter();
+    let program = words.next()?.rsplit(['/', '\\']).next()?;
+    if !matches!(program, "ssh" | "ssh.exe") {
+        return None;
+    }
+    let (mut host, mut user, mut port, mut forwards) = (None, None, None, false);
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "-W" => forwards = matches!(words.next()?.as_str(), "%h:%p" | "[%h]:%p"),
+            "-l" => user = words.next(),
+            "-p" => port = words.next(),
+            "-q" | "-x" | "-a" | "-T" => {}
+            _ if !word.starts_with('-') && host.is_none() => host = Some(word),
+            _ => return None,
+        }
+    }
+    let user = user.map(|user| format!("{user}@")).unwrap_or_default();
+    let port = port.map(|port| format!(":{port}")).unwrap_or_default();
+    host.filter(|_| forwards)
+        .map(|host| format!("{user}{host}{port}"))
+}
+
+/// `[ssh://][user@]host[:port]`, with the settings the file has for that host.
+fn jump_host(text: &str, blocks: &[Block]) -> Option<FoundServer> {
+    let text = text.trim();
+    let text = text.strip_prefix("ssh://").unwrap_or(text);
+    let (user, address) = match text.rsplit_once('@') {
+        Some((user, address)) => (Some(user), address),
+        None => (None, text),
+    };
+    let (host, port) = match address.rsplit_once(':') {
+        Some((host, port)) if !host.contains(':') || host.ends_with(']') => (host, Some(port)),
+        _ => (address, None),
+    };
+    let host = host.trim_matches(['[', ']']);
+    if host.is_empty() || host.contains('%') {
+        return None;
+    }
+    let mut server = resolve(host, blocks);
+    if let Some(port) = port {
+        server.port = port.parse().ok().filter(|&port| port > 0)?;
+    }
+    if let Some(user) = user {
+        server.username = Some(user.to_owned());
+    }
+    Some(server)
+}
+
+/// Connects `index` to its last hop, that one to the hop before it, and so on. A hop that is
+/// already in the list is used as it is there.
+fn link_jumps(servers: &mut Vec<FoundServer>, index: usize, hops: Vec<FoundServer>) {
+    let mut previous = None;
+    for hop in hops {
+        let same = |other: &FoundServer| {
+            (&other.hostname, other.port, &other.username)
+                == (&hop.hostname, hop.port, &hop.username)
+        };
+        // `Host *` may name a jump server that it applies to as well.
+        if previous.is_none() && same(&servers[index]) {
+            return;
+        }
+        let known = servers
+            .iter()
+            .position(|other| same(other) && (previous.is_none() || other.jump == previous));
+        previous = Some(known.unwrap_or_else(|| {
+            servers.push(FoundServer {
+                jump: previous,
+                ..hop
+            });
+            servers.len() - 1
+        }));
+    }
+    servers[index].jump = previous;
 }
 
 struct ConfigReader<'a> {
@@ -329,9 +435,10 @@ fn resolve(name: &str, blocks: &[Block]) -> FoundServer {
     }
     let obstacle = if port.is_none() {
         Some(ImportObstacle::InvalidAddress)
-    } else if set("proxyjump").is_some() {
-        Some(ImportObstacle::JumpHost)
-    } else if set("proxycommand").is_some() {
+    } else if set("proxyjump").is_none()
+        && set("proxycommand").is_some()
+        && way_to(name, blocks).is_none()
+    {
         Some(ImportObstacle::Proxy)
     } else {
         None
@@ -349,6 +456,7 @@ fn resolve(name: &str, blocks: &[Block]) -> FoundServer {
             .filter(|command| !command.is_empty() && !command.contains('%'))
             .cloned(),
         tunnels,
+        jump: None,
         obstacle,
     }
 }
@@ -414,7 +522,11 @@ pub fn parse_mobaxterm(text: &str) -> Found {
             }
             "ImgNum" => {}
             _ => match moba_session(name, value, folder) {
-                Ok(server) => found.servers.push(server),
+                Ok((server, gateways)) => {
+                    found.servers.push(server);
+                    let index = found.servers.len() - 1;
+                    link_jumps(&mut found.servers, index, gateways);
+                }
                 Err(reason) => found.skip(unescape_moba(name), reason),
             },
         }
@@ -422,7 +534,12 @@ pub fn parse_mobaxterm(text: &str) -> Found {
     found
 }
 
-fn moba_session(name: &str, value: &str, folder: &[String]) -> Result<FoundServer, SkipReason> {
+/// The session, and the gateways on the way to it from this computer.
+fn moba_session(
+    name: &str,
+    value: &str,
+    folder: &[String],
+) -> Result<(FoundServer, Vec<FoundServer>), SkipReason> {
     let settings = value.split('#').nth(2).ok_or(SkipReason::Unreadable)?;
     let fields: Vec<&str> = settings.split('%').collect();
     let field = |index: usize| {
@@ -439,33 +556,64 @@ fn moba_session(name: &str, value: &str, folder: &[String]) -> Result<FoundServe
         _ => return Err(SkipReason::Unreadable),
     }
     let hostname = unescape_moba(field(1).ok_or(SkipReason::Unreadable)?);
-    let port = field(2).map_or(Some(22), |port| port.parse().ok().filter(|&port| port > 0));
+    let read_port = |port: Option<&str>| {
+        port.map_or(Some(22), |port| port.parse().ok().filter(|&port| port > 0))
+    };
     // `<default>` and `[name]` stand for a user kept elsewhere in MobaXterm.
-    let username = field(3)
-        .filter(|user| !user.starts_with(['<', '[']))
-        .map(unescape_moba);
+    let read_user = |user: Option<&str>| {
+        user.filter(|user| !user.is_empty() && !user.starts_with(['<', '[']))
+            .map(unescape_moba)
+    };
+    let port = read_port(field(2));
+    // Several gateways are kept side by side in each field.
+    let part = |index: usize, nth: usize| {
+        let mut parts = field(index)?.split("__PIPE__");
+        parts
+            .nth(nth)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+    };
+    let count = field(8).map_or(0, |hosts| hosts.split("__PIPE__").count());
+    let gateways: Option<Vec<FoundServer>> = (0..count)
+        .map(|nth| {
+            let hostname = unescape_moba(part(8, nth)?);
+            let identity_file = part(15, nth).map(unescape_moba);
+            Some(FoundServer {
+                name: hostname.clone(),
+                hostname,
+                port: read_port(part(9, nth))?,
+                username: read_user(part(10, nth)),
+                auth_method: identity_file.as_ref().map(|_| AuthMethod::PrivateKey),
+                identity_file,
+                folder: folder.to_vec(),
+                ..FoundServer::default()
+            })
+        })
+        .collect();
     let identity_file = field(14).map(unescape_moba);
     let proxied = field(19).is_some_and(|kind| !matches!(kind, "0" | "-1"));
-    Ok(FoundServer {
+    let server = FoundServer {
         name: unescape_moba(name),
         hostname,
         port: port.unwrap_or(22),
-        username,
+        username: read_user(field(3)),
         auth_method: identity_file.as_ref().map(|_| AuthMethod::PrivateKey),
         identity_file,
         folder: folder.to_vec(),
         command: field(7).map(unescape_moba),
         tunnels: vec![],
+        jump: None,
         obstacle: if port.is_none() {
             Some(ImportObstacle::InvalidAddress)
-        } else if field(8).is_some() {
+        } else if gateways.is_none() {
             Some(ImportObstacle::JumpHost)
         } else if proxied {
             Some(ImportObstacle::Proxy)
         } else {
             None
         },
-    })
+    };
+    Ok((server, gateways.unwrap_or_default()))
 }
 
 /// MobaXterm spells out the characters its format uses.
@@ -559,12 +707,41 @@ mod tests {
         assert_eq!(
             obstacles,
             [
-                Some(ImportObstacle::JumpHost),
+                None,
                 Some(ImportObstacle::Proxy),
                 None,
                 Some(ImportObstacle::InvalidAddress),
             ]
         );
+    }
+
+    #[test]
+    fn jump_servers_are_linked_and_added_when_only_named() {
+        let found = ssh(
+            "Host db\n  ProxyJump kim@gate:2200\nHost app\n  ProxyCommand ssh -q -W %h:%p gate2\n\
+             Host deep\n  ProxyJump gate2,mid\nHost gate2\n  HostName 10.0.0.2\n\
+             Host nc\n  ProxyCommand ssh gate2 nc %h %p\nHost bad\n  ProxyJump a:x\n\
+             Host * !gate2\n  User all\nHost z\n  ProxyJump z\n",
+        );
+        let place = |name: &str| found.servers.iter().position(|s| s.name == name).unwrap();
+        let way = |name: &str| {
+            let (mut names, mut next) = (vec![], found.servers[place(name)].jump);
+            while let Some(jump) = next {
+                names.push(found.servers[jump].name.as_str());
+                next = found.servers[jump].jump;
+            }
+            names
+        };
+        assert_eq!(way("db"), ["gate"]);
+        let gate = &found.servers[place("gate")];
+        assert_eq!((gate.username.as_deref(), gate.port), (Some("kim"), 2200));
+        assert_eq!(way("app"), ["gate2"]);
+        assert_eq!(way("deep"), ["mid", "gate2"]);
+        assert_eq!(way("z"), [""; 0]);
+        let obstacle = |name| found.servers[place(name)].obstacle;
+        assert_eq!(obstacle("nc"), Some(ImportObstacle::Proxy));
+        assert_eq!(obstacle("bad"), Some(ImportObstacle::JumpHost));
+        assert_eq!(obstacle("deep"), None);
     }
 
     #[test]
@@ -621,7 +798,7 @@ mod tests {
         )
         .replace('\n', "\r\n");
         let found = parse_mobaxterm(&text);
-        let [plain, web, inner] = &found.servers[..] else {
+        let [plain, web, inner, gate] = &found.servers[..] else {
             panic!("{found:?}")
         };
         assert_eq!((plain.username.as_deref(), plain.folder.len()), (None, 0));
@@ -632,7 +809,11 @@ mod tests {
             web.identity_file.as_deref(),
             Some(r"_CurrentDrive_:\k\id.ppk")
         );
-        assert_eq!(inner.obstacle, Some(ImportObstacle::JumpHost));
+        assert_eq!((inner.obstacle, inner.jump), (None, Some(3)));
+        assert_eq!(
+            (gate.hostname.as_str(), gate.port, &gate.username),
+            ("gate.example.com", 22, &None)
+        );
         let skipped: Vec<_> = found
             .skipped
             .iter()

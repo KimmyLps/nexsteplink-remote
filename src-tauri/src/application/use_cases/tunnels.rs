@@ -161,6 +161,7 @@ impl TunnelService {
             server_id: tunnel.content.server_id,
             attempt_id: request.attempt_id,
             secret: request.secret,
+            secret_for: None,
             remember: request.remember,
         };
         let opened = async {
