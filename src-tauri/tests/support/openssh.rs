@@ -46,6 +46,12 @@ fn spawn(dir: &Path, port: u16) -> Child {
         "PidFile=none".into(),
         "PermitRootLogin=yes".into(),
         "Subsystem=sftp internal-sftp".into(),
+        // Programs that a test puts there are found before the real ones.
+        format!(
+            "SetEnv=PATH={}:{}",
+            dir.join("bin").display(),
+            std::env::var("PATH").unwrap()
+        ),
     ] {
         command.args(["-o", &option]);
     }

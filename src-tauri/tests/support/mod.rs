@@ -15,7 +15,9 @@ use nex_remote_lib::{
     },
     error::{AppError, AppResult, ErrorCode, ErrorDetails},
     events::{AppEvent, EventBody, Subscription},
-    infrastructure::{platform::local_shell::NativeShell, ssh::RusshConnector},
+    infrastructure::{
+        platform::local_shell::NativeShell, rancher::HttpsRancher, ssh::RusshConnector,
+    },
 };
 use std::{
     collections::HashMap,
@@ -103,6 +105,7 @@ impl TestApp {
                 username: "local-user".into(),
                 decode: |bytes| String::from_utf8_lossy(bytes).into_owned(),
             },
+            rancher: Arc::new(HttpsRancher::default()),
         };
         let state = Arc::new(
             AppState::start(&dir.path().join("data"), adapters, config)

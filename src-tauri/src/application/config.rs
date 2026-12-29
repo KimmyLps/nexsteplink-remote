@@ -13,6 +13,9 @@ pub struct CoreConfig {
     pub terminal_resume_bytes: usize,
     pub prompt_timeout: Duration,
     pub shutdown_timeout: Duration,
+    pub rollout_poll: Duration,
+    /// How long new pods must run before a change of version counts as done.
+    pub rollout_settle: Duration,
 }
 
 impl Default for CoreConfig {
@@ -26,6 +29,8 @@ impl Default for CoreConfig {
             terminal_resume_bytes: 512 * 1024,
             prompt_timeout: Duration::from_secs(120),
             shutdown_timeout: Duration::from_secs(5),
+            rollout_poll: Duration::from_secs(2),
+            rollout_settle: Duration::from_secs(10),
         }
     }
 }

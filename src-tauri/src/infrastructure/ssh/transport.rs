@@ -71,6 +71,20 @@ impl RusshTransport {
         self.forwards.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// A channel whose input is read by the server's `sh`.
+    async fn open_script(&self) -> AppResult<Channel<Msg>> {
+        let mut channel = self.within(self.handle.channel_open_session()).await?;
+        self.within(channel.exec(true, "/bin/sh")).await?;
+        let refused = || {
+            AppError::new(
+                ErrorCode::SshProtocol,
+                "This account isn't allowed to run commands.",
+            )
+        };
+        self.accepted(&mut channel, refused).await?;
+        Ok(channel)
+    }
+
     /// Waits for the server to accept or refuse the last channel request.
     async fn accepted(
         &self,
@@ -93,6 +107,17 @@ impl RusshTransport {
     }
 }
 
+fn shell(reader: ChannelReadHalf, writer: ChannelWriteHalf<Msg>) -> Shell {
+    Shell {
+        reader: Box::new(Reader {
+            channel: reader,
+            received: Vec::new(),
+            taken: 0,
+        }),
+        writer: Arc::new(Writer(writer)),
+    }
+}
+
 #[async_trait]
 impl SshTransport for RusshTransport {
     async fn open_shell(&self, terminal_type: &str, size: TerminalSize) -> AppResult<Shell> {
@@ -110,14 +135,7 @@ impl SshTransport for RusshTransport {
         self.within(channel.request_shell(true)).await?;
         self.accepted(&mut channel, refused).await?;
         let (reader, writer) = channel.split();
-        Ok(Shell {
-            reader: Box::new(Reader {
-                channel: reader,
-                received: Vec::new(),
-                taken: 0,
-            }),
-            writer: Arc::new(Writer(writer)),
-        })
+        Ok(shell(reader, writer))
     }
 
     async fn open_files(&self) -> AppResult<Arc<dyn RemoteFiles>> {
@@ -136,15 +154,7 @@ impl SshTransport for RusshTransport {
     }
 
     async fn run_script(&self, script: &str, timeout: Duration) -> AppResult<String> {
-        let mut channel = self.within(self.handle.channel_open_session()).await?;
-        self.within(channel.exec(true, "/bin/sh")).await?;
-        let refused = || {
-            AppError::new(
-                ErrorCode::SshProtocol,
-                "This account isn't allowed to run commands.",
-            )
-        };
-        self.accepted(&mut channel, refused).await?;
+        let mut channel = self.open_script().await?;
         let work = async {
             // A server without `sh` closes the channel before reading any of this.
             let _ = channel.data(script.as_bytes()).await;
@@ -176,6 +186,17 @@ impl SshTransport for RusshTransport {
             .unwrap_or_else(|_| Err(timed_out()));
         let _ = tokio::time::timeout(CLOSE_TIMEOUT, channel.close()).await;
         result
+    }
+
+    async fn start_script(&self, script: &str) -> AppResult<Shell> {
+        let channel = self.open_script().await?;
+        let (reader, writer) = channel.split();
+        // A server without `sh` closes the channel before reading any of this.
+        let _ = self
+            .within(writer.data_bytes(script.as_bytes().to_vec()))
+            .await;
+        let _ = self.within(writer.eof()).await;
+        Ok(shell(reader, writer))
     }
 
     async fn connect_to(&self, host: &str, port: u16) -> AppResult<TunnelStream> {

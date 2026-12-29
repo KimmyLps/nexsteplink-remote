@@ -7,6 +7,8 @@ pub use bus::{BroadcastBus, Subscription};
 use crate::domain::{
     connection::ConnectionState,
     ids::{AttemptId, EventId, PromptId, ServerId, SessionId},
+    rancher::Rollout,
+    release::ReleaseRun,
     session::SessionView,
     sync::SyncRun,
     transfer::TransferJob,
@@ -33,6 +35,11 @@ pub enum EventBody {
     TunnelUpdated(TunnelStatus),
     #[serde(rename = "sync.updated")]
     SyncUpdated(SyncRun),
+    #[serde(rename = "rollout.updated")]
+    RolloutUpdated(Rollout),
+    /// Says where a run is. Its output is asked for separately.
+    #[serde(rename = "release.updated")]
+    ReleaseUpdated(Box<ReleaseRun>),
     /// The listener fell behind and must query current state again.
     #[serde(rename = "events.missed")]
     EventsMissed,
