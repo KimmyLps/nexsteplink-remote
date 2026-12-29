@@ -7,7 +7,11 @@ export type SyncPair = { id: SyncPairId,
 /**
  * For display only. It changes only through a native dialog.
  */
-localPath: string, lastSyncedAt: number | null, serverId: ServerId, name: string, remotePath: string, 
+localPath: string, lastSyncedAt: number | null, serverId: ServerId, name: string, 
+/**
+ * Absolute, or below the user's home when it starts with `~/`.
+ */
+remotePath: string, 
 /**
  * Upload makes the server like this computer; download is the other way round.
  */

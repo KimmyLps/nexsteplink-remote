@@ -1,4 +1,4 @@
-import { Folder, Plus, SquareTerminal, Tag, X } from "lucide-react";
+import { Download, Folder, Plus, SquareTerminal, Tag, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Environment } from "../ipc/bindings/Environment";
 import { summarise } from "../lib/activity";
@@ -48,10 +48,14 @@ export function ServersPage() {
               "Paste the ssh command you already use and Nex Remote fills in the details, or open a terminal on this computer to try it out.",
             )}
           </p>
-          <div className="row">
+          <div className="row" style={{ flexWrap: "wrap" }}>
             <button className="btn pri" onClick={addServer}>
               <Plus size={15} />
               {t("เพิ่มเซิร์ฟเวอร์", "Add server")}
+            </button>
+            <button className="btn" onClick={() => set({ screen: "import" })}>
+              <Download size={15} />
+              {t("นำเข้าจาก ssh config หรือ MobaXterm", "Import from ssh config or MobaXterm")}
             </button>
             <button className="btn" onClick={() => openServer(null)}>
               <SquareTerminal size={15} />
@@ -71,6 +75,10 @@ export function ServersPage() {
           <button className="btn" onClick={() => set({ dialog: { kind: "group", group: null, parentId: null } })}>
             <Folder size={15} />
             {t("สร้างกลุ่ม", "New group")}
+          </button>
+          <button className="btn" onClick={() => set({ screen: "import" })}>
+            <Download size={15} />
+            {t("นำเข้า", "Import")}
           </button>
           <button className="btn" onClick={addServer}>
             <Plus size={15} />

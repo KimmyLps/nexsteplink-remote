@@ -164,7 +164,7 @@ impl TunnelService {
             remember: request.remember,
         };
         let opened = async {
-            let entrance = entrance(&tunnel).await?;
+            let entrance = self.entrance(&tunnel).await?;
             let connection = self.connections.acquire(open).await?;
             let incoming = incoming(&tunnel, &connection).await?;
             Ok::<_, AppError>((entrance, connection, incoming))
@@ -212,9 +212,46 @@ impl TunnelService {
             let Ok(Some(cancel)) = self.begin(&tunnel) else {
                 continue;
             };
-            match entrance(&tunnel).await {
+            match self.entrance(&tunnel).await {
                 Ok(entrance) => self.keep(tunnel, entrance, None, cancel),
                 Err(error) => self.fail(tunnel.id, &cancel, error),
+            }
+        }
+    }
+
+    async fn entrance(&self, tunnel: &Tunnel) -> AppResult<Entrance> {
+        let route = &tunnel.content.route;
+        if route.kind == TunnelKind::Remote {
+            return Ok(Entrance::Server);
+        }
+        let address = (Ipv4Addr::LOCALHOST, route.listen_port);
+        let mut bound = TcpListener::bind(address).await;
+        // The same tunnel may have been stopped just now and still be letting go of its port.
+        for _ in 0..4 {
+            if bound.is_ok() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            bound = TcpListener::bind(address).await;
+        }
+        match bound {
+            Ok(listener) => Ok(Entrance::Here(listener)),
+            Err(error) => {
+                tracing::debug!(kind = ?error.kind(), "tunnel port unavailable");
+                let message = "Another program on this computer already uses this port.";
+                let error = AppError::new(ErrorCode::TunnelPortInUse, message);
+                let saved = self.repository.list().await.unwrap_or_default();
+                let ports = saved
+                    .iter()
+                    .filter(|other| {
+                        other.id != tunnel.id && other.content.route.kind != TunnelKind::Remote
+                    })
+                    .map(|other| other.content.route.listen_port)
+                    .collect::<Vec<_>>();
+                Err(match free_port(route.listen_port, &ports).await {
+                    Some(port) => error.with_details(ErrorDetails::FreePort { port }),
+                    None => error,
+                })
             }
         }
     }
@@ -432,39 +469,10 @@ fn off(id: TunnelId) -> TunnelStatus {
     }
 }
 
-async fn entrance(tunnel: &Tunnel) -> AppResult<Entrance> {
-    let route = &tunnel.content.route;
-    if route.kind == TunnelKind::Remote {
-        return Ok(Entrance::Server);
-    }
-    let address = (Ipv4Addr::LOCALHOST, route.listen_port);
-    let mut bound = TcpListener::bind(address).await;
-    // The same tunnel may have been stopped just now and still be letting go of its port.
-    for _ in 0..4 {
-        if bound.is_ok() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        bound = TcpListener::bind(address).await;
-    }
-    match bound {
-        Ok(listener) => Ok(Entrance::Here(listener)),
-        Err(error) => {
-            tracing::debug!(kind = ?error.kind(), "tunnel port unavailable");
-            let message = "Another program on this computer already uses this port.";
-            let error = AppError::new(ErrorCode::TunnelPortInUse, message);
-            Err(match free_port(route.listen_port).await {
-                Some(port) => error.with_details(ErrorDetails::FreePort { port }),
-                None => error,
-            })
-        }
-    }
-}
-
-/// The next port up that a program without special rights can use.
-async fn free_port(taken: u16) -> Option<u16> {
+/// The next port up that a program without special rights can use and no other tunnel has.
+async fn free_port(taken: u16, saved: &[u16]) -> Option<u16> {
     for port in (taken.max(1023).checked_add(1)?..=u16::MAX).take(100) {
-        if TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await.is_ok() {
+        if !saved.contains(&port) && TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await.is_ok() {
             return Some(port);
         }
     }

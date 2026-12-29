@@ -14,7 +14,7 @@ export interface BlockOptions {
   showResults: boolean;
   colorCommands: boolean;
   /** Labels of the two buttons beside a command. */
-  labels: { copy: string; insert: string };
+  labels: { copy: string; insert: string; auto: string; autoDetail: string };
 }
 
 interface BlockEvents {
@@ -40,6 +40,8 @@ interface Block {
   milliseconds: number | null;
   /** What the shell reported: 0 for success, below 0 for a failure without a code. */
   code: number | null;
+  /** One of the commands the server runs on connecting. */
+  isAuto: boolean;
   /** Rows after the command's first line that belong to it, such as in a loop typed line by line. */
   moreRows: number;
 }
@@ -56,10 +58,11 @@ export const KIND_CLASSES: Record<Kind, string> = {
   operator: "d",
   "": "",
 };
-/** Lucide's "copy" and "corner-down-left". */
+/** From Lucide. */
 const ICONS = {
   copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   insert: '<path d="M20 4v7a4 4 0 0 1-4 4H4"/><path d="m9 10-5 5 5 5"/>',
+  play: '<polygon points="6 3 20 12 6 21 6 3"/>',
   branch: '<path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>',
 };
 
@@ -132,9 +135,11 @@ export class Blocks {
     this.draw();
   }
 
-  /** The command was sent without a key press. */
-  entered(): void {
+  /** The command was sent without a key press. `isAuto` when nobody asked for it just now. */
+  entered(isAuto = false): void {
     this.typed("\r");
+    const last = this.blocks.at(-1);
+    if (isAuto && last?.status === "running") last.isAuto = true;
   }
 
   /** The shell is gone. What it ran keeps its marks. */
@@ -312,6 +317,7 @@ export class Blocks {
       milliseconds: null,
       code: null,
       moreRows: 0,
+      isAuto: false,
     };
     this.blocks.push(block);
     this.remove(this.blocks.slice(0, -MAX_BLOCKS));
@@ -585,7 +591,7 @@ export class Blocks {
       this.useTerminalFont(head);
       if (isHeld) head.append(this.heldLine(block));
       if (isActive) head.append(this.buttons(block, isSelected));
-      else if (showTimes) head.append(this.times(block, code, isHeld));
+      else if (showTimes || block.isAuto) head.append(this.times(block, code, isHeld));
       this.layer!.append(bar, head);
       shown = { bar, head, key };
       this.drawn.set(block, shown);
@@ -603,7 +609,14 @@ export class Blocks {
 
   private times(block: Block, code: number | null, isHeld: boolean): HTMLElement {
     const label = element("span", "btimes");
-    if (block.status !== "done") return label;
+    if (block.isAuto) {
+      const auto = element("span", "auto");
+      auto.title = this.options.labels.autoDetail;
+      auto.innerHTML = icon("play", 11);
+      auto.append(this.options.labels.auto);
+      label.append(auto);
+    }
+    if (block.status !== "done" || !this.options.showTimes) return label;
     if (code !== null) label.append(element("span", code === 0 ? "ok" : "err", code === 0 ? "✓" : code < 0 ? "✕" : `✕ ${code}`));
     if (block.milliseconds !== null) label.append(element("span", "", formatDuration(block.milliseconds)), element("span", "", block.clock));
     // The command itself matters more than its time.

@@ -5,6 +5,7 @@ import { get, set, useStore, useText } from "../state/store";
 import { configureTerminals, terminals } from "../terminal/terminals";
 import { CredentialsPage } from "./CredentialsPage";
 import { Dialogs } from "./Dialogs";
+import { ImportPage } from "./ImportPage";
 import { LookPage } from "./LookPage";
 import { MonitorPage } from "./MonitorPage";
 import { Palette } from "./Palette";
@@ -12,6 +13,8 @@ import { ServersPage } from "./ServersPage";
 import { SettingsPage } from "./SettingsPage";
 import { Sidebar, StatusBar, TopBar } from "./Shell";
 import { SnippetsPage } from "./SnippetsPage";
+import { SyncPage } from "./SyncPage";
+import { TunnelsPage } from "./TunnelsPage";
 import { Workspace } from "./Workspace";
 
 /** Handles the shortcuts that work everywhere, terminals included. */
@@ -78,6 +81,9 @@ export function App() {
           {loaded && screen === "servers" && <ServersPage />}
           {loaded && screen === "tabs" && <Workspace />}
           {loaded && screen === "snippets" && <SnippetsPage />}
+          {loaded && screen === "import" && <ImportPage />}
+          {loaded && screen === "tunnels" && <TunnelsPage />}
+          {loaded && screen === "sync" && <SyncPage />}
           {loaded && screen === "credentials" && <CredentialsPage />}
           {loaded && screen === "settings" && <SettingsPage />}
           {loaded && screen === "look" && <LookPage />}

@@ -78,7 +78,7 @@ fn load_key(path: PathBuf, passphrase: Option<Secret>) -> AppResult<PrivateKey> 
     }
     match keys::load_secret_key(&path, None) {
         Ok(key) => return Ok(key),
-        Err(keys::Error::KeyIsEncrypted) => {}
+        Err(error) if is_locked(&error) => {}
         Err(keys::Error::IO(_)) => {
             return Err(unreadable(
                 "The private key file can't be read. Check its permissions.",
@@ -93,6 +93,17 @@ fn load_key(path: PathBuf, passphrase: Option<Secret>) -> AppResult<PrivateKey> 
         error.message = "The passphrase doesn't unlock this private key.".to_owned();
         error
     })
+}
+
+/// PuTTY's own files (.ppk) say so in a type that the library doesn't share, only in words.
+fn is_locked(error: &keys::Error) -> bool {
+    match error {
+        keys::Error::KeyIsEncrypted => true,
+        keys::Error::SshKey(keys::ssh_key::Error::Ppk(error)) => {
+            error.to_string() == "private key is encrypted"
+        }
+        _ => false,
+    }
 }
 
 fn agent_unavailable() -> AppError {
@@ -273,4 +284,31 @@ async fn interactive(
         response = reply(timeout, respond).await?.map_err(ssh_error)?;
     }
     Ok(matches!(response, KeyboardInteractiveAuthResponse::Success))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Made for this test only, with the passphrase "secret words".
+    const PUTTY_KEYS: [&str; 2] = [
+        include_str!("testdata/locked-v2.ppk"),
+        include_str!("testdata/locked-v3.ppk"),
+    ];
+
+    #[test]
+    fn asks_for_the_passphrase_of_a_putty_key() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("key.ppk");
+        for text in PUTTY_KEYS {
+            std::fs::write(&path, text).unwrap();
+            for passphrase in [None, Some("wrong")] {
+                let secret = passphrase.map(|text| Secret::new(text.to_owned()));
+                let error = load_key(path.clone(), secret).unwrap_err();
+                assert_eq!(error.code, ErrorCode::SshCredentialRequired);
+            }
+            let secret = Secret::new("secret words".to_owned());
+            assert!(load_key(path.clone(), Some(secret)).is_ok());
+        }
+    }
 }

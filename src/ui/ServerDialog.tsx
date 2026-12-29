@@ -18,7 +18,7 @@ export function toInput(server: ServerView): ServerInput {
   return input;
 }
 
-function blank(): ServerInput {
+export function blank(): ServerInput {
   const { defaultPort, connectTimeout } = get().settings.connection;
   return {
     groupId: null,

@@ -11,6 +11,7 @@ import type { ServerGroup } from "../ipc/bindings/ServerGroup";
 import type { ServerTag } from "../ipc/bindings/ServerTag";
 import type { ServerView } from "../ipc/bindings/ServerView";
 import type { Snippet } from "../ipc/bindings/Snippet";
+import type { SyncComparison } from "../ipc/bindings/SyncComparison";
 import type { SyncPair } from "../ipc/bindings/SyncPair";
 import type { SyncRun } from "../ipc/bindings/SyncRun";
 import type { TransferJob } from "../ipc/bindings/TransferJob";
@@ -20,7 +21,7 @@ import { DEFAULT_FONT } from "../lib/fonts";
 import { groupPath } from "../lib/groups";
 import type { OnConnectRun } from "../terminal/onConnect";
 
-export type Screen = "servers" | "tabs" | "snippets" | "credentials" | "settings" | "look" | "monitor";
+export type Screen = "servers" | "tabs" | "import" | "snippets" | "tunnels" | "sync" | "credentials" | "settings" | "look" | "monitor";
 
 export type PaneStatus =
   | "idle"
@@ -66,6 +67,19 @@ export interface Tab {
   focus: string;
 }
 
+/** What the sync page knows about a pair beyond its settings. */
+export interface SyncWork {
+  /** `started` once files are being sent, or were. Its run says how that goes. */
+  status: "comparing" | "ready" | "signIn" | "failed" | "started";
+  attemptId: string;
+  comparison: SyncComparison | null;
+  error: AppError | null;
+  /** The ticks the user changed, by path. */
+  picks: Record<string, boolean>;
+  /** Whether files that are only at the destination may be deleted. */
+  deletes: boolean;
+}
+
 export interface Question {
   title: string;
   detail: string;
@@ -85,6 +99,9 @@ export type Dialog =
   | { kind: "assignTags"; serverIds: string[] }
   | { kind: "manageTags" }
   | { kind: "snippet"; snippet: Snippet | null }
+  | { kind: "onConnect"; serverId: string }
+  | { kind: "tunnel"; tunnel: Tunnel | null; serverId?: string }
+  | { kind: "syncPair"; pair: SyncPair | null }
   | { kind: "name"; title: string; label: string; value: string; confirm: string; onSubmit: (name: string) => Promise<void> }
   | { kind: "question"; question: Question };
 
@@ -104,9 +121,14 @@ export interface State {
   tunnels: Tunnel[];
   /** By tunnel. Those missing are off. */
   tunnelStatuses: Record<string, TunnelStatus>;
+  /** Tunnels that are off because someone has to sign in first. */
+  tunnelSignIns: ReadonlySet<string>;
   syncPairs: SyncPair[];
   /** The last run of each pair since the app started. */
   syncRuns: Record<string, SyncRun>;
+  /** The pair on the sync page. */
+  syncPair: string | null;
+  syncWork: Record<string, SyncWork>;
 
   screen: Screen;
   /** What the monitor screen shows. */
@@ -170,8 +192,11 @@ const initial: State = {
   onConnect: {},
   tunnels: [],
   tunnelStatuses: {},
+  tunnelSignIns: new Set(),
   syncPairs: [],
   syncRuns: {},
+  syncPair: null,
+  syncWork: {},
   screen: "servers",
   monitorServer: null,
   monitorView: "overview",

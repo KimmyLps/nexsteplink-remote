@@ -2,7 +2,11 @@
 import type { ServerId } from "./ServerId";
 import type { TransferDirection } from "./TransferDirection";
 
-export type SyncPairInput = { serverId: ServerId, name: string, remotePath: string, 
+export type SyncPairInput = { serverId: ServerId, name: string, 
+/**
+ * Absolute, or below the user's home when it starts with `~/`.
+ */
+remotePath: string, 
 /**
  * Upload makes the server like this computer; download is the other way round.
  */

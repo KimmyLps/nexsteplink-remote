@@ -4,7 +4,7 @@ import type { ConnectionState } from "../ipc/bindings/ConnectionState";
 import type { SessionCloseReason } from "../ipc/bindings/SessionCloseReason";
 import { asAppError, ipc } from "../ipc/client";
 import { terminals } from "../terminal/terminals";
-import { loadRunning, syncUpdated, tunnelUpdated } from "./automation";
+import { loadRunning, questionAsked, signedIn, syncUpdated, tunnelUpdated } from "./automation";
 import { loadActivity, refreshCatalog } from "./data";
 import { attempt } from "./errors";
 import { monitorSessionClosed } from "./monitor";
@@ -127,7 +127,9 @@ export async function connect(paneId: string, secret: string | null = null, reme
     onSessionClosed(sessionId, ended.reason, ended.exitCode);
   }
   if (remember) void refreshCatalog();
-  if (pane.serverId) void loadActivity();
+  if (!pane.serverId) return;
+  signedIn(pane.serverId);
+  void loadActivity();
 }
 
 export async function checkVault(): Promise<boolean> {
@@ -354,7 +356,7 @@ export function handleEvent(event: AppEvent): void {
       const { attemptId } = event.payload;
       const pane = Object.values(get().panes).find((pane) => pane.attemptId === attemptId);
       if (pane) patchPane(pane.id, { status: "prompt", prompt: event.payload });
-      else void ipc.cancelConnection(attemptId);
+      else questionAsked(attemptId);
       return;
     }
     case "session.closed":

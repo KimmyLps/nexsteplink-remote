@@ -3,10 +3,13 @@ import { asAppError } from "../ipc/client";
 import { errorText } from "../state/errors";
 import { useStore, useText, type Dialog, type Question } from "../state/store";
 import { GroupDialog } from "./GroupDialog";
+import { OnConnectDialog } from "./OnConnectDialog";
 import { closeOverlays, Modal } from "./parts";
 import { ServerDialog } from "./ServerDialog";
 import { SnippetDialog } from "./SnippetsPage";
+import { SyncPairDialog } from "./SyncPairDialog";
 import { AssignTagsDialog, ManageTagsDialog } from "./TagDialogs";
+import { TunnelDialog } from "./TunnelDialog";
 
 export function Dialogs() {
   const dialog = useStore((state) => state.dialog);
@@ -21,6 +24,12 @@ export function Dialogs() {
       return <ManageTagsDialog />;
     case "snippet":
       return <SnippetDialog snippet={dialog.snippet} />;
+    case "onConnect":
+      return <OnConnectDialog serverId={dialog.serverId} />;
+    case "tunnel":
+      return <TunnelDialog tunnel={dialog.tunnel} serverId={dialog.serverId} />;
+    case "syncPair":
+      return <SyncPairDialog pair={dialog.pair} />;
     case "name":
       return <NameDialog dialog={dialog} />;
     case "question":

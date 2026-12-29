@@ -1,4 +1,4 @@
-import { Download, FolderPlus, RotateCw, Upload } from "lucide-react";
+import { Download, FolderPlus, FolderSync, RotateCw, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AppError } from "../ipc/bindings/AppError";
 import type { LocalFolder } from "../ipc/bindings/LocalFolder";
@@ -234,6 +234,10 @@ function Transfers() {
             {t("ล้างรายการที่จบแล้ว", "Clear finished")}
           </button>
         )}
+        <button className="btn" onClick={() => set({ screen: "sync" })}>
+          <FolderSync size={15} />
+          {t("ซิงก์โฟลเดอร์", "Folder sync")}
+        </button>
       </div>
       {jobs.length === 0 ? (
         <p className="mut" style={{ padding: "4px 0 8px" }}>

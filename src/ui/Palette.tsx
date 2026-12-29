@@ -5,12 +5,14 @@ import type { Environment } from "../ipc/bindings/Environment";
 import { ENVIRONMENTS } from "../lib/format";
 import { fillVariables, isMissingValues } from "../lib/snippets";
 import { parseSshCommand } from "../lib/ssh-command";
+import { isTunnelOn, openPair, toggleTunnel, tunnelLook } from "../state/automation";
 import { insertCommand } from "../state/commands";
 import { openMonitor } from "../state/monitor";
 import { openBeside, openServer, showTab } from "../state/sessions";
 import { focusedPane, get, searchText, serverOf, set, useStore, useText, type State } from "../state/store";
 import { closeOverlays, CloseButton, Modal, Tape } from "./parts";
 import { switchTheme } from "./Shell";
+import { newTunnel } from "./TunnelsPage";
 
 interface Item {
   key: string;
@@ -89,6 +91,31 @@ function useItems(query: string, light: boolean): Item[] {
       () => set({ palette: false, dialog: { kind: "server", server: null } }),
     ],
     [
+      "import",
+      t("นำเข้าเซิร์ฟเวอร์จาก ssh config หรือ MobaXterm", "Import servers from ssh config or MobaXterm"),
+      "import mobaxterm นำเข้า",
+      () => set({ palette: false, screen: "import" }),
+    ],
+    ["tunnel", t("สร้าง tunnel", "New tunnel"), "port forward tunnel socks", () => newTunnel()],
+    ...state.tunnels.map(({ id, name }): (typeof actions)[number] => {
+      const on = isTunnelOn(tunnelLook(state, id).look);
+      return [
+        `tunnel ${id}`,
+        on ? t(`ปิด tunnel ${name}`, `Turn off tunnel ${name}`) : t(`เปิด tunnel ${name}`, `Turn on tunnel ${name}`),
+        "tunnel port forward",
+        () => {
+          set({ palette: false, screen: "tunnels" });
+          toggleTunnel(id);
+        },
+      ];
+    }),
+    ...state.syncPairs.map(({ id, name }): (typeof actions)[number] => [
+      `sync ${id}`,
+      t(`ซิงก์ ${name}`, `Sync ${name}`),
+      "sync folder upload download",
+      () => openPair(id),
+    ]),
+    [
       "group",
       t("สร้างกลุ่มเซิร์ฟเวอร์", "New server group"),
       "group folder",
@@ -133,7 +160,7 @@ function useItems(query: string, light: boolean): Item[] {
     );
   }
   const actionItems = actions
-    .filter(([key, name, words]) => (tabs.length || key !== "broadcast") && matches(`${name} ${words}`, query))
+    .filter(([key, name, words]) => (tabs.length || key !== "broadcast") && (servers.length || key !== "tunnel") && matches(`${name} ${words}`, query))
     .map(([key, name, , run, beside]): Item => ({
       key,
       icon: SquareTerminal,

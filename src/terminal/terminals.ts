@@ -81,6 +81,8 @@ function blockOptions(paneId: string): BlockOptions {
     labels: {
       copy: tr("คัดลอกผลลัพธ์", "Copy output"),
       insert: tr("ใส่คำสั่งนี้อีกครั้ง", "Insert this command again"),
+      auto: tr("รันเอง", "Auto"),
+      autoDetail: tr("รันเองตอนเชื่อมต่อ", "Ran by itself on connect"),
     },
   };
 }
@@ -390,7 +392,7 @@ export const terminals = {
     entry.onConnect = commands.length
       ? new OnConnectRunner(
           commands,
-          (command) => terminals.run(paneId, command),
+          (command) => terminals.run(paneId, command, true),
           (onConnect) => patchPane(paneId, { onConnect }),
         )
       : null;
@@ -459,12 +461,13 @@ export const terminals = {
     entries.get(paneId)?.terminal.paste(text.trimEnd());
   },
 
-  run(paneId: string, command: string): void {
+  /** `isAuto` for commands nobody asked for just now, which are marked. */
+  run(paneId: string, command: string, isAuto = false): void {
     const entry = entries.get(paneId);
     if (!entry) return;
     entry.terminal.paste(command.trimEnd());
     entry.line.entered();
-    entry.blocks.entered();
+    entry.blocks.entered(isAuto);
     send(entry, "\r");
   },
 

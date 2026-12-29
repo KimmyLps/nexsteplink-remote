@@ -140,9 +140,14 @@ async fn a_taken_port_and_a_dead_target_are_explained() {
     let dead = free_port().await;
     let saved = tunnels.save(None, input(server, TunnelKind::Local, port, dead));
     let id = saved.await.unwrap().id;
+    let next = port.max(1023) + 1;
+    let other = tunnels.save(None, input(server, TunnelKind::Local, next, dead));
+    let other = other.await.unwrap().id;
     let error = tunnels.start(start(id)).await.unwrap_err();
     assert_eq!(error.code, ErrorCode::TunnelPortInUse);
-    assert!(matches!(error.details, Some(ErrorDetails::FreePort { port: free }) if free != port));
+    // A port that another saved tunnel will want isn't offered either.
+    assert!(matches!(error.details, Some(ErrorDetails::FreePort { port: free }) if free > next));
+    tunnels.delete(other).await.unwrap();
     assert_eq!(tunnels.statuses()[0].state, TunnelState::Failed);
 
     drop(taken);

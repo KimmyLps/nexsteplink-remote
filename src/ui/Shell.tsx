@@ -1,7 +1,9 @@
 import {
   ArrowLeftRight,
+  Cable,
   CloudDownload,
   Code,
+  FolderSync,
   KeyRound,
   Plus,
   Search,
@@ -13,6 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { ENVIRONMENTS } from "../lib/format";
+import { tunnelsOn } from "../state/automation";
 import { changeSettings } from "../state/data";
 import { closeTab, openServer, showTab } from "../state/sessions";
 import { activeTab, environmentOf, focusedPane, isOpenTransfer, serverOf, set, useStore, useText, type Screen } from "../state/store";
@@ -93,10 +96,13 @@ export function Sidebar() {
   const pages: [Screen, string, typeof Server][] = [
     ["servers", t("เซิร์ฟเวอร์", "Servers"), Server],
     ["snippets", t("คำสั่งที่บันทึก", "Snippets"), Code],
+    ["tunnels", t("Tunnel", "Tunnels"), Cable],
+    ["sync", t("ซิงก์โฟลเดอร์", "Folder sync"), FolderSync],
     ["credentials", t("รหัสและคีย์", "Credentials"), KeyRound],
     ["settings", t("ตั้งค่า", "Settings"), Settings],
   ];
-  const current = state.screen === "look" ? "settings" : state.screen;
+  const parents: Partial<Record<Screen, Screen>> = { look: "settings", import: "servers" };
+  const current = parents[state.screen] ?? state.screen;
   const pinned = state.servers.filter((server) => server.isPinned);
   return (
     <nav className="side" aria-label={t("เมนูหลัก", "Main")}>
@@ -139,6 +145,7 @@ export function StatusBar({ light }: { light: boolean }) {
     Object.values(state.panes).flatMap((pane) => (pane.status === "ready" && pane.serverId ? pane.serverId : [])),
   ).size;
   const open = Object.values(state.transfers).filter(isOpenTransfer);
+  const tunnels = tunnelsOn(state);
   let text = t(`เชื่อมต่ออยู่ ${connected} เซิร์ฟเวอร์`, connected === 1 ? "1 server connected" : `${connected} servers connected`);
   if (server) text = `${server.username}@${server.hostname}`;
   else if (pane) text = t("เทอร์มินัลของเครื่องนี้", "Terminal on this computer");
@@ -154,6 +161,12 @@ export function StatusBar({ light }: { light: boolean }) {
         <button className="row" onClick={() => open[0]?.serverId && openServer(open[0].serverId, "files")}>
           <ArrowLeftRight size={14} />
           {t(`โอนไฟล์ค้างอยู่ ${open.length}`, `Transfers open: ${open.length}`)}
+        </button>
+      )}
+      {tunnels > 0 && (
+        <button className="row" onClick={() => set({ screen: "tunnels" })}>
+          <Cable size={14} />
+          {t(`tunnel เปิดอยู่ ${tunnels}`, `Tunnels on: ${tunnels}`)}
         </button>
       )}
       <button
