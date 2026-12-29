@@ -1,6 +1,6 @@
 //! Stable, library-independent errors shared by every layer.
 
-use crate::domain::ids::PendingKeyId;
+use crate::domain::ids::{PendingKeyId, ServerId};
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -27,6 +27,8 @@ pub enum ErrorCode {
     SshAgentUnavailable,
     SshProtocol,
     SshConnectionLost,
+    /// The jump server doesn't allow connections through it.
+    SshJumpRefused,
     SftpPermissionDenied,
     SftpNotFound,
     SftpUnavailable,
@@ -38,6 +40,8 @@ pub enum ErrorCode {
     DockerFailed,
     TunnelPortInUse,
     TunnelRefused,
+    /// The server's settings don't allow connections through it.
+    TunnelForbidden,
     SyncChanged,
     ImportUnreadable,
     DbBusy,
@@ -113,7 +117,9 @@ pub struct AppError {
     pub message: String,
     /// Trying the same thing again may work without changing anything.
     pub retryable: bool,
-    pub details: Option<ErrorDetails>,
+    pub details: Option<Box<ErrorDetails>>,
+    /// The jump server this is about. Missing when it is about the server that was asked for.
+    pub jump_server_id: Option<ServerId>,
 }
 
 pub type AppResult<T> = Result<T, AppError>;
@@ -125,11 +131,12 @@ impl AppError {
             message: message.into(),
             retryable: code.is_retryable(),
             details: None,
+            jump_server_id: None,
         }
     }
 
     pub fn with_details(mut self, details: ErrorDetails) -> Self {
-        self.details = Some(details);
+        self.details = Some(Box::new(details));
         self
     }
 

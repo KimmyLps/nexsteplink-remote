@@ -181,6 +181,7 @@ pub fn server_input(port: u16, auth_method: AuthMethod, key: Option<&Path>) -> S
         username: "kim".into(),
         auth_method,
         identity_path: key.map(|path| path.to_str().unwrap().into()),
+        jump_server_id: None,
         connect_timeout: 10,
         keepalive_interval: 0,
         terminal_type: "xterm-256color".into(),
@@ -194,12 +195,13 @@ pub fn request(server_id: ServerId, secret: Option<&str>) -> OpenRequest {
         server_id,
         attempt_id: AttemptId::new(),
         secret: secret.map(|secret| Secret::new(secret.into())),
+        secret_for: None,
         remember: false,
     }
 }
 
 pub fn pending_key(error: &AppError) -> PendingKeyId {
-    match &error.details {
+    match error.details.as_deref() {
         Some(ErrorDetails::HostKey {
             pending_id: Some(id),
             ..

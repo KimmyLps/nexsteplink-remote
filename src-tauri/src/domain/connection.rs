@@ -51,6 +51,7 @@ pub struct ConnectionKey {
     auth_method: AuthMethod,
     credential_ref: Option<String>,
     identity_path: Option<String>,
+    jump_server_id: Option<ServerId>,
 }
 
 impl From<&ServerProfile> for ConnectionKey {
@@ -63,6 +64,7 @@ impl From<&ServerProfile> for ConnectionKey {
             auth_method: server.auth_method,
             credential_ref: server.credential_ref.clone(),
             identity_path: server.identity_path.clone(),
+            jump_server_id: server.jump_server_id,
         }
     }
 }

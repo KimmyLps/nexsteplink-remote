@@ -130,7 +130,7 @@ async fn a_changed_host_key_blocks_until_the_old_one_is_revoked_and_the_old_key_
         trusted_fingerprints,
         fingerprint,
         ..
-    }) = &error.details
+    }) = error.details.as_deref()
     else {
         panic!()
     };
@@ -138,7 +138,7 @@ async fn a_changed_host_key_blocks_until_the_old_one_is_revoked_and_the_old_key_
     assert_ne!(&trusted_fingerprints[0], fingerprint);
 
     assert!(matches!(
-        error.details,
+        error.details.as_deref(),
         Some(ErrorDetails::HostKey {
             pending_id: None,
             ..
@@ -312,8 +312,8 @@ async fn an_encrypted_key_asks_for_its_passphrase_and_remembers_it_after_login()
             .unwrap();
         assert_eq!(error.code, ErrorCode::SshCredentialRequired);
         assert_eq!(
-            error.details,
-            Some(ErrorDetails::Credential {
+            error.details.as_deref(),
+            Some(&ErrorDetails::Credential {
                 credential: CredentialKind::Passphrase
             })
         );

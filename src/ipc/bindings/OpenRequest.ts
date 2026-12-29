@@ -7,4 +7,8 @@ export type OpenRequest = { serverId: ServerId, attemptId: AttemptId,
 /**
  * Typed just now by the user; otherwise the vault is used.
  */
-secret: Secret | null, remember: boolean, };
+secret: Secret | null, 
+/**
+ * The jump server the secret is for. Missing when it is for the server itself.
+ */
+secretFor: ServerId | null, remember: boolean, };

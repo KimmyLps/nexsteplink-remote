@@ -10,7 +10,7 @@ use crate::{
         secret::Secret,
         server::*,
     },
-    error::{AppError, AppResult},
+    error::{AppError, AppResult, ErrorCode},
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -72,7 +72,9 @@ impl CatalogService {
         secret: SecretUpdate,
     ) -> AppResult<SavedServer> {
         let now = now_ms();
-        let server = profile(ServerId::new(), input.validated()?, None, now, now);
+        let (id, input) = (ServerId::new(), input.validated()?);
+        self.check_jump(id, input.jump_server_id).await?;
+        let server = profile(id, input, None, now, now);
         self.servers.insert(&server).await?;
         self.finish_save(server, secret).await
     }
@@ -85,6 +87,7 @@ impl CatalogService {
     ) -> AppResult<SavedServer> {
         let input = input.validated()?;
         let old = self.servers.get(id).await?;
+        self.check_jump(id, input.jump_server_id).await?;
         // A saved secret belongs to one login method: a password is no use as a passphrase.
         let secret = match secret {
             SecretUpdate::Keep if old.auth_method != input.auth_method => SecretUpdate::Clear,
@@ -112,8 +115,32 @@ impl CatalogService {
         })
     }
 
+    async fn check_jump(&self, id: ServerId, jump: Option<ServerId>) -> AppResult<()> {
+        if jump.is_none() {
+            return Ok(());
+        }
+        let servers = self.servers.list().await?;
+        check_jumps(id, jump, |jump| {
+            let found = servers.iter().find(|server| server.id == jump);
+            Ok(found
+                .ok_or_else(|| AppError::not_found("jump server"))?
+                .jump_server_id)
+        })
+    }
+
+    /// Not while others are reached through it: they would silently be tried directly.
     pub async fn delete_server(&self, id: ServerId) -> AppResult<()> {
         let server = self.servers.get(id).await?;
+        let servers = self.servers.list().await?;
+        if let Some(other) = servers
+            .iter()
+            .find(|other| other.jump_server_id == Some(id))
+        {
+            return Err(AppError::new(
+                ErrorCode::Conflict,
+                format!("{} is reached through this server.", other.name),
+            ));
+        }
         self.servers.delete(id).await?;
         if let Some(reference) = server.credential_ref {
             self.credentials.discard(&reference).await;
@@ -276,6 +303,7 @@ pub(super) fn profile(
         auth_method: input.auth_method,
         credential_ref,
         identity_path: input.identity_path,
+        jump_server_id: input.jump_server_id,
         connect_timeout: input.connect_timeout,
         keepalive_interval: input.keepalive_interval,
         terminal_type: input.terminal_type,

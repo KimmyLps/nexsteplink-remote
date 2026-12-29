@@ -35,10 +35,10 @@
 
 ## 3. ลำดับการเชื่อมต่อ
 
-`terminal_open`, `files_open`, `tunnel_start` และ `sync_compare` รับ `serverId`, `attemptId`, `secret` (ถ้ามี) และ `remember`
+`terminal_open`, `files_open`, `tunnel_start` และ `sync_compare` รับ `serverId`, `attemptId`, `secret` (ถ้ามี), `secretFor` (server ที่ถามรหัสนั้น ซึ่งอาจเป็นเครื่องกลาง) และ `remember`
 
 1. UI สร้าง `attemptId` และเรียกคำสั่ง
-2. Rust ส่ง `connection.state_changed` ตาม `attemptId`
+2. Rust ส่ง `connection.state_changed` ตาม `attemptId` โดย `serverId` คือเครื่องที่กำลังต่อ
 3. ถ้าต้องการข้อมูลเพิ่ม คำสั่งจบด้วย `SSH_CREDENTIAL_REQUIRED` หรือ `SSH_HOST_KEY_*` พร้อม `details` UI ถามผู้ใช้แล้วเรียกใหม่
 4. prompt จาก server เช่น OTP มาทาง `auth.prompt` และตอบด้วย `auth_prompt_respond` ระหว่างที่คำสั่งเดิมยังรออยู่
 5. `connection_cancel` เรียกซ้ำได้โดยไม่เกิดข้อผิดพลาด
@@ -61,14 +61,14 @@
 
 ## 5. ข้อผิดพลาด
 
-`{ code, message, retryable, details }` โดย `code` คงที่ ส่วน `message` แสดงให้ผู้ใช้ได้ ข้อความดิบจากไลบรารีอยู่เฉพาะใน log
+`{ code, message, retryable, details, jumpServerId }` โดย `code` คงที่ ส่วน `message` แสดงให้ผู้ใช้ได้ ข้อความดิบจากไลบรารีอยู่เฉพาะใน log
 
 | กลุ่ม | รหัส |
 |---|---|
 | ทั่วไป | `VALIDATION_FAILED`, `NOT_FOUND`, `CONFLICT`, `LIMIT_REACHED`, `CANCELLED`, `SHUTTING_DOWN`, `INTERNAL` |
-| SSH | `SSH_DNS_FAILED`, `SSH_TIMEOUT`, `SSH_UNREACHABLE`, `SSH_HOST_KEY_UNKNOWN`, `SSH_HOST_KEY_CHANGED`, `SSH_HOST_KEY_REVOKED`, `SSH_CREDENTIAL_REQUIRED`, `SSH_AUTH_FAILED`, `SSH_KEY_UNREADABLE`, `SSH_AGENT_UNAVAILABLE`, `SSH_PROTOCOL`, `SSH_CONNECTION_LOST` |
+| SSH | `SSH_DNS_FAILED`, `SSH_TIMEOUT`, `SSH_UNREACHABLE`, `SSH_HOST_KEY_UNKNOWN`, `SSH_HOST_KEY_CHANGED`, `SSH_HOST_KEY_REVOKED`, `SSH_CREDENTIAL_REQUIRED`, `SSH_AUTH_FAILED`, `SSH_KEY_UNREADABLE`, `SSH_AGENT_UNAVAILABLE`, `SSH_PROTOCOL`, `SSH_CONNECTION_LOST`, `SSH_JUMP_REFUSED` |
 | ไฟล์ | `SFTP_PERMISSION_DENIED`, `SFTP_NOT_FOUND`, `SFTP_UNAVAILABLE`, `SFTP_FAILED`, `TRANSFER_INTERRUPTED`, `TRANSFER_INCOMPLETE`, `LOCAL_FILE_FAILED` |
-| Tunnel | `TUNNEL_PORT_IN_USE` (`details` มีพอร์ตว่างถัดไป), `TUNNEL_REFUSED` |
+| Tunnel | `TUNNEL_PORT_IN_USE` (`details` มีพอร์ตว่างถัดไป), `TUNNEL_REFUSED`, `TUNNEL_FORBIDDEN` |
 | Sync และนำเข้า | `SYNC_CHANGED`, `IMPORT_UNREADABLE` |
 | Monitoring | `MONITORING_UNSUPPORTED`, `DOCKER_FAILED` |
 | ข้อมูล | `DB_BUSY`, `DB_FAILED`, `BACKUP_INVALID`, `VAULT_ACCESS_DENIED`, `VAULT_UNAVAILABLE` |

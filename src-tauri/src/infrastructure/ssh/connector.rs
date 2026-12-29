@@ -142,6 +142,48 @@ async fn dial(addresses: Vec<SocketAddr>, timeout: Duration) -> AppResult<TcpStr
         })
 }
 
+async fn direct(
+    request: &ConnectRequest,
+    observer: &dyn ConnectObserver,
+) -> AppResult<TunnelStream> {
+    observer.state(ConnectionState::Resolving)?;
+    let lookup = lookup_host((request.hostname.as_str(), request.port));
+    let addresses: Vec<SocketAddr> = match tokio::time::timeout(request.timeout, lookup).await {
+        Err(_) => return Err(timed_out()),
+        Ok(Ok(addresses)) => addresses.collect(),
+        Ok(Err(_)) => vec![],
+    };
+    if addresses.is_empty() {
+        return Err(AppError::new(
+            ErrorCode::SshDnsFailed,
+            "No server was found with this hostname.",
+        ));
+    }
+    observer.state(ConnectionState::Connecting)?;
+    let stream = dial(addresses, request.timeout).await?;
+    let _ = stream.set_nodelay(true);
+    Ok(Box::new(stream))
+}
+
+/// The SSH connection inside is encrypted end to end, so the jump server can't read it.
+async fn through(via: &dyn SshTransport, request: &ConnectRequest) -> AppResult<TunnelStream> {
+    let opening = via.connect_to(&request.hostname, request.port);
+    let opened = tokio::time::timeout(request.timeout, opening)
+        .await
+        .map_err(|_| timed_out())?;
+    opened.map_err(|error| match error.code {
+        ErrorCode::TunnelForbidden => AppError::new(
+            ErrorCode::SshJumpRefused,
+            "The jump server doesn't allow connections through it.",
+        ),
+        ErrorCode::TunnelRefused => AppError::new(
+            ErrorCode::SshUnreachable,
+            "The jump server can't reach this server.",
+        ),
+        _ => error,
+    })
+}
+
 #[async_trait]
 impl SshConnector for RusshConnector {
     async fn connect(
@@ -149,23 +191,14 @@ impl SshConnector for RusshConnector {
         request: ConnectRequest,
         observer: Arc<dyn ConnectObserver>,
     ) -> AppResult<Arc<dyn SshTransport>> {
-        observer.state(ConnectionState::Resolving)?;
-        let lookup = lookup_host((request.hostname.as_str(), request.port));
-        let addresses: Vec<SocketAddr> = match tokio::time::timeout(request.timeout, lookup).await {
-            Err(_) => return Err(timed_out()),
-            Ok(Ok(addresses)) => addresses.collect(),
-            Ok(Err(_)) => vec![],
+        let stream = match &request.via {
+            Some(via) => {
+                observer.state(ConnectionState::Resolving)?;
+                observer.state(ConnectionState::Connecting)?;
+                through(via.as_ref(), &request).await?
+            }
+            None => direct(&request, observer.as_ref()).await?,
         };
-        if addresses.is_empty() {
-            return Err(AppError::new(
-                ErrorCode::SshDnsFailed,
-                "No server was found with this hostname.",
-            ));
-        }
-
-        observer.state(ConnectionState::Connecting)?;
-        let stream = dial(addresses, request.timeout).await?;
-        let _ = stream.set_nodelay(true);
 
         observer.state(ConnectionState::VerifyingHost)?;
         let mut config = client::Config::default();

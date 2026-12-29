@@ -146,7 +146,9 @@ async fn a_taken_port_and_a_dead_target_are_explained() {
     let error = tunnels.start(start(id)).await.unwrap_err();
     assert_eq!(error.code, ErrorCode::TunnelPortInUse);
     // A port that another saved tunnel will want isn't offered either.
-    assert!(matches!(error.details, Some(ErrorDetails::FreePort { port: free }) if free > next));
+    assert!(
+        matches!(error.details.as_deref(), Some(ErrorDetails::FreePort { port: free }) if *free > next)
+    );
     tunnels.delete(other).await.unwrap();
     assert_eq!(tunnels.statuses()[0].state, TunnelState::Failed);
 

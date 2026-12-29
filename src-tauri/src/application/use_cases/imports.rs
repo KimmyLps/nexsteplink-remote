@@ -9,7 +9,10 @@ use crate::{
         now_ms,
         on_connect::{MAX_COMMANDS, OnConnect, validated_commands},
         required_text,
-        server::{AuthMethod, GROUP_NAME_LENGTH, ServerGroup, ServerInput, canonical_hostname},
+        server::{
+            AuthMethod, GROUP_NAME_LENGTH, MAX_JUMPS, ServerGroup, ServerInput, canonical_hostname,
+            check_jumps,
+        },
         tunnel::{Tunnel, TunnelInput, TunnelRoute},
     },
     error::{AppError, AppResult, ErrorCode},
@@ -69,6 +72,8 @@ pub struct ImportRow {
     pub folder: Vec<String>,
     pub commands: Vec<String>,
     pub tunnels: Vec<TunnelRoute>,
+    /// The place in this list of the server it is reached through.
+    pub jump: Option<usize>,
     /// A saved server with the same user, host and port.
     pub existing: Option<ServerId>,
     pub obstacle: Option<ImportObstacle>,
@@ -85,6 +90,8 @@ pub struct ImportChoice {
     pub folder: Vec<String>,
     pub commands: Vec<String>,
     pub tunnels: Vec<TunnelRoute>,
+    /// The place among the choices of the server it is reached through, when that one is new too.
+    pub jump: Option<usize>,
 }
 
 pub struct ImportService {
@@ -139,11 +146,12 @@ impl ImportService {
                 }
             };
             found.servers.truncate(MAX_SERVERS);
-            let rows: Vec<_> = found
+            let mut rows: Vec<_> = found
                 .servers
                 .into_iter()
                 .map(|server| places.row(format, server))
                 .collect();
+            block_dead_ends(&mut rows);
             Ok((
                 format,
                 path.to_string_lossy().into_owned(),
@@ -154,12 +162,14 @@ impl ImportService {
         let (mut servers, skipped) = found;
         let saved = self.servers.list().await?;
         for row in &mut servers {
+            let has_jump = row.jump.is_some();
             row.existing = saved
                 .iter()
                 .find(|server| {
                     server.hostname == row.hostname
                         && server.port == row.port
                         && Some(&server.username) == row.username.as_ref()
+                        && server.jump_server_id.is_some() == has_jump
                 })
                 .map(|server| server.id);
         }
@@ -182,6 +192,7 @@ impl ImportService {
         }
         let mut groups = self.groups.list().await?;
         let mut batch = ImportBatch::default();
+        let jumps: Vec<Option<usize>> = choices.iter().map(|choice| choice.jump).collect();
         for choice in choices {
             // Without a name, a problem in a long list couldn't be found.
             let name = choice.server.name.clone();
@@ -190,8 +201,48 @@ impl ImportService {
                 error
             })?;
         }
+        let ids: Vec<ServerId> = batch.servers.iter().map(|server| server.id).collect();
+        for (server, jump) in batch.servers.iter_mut().zip(jumps) {
+            if let Some(jump) = jump {
+                let id = ids.get(jump).copied();
+                server.jump_server_id = Some(id.ok_or_else(|| AppError::not_found("jump server"))?);
+            }
+        }
+        let saved = self.servers.list().await?;
+        for server in &batch.servers {
+            check_jumps(server.id, server.jump_server_id, |id| {
+                let mut all = batch.servers.iter().chain(&saved);
+                let found = all.find(|other| other.id == id);
+                Ok(found
+                    .ok_or_else(|| AppError::not_found("jump server"))?
+                    .jump_server_id)
+            })?;
+        }
         self.servers.import(&batch).await?;
-        Ok(batch.servers.iter().map(|server| server.id).collect())
+        Ok(ids)
+    }
+}
+
+/// A server behind one that can't be used can't be used either, nor can servers in a circle.
+fn block_dead_ends(rows: &mut [ImportRow]) {
+    let blocked: Vec<bool> = rows
+        .iter()
+        .map(|row| {
+            let mut next = row.jump;
+            for _ in 0..=MAX_JUMPS {
+                let Some(jump) = next else { return false };
+                match rows.get(jump) {
+                    Some(hop) if hop.obstacle.is_none() => next = hop.jump,
+                    _ => return true,
+                }
+            }
+            true
+        })
+        .collect();
+    for (row, blocked) in rows.iter_mut().zip(blocked) {
+        if blocked {
+            row.obstacle.get_or_insert(ImportObstacle::JumpHost);
+        }
     }
 }
 
@@ -349,6 +400,7 @@ impl ImportPlaces {
             folder: server.folder,
             commands: validated_commands(commands).unwrap_or_default(),
             tunnels: server.tunnels,
+            jump: server.jump,
             existing: None,
         }
     }

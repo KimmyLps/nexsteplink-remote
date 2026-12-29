@@ -37,6 +37,8 @@ pub struct ServerProfile {
     pub auth_method: AuthMethod,
     pub credential_ref: Option<String>,
     pub identity_path: Option<String>,
+    /// The saved server this one is reached through.
+    pub jump_server_id: Option<ServerId>,
     pub connect_timeout: u32,
     pub keepalive_interval: u32,
     pub terminal_type: String,
@@ -62,6 +64,8 @@ pub struct ServerView {
     pub auth_method: AuthMethod,
     pub has_credential: bool,
     pub identity_path: Option<String>,
+    /// The saved server this one is reached through.
+    pub jump_server_id: Option<ServerId>,
     pub connect_timeout: u32,
     pub keepalive_interval: u32,
     pub terminal_type: String,
@@ -83,6 +87,7 @@ impl From<ServerProfile> for ServerView {
             username: server.username,
             auth_method: server.auth_method,
             identity_path: server.identity_path,
+            jump_server_id: server.jump_server_id,
             connect_timeout: server.connect_timeout,
             keepalive_interval: server.keepalive_interval,
             terminal_type: server.terminal_type,
@@ -105,6 +110,8 @@ pub struct ServerInput {
     pub username: String,
     pub auth_method: AuthMethod,
     pub identity_path: Option<String>,
+    /// The saved server this one is reached through.
+    pub jump_server_id: Option<ServerId>,
     pub connect_timeout: u32,
     pub keepalive_interval: u32,
     pub terminal_type: String,
@@ -168,6 +175,33 @@ impl ServerInput {
         self.tag_ids.dedup();
         Ok(self)
     }
+}
+
+/// How many servers a connection may pass through.
+pub const MAX_JUMPS: usize = 8;
+
+/// Checks that the way to `id` ends at a server reached directly. `jump_of` gives the server that
+/// another one goes through.
+pub fn check_jumps(
+    id: ServerId,
+    jump: Option<ServerId>,
+    jump_of: impl Fn(ServerId) -> AppResult<Option<ServerId>>,
+) -> AppResult<()> {
+    let mut next = jump;
+    for _ in 0..=MAX_JUMPS {
+        match next {
+            None => return Ok(()),
+            Some(server) if server == id => {
+                return Err(AppError::validation(
+                    "A server can't be reached through itself.",
+                ));
+            }
+            Some(server) => next = jump_of(server)?,
+        }
+    }
+    Err(AppError::validation(format!(
+        "A server can be reached through up to {MAX_JUMPS} others."
+    )))
 }
 
 /// One spelling per host, so trust lookups can't miss because of case, a trailing dot,

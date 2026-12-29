@@ -10,4 +10,8 @@ export type ImportChoice = { server: ServerInput,
  * Groups to put it in, from the outside in. Missing ones are made. Empty keeps the group in
  * `server`.
  */
-folder: Array<string>, commands: Array<string>, tunnels: Array<TunnelRoute>, };
+folder: Array<string>, commands: Array<string>, tunnels: Array<TunnelRoute>, 
+/**
+ * The place among the choices of the server it is reached through, when that one is new too.
+ */
+jump: number | null, };

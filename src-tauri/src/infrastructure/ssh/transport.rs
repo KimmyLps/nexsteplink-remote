@@ -183,15 +183,20 @@ impl SshTransport for RusshTransport {
         let opening = self
             .handle
             .channel_open_direct_tcpip(host, port.into(), "127.0.0.1", 0);
-        let refused = |message| AppError::new(ErrorCode::TunnelRefused, message);
         match tokio::time::timeout(self.timeout, opening).await {
             Ok(Ok(channel)) => Ok(Box::new(channel.into_stream())),
             Ok(Err(russh::Error::ChannelOpenFailure(AdministrativelyProhibited))) => {
-                Err(refused("This server doesn't allow tunnels."))
+                Err(AppError::new(
+                    ErrorCode::TunnelForbidden,
+                    "This server doesn't allow tunnels.",
+                ))
             }
-            Ok(Err(russh::Error::ChannelOpenFailure(ConnectFailed))) | Err(_) => Err(refused(
-                "The server can't reach the target. Check its host and port.",
-            )),
+            Ok(Err(russh::Error::ChannelOpenFailure(ConnectFailed))) | Err(_) => {
+                Err(AppError::new(
+                    ErrorCode::TunnelRefused,
+                    "The server can't reach the target. Check its host and port.",
+                ))
+            }
             Ok(Err(error)) => Err(ssh_error(error)),
         }
     }

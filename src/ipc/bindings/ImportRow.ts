@@ -14,6 +14,10 @@ username: string | null, authMethod: AuthMethod, identityPath: string | null,
  */
 identityFound: boolean, folder: Array<string>, commands: Array<string>, tunnels: Array<TunnelRoute>, 
 /**
+ * The place in this list of the server it is reached through.
+ */
+jump: number | null, 
+/**
  * A saved server with the same user, host and port.
  */
 existing: ServerId | null, obstacle: ImportObstacle | null, };

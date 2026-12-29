@@ -211,6 +211,7 @@ impl SyncService {
             server_id: pair.content.server_id,
             attempt_id: request.attempt_id,
             secret: request.secret,
+            secret_for: None,
             remember: request.remember,
         };
         let work = async {
