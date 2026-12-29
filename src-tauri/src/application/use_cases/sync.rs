@@ -78,6 +78,8 @@ struct Access {
 
 /// What a comparison learned, kept until it is acted on.
 struct Compared {
+    /// Where the pair's remote folder is, without `~`.
+    remote_root: String,
     rows: HashMap<String, SyncRow>,
     source_dirs: HashSet<String>,
     target_dirs: HashSet<String>,
@@ -203,7 +205,7 @@ impl SyncService {
     }
 
     pub async fn compare(self: &Arc<Self>, request: SyncStart) -> AppResult<SyncComparison> {
-        let pair = self.repository.get(request.pair_id).await?;
+        let mut pair = self.repository.get(request.pair_id).await?;
         let cancel = self.begin(&pair)?;
         let open = OpenRequest {
             server_id: pair.content.server_id,
@@ -214,6 +216,9 @@ impl SyncService {
         let work = async {
             let connection = self.connections.acquire(open).await?;
             let files = connection.transport.open_files().await?;
+            if pair.content.remote_path.starts_with('~') {
+                pair.content.remote_path = pair.content.remote_root(&files.home().await?);
+            }
             let access = Arc::new(Access { files, connection });
             look_for_differences(&pair, access).await
         };
@@ -273,7 +278,7 @@ impl SyncService {
     /// Starts copying. Progress arrives as events. A comparison can be used once, because the
     /// folders are different afterwards.
     pub async fn run(self: &Arc<Self>, id: SyncPairId, choice: SyncChoice) -> AppResult<()> {
-        let pair = self.repository.get(id).await?;
+        let mut pair = self.repository.get(id).await?;
         self.lifecycle.ensure_running()?;
         let upload = pair.content.direction == TransferDirection::Upload;
         let (job, run) = {
@@ -319,6 +324,7 @@ impl SyncService {
             let Some(compared) = active.compared.take() else {
                 return Err(compare_again());
             };
+            pair.content.remote_path = compared.remote_root;
             active.run = Some(run.clone());
             let job = Job {
                 service: self.clone(),
@@ -390,6 +396,7 @@ async fn look_for_differences(
             .collect(),
         source_dirs: dirs(source),
         target_dirs: dirs(target),
+        remote_root: pair.content.remote_path.clone(),
         access,
     };
     let comparison = SyncComparison {

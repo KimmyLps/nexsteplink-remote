@@ -3,7 +3,7 @@ import { useEffect, useRef, type CSSProperties } from "react";
 import { ENVIRONMENTS } from "../lib/format";
 import { closePane, connect, disconnect, focusPane, openBeside, serverName } from "../state/sessions";
 import { openMonitor } from "../state/monitor";
-import { activeTab, environmentOf, set, useStore, useText, type Pane } from "../state/store";
+import { activeTab, environmentOf, say, set, useStore, useText, type Pane } from "../state/store";
 import { themeVariables } from "../terminal/looks";
 import { terminals } from "../terminal/terminals";
 import { Broadcast } from "./Broadcast";
@@ -123,6 +123,7 @@ function PaneFrame({ pane, focused, last }: { pane: Pane; focused: boolean; last
         </IconButton>
       </div>
       {isTerminal && <TerminalScreen paneId={pane.id} hidden={!showsTerminal} focused={focused && pane.status === "ready"} />}
+      {isTerminal && pane.status === "ready" && <OnConnectStrip pane={pane} />}
       {isTerminal && server && pane.status === "ready" && <MonitorStrip server={server.id} paneId={pane.id} />}
       {!showsTerminal && <ConnectPanel pane={pane} />}
       {pane.status === "closed" && isTerminal && <EndedBar pane={pane} />}
@@ -163,6 +164,48 @@ function EndedBar({ pane }: { pane: Pane }) {
       </p>
       <button className="btn pri" onClick={() => void connect(pane.id)}>
         {isLocal ? t("เปิด shell ใหม่", "Restart shell") : t("เชื่อมต่อใหม่", "Reconnect")}
+      </button>
+    </div>
+  );
+}
+
+/** Which of the server's own commands is running, with a way to stop the rest. */
+function OnConnectStrip({ pane }: { pane: Pane }) {
+  const t = useText();
+  const run = pane.onConnect;
+  if (!run) return null;
+  const { commands, sent, status } = run;
+  const isWaiting = status === "waiting";
+  if (!isWaiting && (status !== "running" || !sent)) return null;
+  const height = { height: 26, padding: "0 10px" };
+  const stop = () => {
+    terminals.stopOnConnect(pane.id);
+    terminals.focus(pane.id);
+    if (sent < commands.length) say(t("หยุดแล้ว คำสั่งที่เหลือจะไม่รัน", "Stopped. The remaining commands will not run."));
+  };
+  return (
+    <div className="bstrip" role="status">
+      <i className={`led ${isWaiting ? "ask" : "busy"}`} />
+      <span className="cut">
+        {isWaiting
+          ? t("ยังไม่เห็น prompt กลับมา คำสั่งถัดไปรออยู่", "The prompt has not come back. Next in line:")
+          : t(`กำลังรันคำสั่งเริ่มต้น ${sent} จาก ${commands.length}`, `Running start command ${sent} of ${commands.length}`)}
+      </span>
+      <span className="mono mut cut grow">{commands[isWaiting ? sent : sent - 1]}</span>
+      {isWaiting && (
+        <button
+          className="btn"
+          style={height}
+          onClick={() => {
+            terminals.sendNextOnConnect(pane.id);
+            terminals.focus(pane.id);
+          }}
+        >
+          {t("ส่งคำสั่งถัดไป", "Send the next one")}
+        </button>
+      )}
+      <button className="btn" style={height} onClick={stop}>
+        {t("หยุด", "Stop")}
       </button>
     </div>
   );

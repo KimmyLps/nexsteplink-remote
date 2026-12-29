@@ -4,14 +4,18 @@ import { ipc } from "../ipc/client";
 import type { ServerActivity } from "../lib/activity";
 import { formatDate } from "../lib/format";
 import { NO_GROUP } from "../lib/groups";
+import { entrance } from "../lib/tunnels";
 import { loadAutomation } from "../state/automation";
 import { attempt } from "../state/errors";
 import { moveServers, setPicked } from "../state/organise";
 import { openServer } from "../state/sessions";
 import { ask, get, set, tr, useStore, useText } from "../state/store";
+import { KIND_CLASSES } from "../terminal/blocks";
+import { splitCommand } from "../terminal/shell";
 import { activityText, authName } from "./names";
 import { GroupOptions, IconButton, TagName, Tape } from "./parts";
 import { toInput } from "./ServerDialog";
+import { newTunnel, TunnelSwitch } from "./TunnelsPage";
 
 function LatencyLine({ latencies }: { latencies: number[] }) {
   const recent = latencies.slice(-30);
@@ -146,6 +150,8 @@ export function Inspector({ server, activity }: { server: ServerView; activity: 
           {!tags.length && <span className="mut">{t("ยังไม่มีแท็ก", "No tags yet")}</span>}
         </div>
       </div>
+      <OnConnectSection serverId={server.id} />
+      <TunnelSection serverId={server.id} />
       <div className="col" style={{ gap: 8 }}>
         <h2>{t("เวลาที่ใช้เชื่อมต่อ", "Time to connect")}</h2>
         {latencies.length > 1 && <LatencyLine latencies={latencies} />}
@@ -172,5 +178,58 @@ export function Inspector({ server, activity }: { server: ServerView; activity: 
         )}
       </div>
     </aside>
+  );
+}
+
+function OnConnectSection({ serverId }: { serverId: string }) {
+  const t = useText();
+  const commands = useStore((state) => state.onConnect[serverId]?.commands) ?? [];
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <div className="row">
+        <h2 className="grow">{t("เมื่อเชื่อมต่อ", "On connect")}</h2>
+        <button className="btn ghost" style={{ height: 28, padding: "0 8px" }} onClick={() => set({ dialog: { kind: "onConnect", serverId } })}>
+          {t("แก้ไข", "Edit")}
+        </button>
+      </div>
+      {commands.length > 0 ? (
+        <div className="fp mono">
+          {commands.map((command, index) => (
+            <div key={index}>
+              {splitCommand(command).map(({ kind, text }, place) => (
+                <span key={place} className={KIND_CLASSES[kind]}>{text}</span>
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="mut">{t("ยังไม่รันคำสั่งใดเอง", "Runs nothing by itself")}</p>
+      )}
+    </div>
+  );
+}
+
+function TunnelSection({ serverId }: { serverId: string }) {
+  const t = useText();
+  const tunnels = useStore((state) => state.tunnels).filter((tunnel) => tunnel.serverId === serverId);
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <div className="row">
+        <h2 className="grow">Tunnel</h2>
+        <button className="btn ghost" style={{ height: 28, padding: "0 8px" }} onClick={() => newTunnel(serverId)}>
+          {t("สร้าง", "New")}
+        </button>
+      </div>
+      {!tunnels.length && <p className="mut">{t("ยังไม่มี tunnel ผ่านเครื่องนี้", "No tunnels through this server")}</p>}
+      {tunnels.map((tunnel) => (
+        <div key={tunnel.id} className="row" style={{ gap: 11 }}>
+          <TunnelSwitch tunnel={tunnel} />
+          <button className="col grow" style={{ minWidth: 0, lineHeight: 1.4 }} onClick={() => set({ screen: "tunnels" })}>
+            <span className="cut">{tunnel.name}</span>
+            <span className="mono mut" style={{ fontSize: 12 }}>{entrance(tunnel)}</span>
+          </button>
+        </div>
+      ))}
+    </div>
   );
 }

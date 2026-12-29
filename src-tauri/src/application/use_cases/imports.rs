@@ -241,8 +241,8 @@ fn add_choice(
         batch.on_connect.push(OnConnect {
             server_id: id,
             commands,
-            after_reconnect: false,
-            in_splits: false,
+            after_reconnect: true,
+            in_splits: true,
         });
     }
     batch.servers.push(server);

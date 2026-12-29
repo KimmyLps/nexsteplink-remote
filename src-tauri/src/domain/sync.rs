@@ -22,6 +22,7 @@ const SAME_TIME_MS: i64 = 2000;
 pub struct SyncPairInput {
     pub server_id: ServerId,
     pub name: String,
+    /// Absolute, or below the user's home when it starts with `~/`.
     pub remote_path: String,
     /// Upload makes the server like this computer; download is the other way round.
     pub direction: TransferDirection,
@@ -45,8 +46,15 @@ pub struct SyncPair {
 impl SyncPairInput {
     pub fn validated(mut self) -> AppResult<Self> {
         self.name = required_text("Name", &self.name, 120)?;
-        self.remote_path = remote_path(&self.remote_path)?;
-        if self.remote_path == "/" {
+        let written = self.remote_path.trim();
+        self.remote_path = match written.strip_prefix('~') {
+            Some(rest) => format!(
+                "~{}",
+                remote_path(if rest.is_empty() { "/" } else { rest })?
+            ),
+            None => remote_path(written)?,
+        };
+        if matches!(self.remote_path.as_str(), "/" | "~/") {
             return Err(AppError::validation(
                 "Choose a folder on the server, not all of it.",
             ));
@@ -74,6 +82,14 @@ impl SyncPairInput {
         }
         self.excludes = excludes;
         Ok(self)
+    }
+
+    /// The remote folder's full path, given the home folder of the user on the server.
+    pub fn remote_root(&self, home: &str) -> String {
+        match self.remote_path.strip_prefix('~') {
+            Some(rest) => format!("{}{rest}", home.trim_end_matches('/')),
+            None => self.remote_path.clone(),
+        }
     }
 
     pub fn leaves_out(&self, name: &str) -> bool {
@@ -330,6 +346,19 @@ mod tests {
             .validated()
             .unwrap();
         assert_eq!(pair.remote_path, "/srv/shop");
+        let in_home = |path: &str| {
+            let remote_path = path.into();
+            SyncPairInput {
+                remote_path,
+                ..pair.clone()
+            }
+            .validated()
+        };
+        assert_eq!(
+            in_home("~/www//").unwrap().remote_root("/home/a"),
+            "/home/a/www"
+        );
+        assert!(in_home("~").is_err() && in_home("~bob/x").is_err());
         assert_eq!(pair.excludes, ["node_modules", "*.log"]);
         assert!(pair.leaves_out("a.log") && !pair.leaves_out("a.log.gz"));
         assert!(input(&["a/b"]).validated().is_err());

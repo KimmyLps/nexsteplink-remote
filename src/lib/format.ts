@@ -13,13 +13,16 @@ export function formatSize(bytes: number | null): string {
   return `${unit === 0 || value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
 
+/** The time for today, and the year only when it is another one. */
 export function formatDate(at: number | null, language: Language): string {
   if (at === null) return "";
   const locale = language === "th" ? "th-TH-u-ca-gregory" : "en-GB";
-  const sameDay = new Date(at).toDateString() === new Date().toDateString();
-  const options: Intl.DateTimeFormatOptions = sameDay
-    ? { hour: "2-digit", minute: "2-digit" }
-    : { day: "numeric", month: "short", year: "numeric" };
+  const now = new Date();
+  const options: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
+  if (new Date(at).getFullYear() !== now.getFullYear()) options.year = "numeric";
+  if (new Date(at).toDateString() === now.toDateString()) {
+    return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(at);
+  }
   return new Intl.DateTimeFormat(locale, options).format(at);
 }
 

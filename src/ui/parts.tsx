@@ -221,3 +221,13 @@ export function Empty(props: { title: string; detail?: string; children?: ReactN
     </div>
   );
 }
+
+/** Every server as an option, with its environment. */
+export function ServerOptions() {
+  const servers = useStore((state) => state.servers);
+  return servers.map(({ id, name, environment }) => (
+    <option key={id} value={id}>
+      {name} ({ENVIRONMENTS[environment].name})
+    </option>
+  ));
+}
