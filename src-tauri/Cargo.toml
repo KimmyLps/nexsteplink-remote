@@ -37,7 +37,10 @@ fontdb = { version = "0.24.0", default-features = false, features = ["std", "mem
 ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_Packaging_Appx"] }
+windows = { version = "0.62", features = ["Foundation", "Services_Store", "Win32_UI_Shell"] }
+windows-collections = "0.3"
+windows-future = "0.3"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_Packaging_Appx", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 tauri = { version = "2.13", features = ["test"] }

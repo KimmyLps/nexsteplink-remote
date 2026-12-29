@@ -12,6 +12,11 @@ pub fn package_data_dir() -> Option<PathBuf> {
     Some(folder.join("LocalState"))
 }
 
+/// Whether Windows installed this app as a package.
+pub fn is_packaged() -> bool {
+    family_name().is_some()
+}
+
 #[cfg(windows)]
 fn family_name() -> Option<String> {
     use windows_sys::Win32::{
@@ -38,5 +43,6 @@ mod tests {
     #[test]
     fn an_ordinary_process_has_no_package() {
         assert_eq!(super::package_data_dir(), None);
+        assert!(!super::is_packaged());
     }
 }

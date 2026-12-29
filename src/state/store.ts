@@ -114,6 +114,8 @@ export interface State {
   broadcasting: boolean;
   palette: boolean;
   dialog: Dialog | null;
+  /** The Microsoft Store has a newer version. */
+  hasUpdate: boolean;
   toast: { text: string; undo?: () => void } | null;
 }
 
@@ -162,6 +164,7 @@ const initial: State = {
   broadcasting: false,
   palette: false,
   dialog: null,
+  hasUpdate: false,
   toast: null,
 };
 
