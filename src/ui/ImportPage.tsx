@@ -1,4 +1,4 @@
-import { Cable, FileText, Folder, FolderOpen, Play, Server, SquareTerminal } from "lucide-react";
+import { Cable, FileText, Folder, FolderOpen, Play, Server, SquareTerminal, Waypoints } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Environment } from "../ipc/bindings/Environment";
 import type { ImportFormat } from "../ipc/bindings/ImportFormat";
@@ -28,6 +28,8 @@ type Changes = Record<number, Change>;
 
 interface Row extends ImportRow {
   index: number;
+  /** The saved server that is the same one. */
+  saved: string | undefined;
   /** Whether it can be added at all. */
   open: boolean;
   ticked: boolean;
@@ -38,13 +40,15 @@ interface Row extends ImportRow {
 
 const CHOICES: Environment[] = ["production", "staging", "development"];
 
-function rowsOf(preview: ImportPreview, changes: Changes, isSaved: (row: ImportRow) => boolean): Row[] {
-  return preview.servers.map((server, index) => {
+function rowsOf(preview: ImportPreview, changes: Changes, savedId: (row: ImportRow) => string | undefined): Row[] {
+  const rows: Row[] = preview.servers.map((server, index) => {
     const change = changes[index] ?? {};
-    const open = !server.obstacle && !isSaved(server);
+    const saved = savedId(server);
+    const open = !server.obstacle && !saved;
     return {
       ...server,
       index,
+      saved,
       open,
       // That user is usually for git only.
       ticked: open && (change.ticked ?? server.username !== "git"),
@@ -52,6 +56,12 @@ function rowsOf(preview: ImportPreview, changes: Changes, isSaved: (row: ImportR
       typedUser: change.username ?? "",
     };
   });
+  // A server can only come along with the one it is reached through.
+  const canReach = ({ jump }: Row): boolean => {
+    const via = jump === null ? undefined : rows[jump];
+    return !via || !!via.saved || (via.ticked && canReach(via));
+  };
+  return rows.map((row) => ({ ...row, ticked: row.ticked && canReach(row) }));
 }
 
 export function ImportPage() {
@@ -62,6 +72,8 @@ export function ImportPage() {
   const [searched, setSearched] = useState(false);
   const [chosen, setChosen] = useState<ImportFormat | null>(null);
   const [changes, setChanges] = useState<Changes>({});
+  /** Which rows were ticked or left out along with the one clicked. */
+  const [note, setNote] = useState("");
   const [makesGroups, setMakesGroups] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -92,6 +104,7 @@ export function ImportPage() {
   const show = (format: ImportFormat) => {
     setChosen(format);
     setChanges({});
+    setNote("");
     setError(null);
   };
   const pick = async () => {
@@ -117,19 +130,28 @@ export function ImportPage() {
   ];
   const preview = chosen && previews[chosen];
   // Compared here too, so that servers just added are shown as such.
-  const isSaved = (row: ImportRow) =>
-    servers.some((server) => server.hostname === row.hostname && server.port === row.port && server.username === row.username);
-  const rows = preview ? rowsOf(preview, changes, isSaved) : [];
+  const savedId = (row: ImportRow) =>
+    servers.find(
+      (server) =>
+        server.hostname === row.hostname &&
+        server.port === row.port &&
+        server.username === row.username &&
+        (server.jumpServerId === null) === (row.jump === null),
+    )?.id;
+  const rows = preview ? rowsOf(preview, changes, savedId) : [];
 
   const add = async () => {
     setAdding(true);
     setError(null);
     try {
       const { connection } = get().settings;
+      const ticked = rows.filter((row) => row.ticked);
+      const placeOf = (index: number | null) => {
+        const place = ticked.findIndex((row) => row.index === index);
+        return place < 0 ? null : place;
+      };
       await importServers(
-        rows
-          .filter((row) => row.ticked)
-          .map((row) => ({
+        ticked.map((row) => ({
             server: {
               ...blank(),
               name: row.name,
@@ -139,11 +161,13 @@ export function ImportPage() {
               environment: row.environment || "development",
               authMethod: row.authMethod,
               identityPath: row.identityPath,
+              jumpServerId: row.jump === null ? null : (rows[row.jump]?.saved ?? null),
               connectTimeout: connection.connectTimeout,
             },
             folder: makesGroups ? row.folder : [],
             commands: row.commands,
             tunnels: row.tunnels,
+            jump: placeOf(row.jump),
           })),
       );
     } catch (reason) {
@@ -188,10 +212,17 @@ export function ImportPage() {
               {t("เลือกไฟล์อื่น", "Choose another file")}
             </button>
           </div>
-          <Preview rows={rows} onChange={(update) => setChanges((changes) => ({ ...changes, ...update(changes) }))} />
+          <Preview
+            rows={rows}
+            onChange={(update, note) => {
+              setChanges((changes) => ({ ...changes, ...update(changes) }));
+              if (note !== undefined) setNote(note);
+            }}
+          />
           <Skipped preview={preview} />
           <AddBar
             rows={rows}
+            note={note}
             error={error}
             adding={adding}
             groups={rows.some((row) => row.folder.length > 0) ? makesGroups : null}
@@ -241,6 +272,16 @@ function Missing({ format, problem, onPick }: { format: ImportFormat | null; pro
   );
 }
 
+/** The rows that a row is reached through. */
+function passedBy(rows: Row[], { jump }: Row): Row[] {
+  const passed: Row[] = [];
+  for (let row = jump === null ? undefined : rows[jump]; row && !passed.includes(row); ) {
+    passed.push(row);
+    row = row.jump === null ? undefined : rows[row.jump];
+  }
+  return passed;
+}
+
 function tickState(rows: Row[]): CheckState {
   const open = rows.filter((row) => row.open);
   const ticked = open.filter((row) => row.ticked).length;
@@ -248,13 +289,24 @@ function tickState(rows: Row[]): CheckState {
   return ticked === open.length ? "all" : "some";
 }
 
-function Preview({ rows, onChange }: { rows: Row[]; onChange: (update: (changes: Changes) => Changes) => void }) {
+function Preview({ rows, onChange }: { rows: Row[]; onChange: (update: (changes: Changes) => Changes, note?: string) => void }) {
   const t = useText();
   const state = tickState(rows);
   const change = (index: number, part: Change) => onChange((changes) => ({ [index]: { ...changes[index], ...part } }));
+  const tick = (row: Row) => {
+    const ticked = !row.ticked;
+    const along = ticked ? passedBy(rows, row) : rows.filter((other) => passedBy(rows, other).includes(row));
+    const changed = along.filter((other) => other.open && other.ticked !== ticked).map((other) => other.name);
+    const names = changed.join(", ");
+    let note = "";
+    if (names && ticked) note = t(`เลือก ${names} ด้วย เพราะ ${row.name} ต้องเชื่อมต่อผ่าน`, `Also selected ${names}, which ${row.name} goes through`);
+    else if (names) note = t(`เอา ${names} ออกด้วย เพราะต้องผ่าน ${row.name}`, `Also left out ${names}, which ${changed.length === 1 ? "goes" : "go"} through ${row.name}`);
+    onChange((changes) => Object.fromEntries([row, ...along].map(({ index }) => [index, { ...changes[index], ticked }])), note);
+  };
   const tickAll = () =>
-    onChange((changes) =>
-      Object.fromEntries(rows.filter((row) => row.open).map(({ index }) => [index, { ...changes[index], ticked: state !== "all" }])),
+    onChange(
+      (changes) => Object.fromEntries(rows.filter((row) => row.open).map(({ index }) => [index, { ...changes[index], ticked: state !== "all" }])),
+      "",
     );
   return (
     <div className="scrollx">
@@ -275,7 +327,7 @@ function Preview({ rows, onChange }: { rows: Row[]; onChange: (update: (changes:
         </thead>
         <tbody>
           {rows.map((row) => (
-            <PreviewRow key={row.index} row={row} onChange={(part) => change(row.index, part)} />
+            <PreviewRow key={row.index} row={row} via={row.jump === null ? undefined : rows[row.jump]} onTick={() => tick(row)} onChange={(part) => change(row.index, part)} />
           ))}
         </tbody>
       </table>
@@ -283,13 +335,14 @@ function Preview({ rows, onChange }: { rows: Row[]; onChange: (update: (changes:
   );
 }
 
-function PreviewRow({ row, onChange }: { row: Row; onChange: (part: Change) => void }) {
+function PreviewRow(props: { row: Row; via: Row | undefined; onTick: () => void; onChange: (part: Change) => void }) {
   const t = useText();
+  const { row, via, onTick, onChange } = props;
   const { name, open, ticked, username, environment } = row;
   const place = `${row.hostname}${row.port === 22 ? "" : `:${row.port}`}`;
   let note = "";
   if (row.obstacle === "jumpHost") {
-    note = t("ต้องผ่านเครื่องกลาง (jump host) ซึ่งโปรแกรมยังไม่รองรับ", "Goes through a jump host, which the app cannot do yet");
+    note = t("ต้องผ่านเครื่องกลางที่โปรแกรมใช้ไม่ได้", "Goes through a jump server that cannot be used");
   } else if (row.obstacle === "proxy") {
     note = t("ต้องผ่าน proxy ซึ่งโปรแกรมยังไม่รองรับ", "Goes through a proxy, which the app cannot do yet");
   } else if (row.obstacle === "invalidAddress") note = t("ที่อยู่หรือพอร์ตใช้ไม่ได้", "The address or port cannot be used");
@@ -313,7 +366,7 @@ function PreviewRow({ row, onChange }: { row: Row; onChange: (part: Change) => v
               role="checkbox"
               aria-checked={ticked}
               aria-label={t(`เลือก ${name}`, `Select ${name}`)}
-              onClick={() => onChange({ ticked: !ticked })}
+              onClick={onTick}
             >
               <CheckMark state={ticked ? "all" : "none"} />
             </button>
@@ -337,6 +390,14 @@ function PreviewRow({ row, onChange }: { row: Row; onChange: (part: Change) => v
           <span className={row.identityPath ? "mono cut" : "cut"} title={signIn}>{signIn}</span>
           {row.identityPath && !row.identityFound && (
             <span className="y">{t("ไม่พบไฟล์คีย์นี้ เลือกใหม่ได้หลังนำเข้า", "Key file not found. Choose it after importing.")}</span>
+          )}
+          {via && (
+            <span className="row" style={{ gap: 6 }}>
+              <Waypoints size={14} />
+              <span className="cut">
+                {via.saved ? t(`ผ่าน ${via.name} ที่มีอยู่แล้ว`, `Through ${via.name}, already in the app`) : t(`ผ่าน ${via.name}`, `Through ${via.name}`)}
+              </span>
+            </span>
           )}
           {row.commands.map((command) => (
             <span key={command} className="row" style={{ gap: 6 }}>
@@ -408,6 +469,7 @@ function Skipped({ preview: { skipped, source } }: { preview: ImportPreview }) {
 
 function AddBar(props: {
   rows: Row[];
+  note: string;
   error: string | null;
   adding: boolean;
   /** `null` when the file has no folders. */
@@ -428,6 +490,7 @@ function AddBar(props: {
             {props.error}
           </p>
         )}
+        {props.note && <p role="status">{props.note}</p>}
         {unset > 0 && (
           <div className="row" style={{ flexWrap: "wrap", gap: "6px 10px" }}>
             <span>

@@ -7,6 +7,7 @@ A fast, lightweight desktop app for managing servers over SSH and SFTP, built wi
 - SSH and local terminals in tabs, split up to four ways, with one command sent to several servers
 - Terminals with colour themes, a prompt in the colour of its environment, and the time and result of each command
 - Servers brought in from `~/.ssh/config` or MobaXterm
+- Servers reached through one or more jump servers, each with its own identity check
 - Commands that run by themselves on connecting, one after the other
 - Saved SSH tunnels that turn on with a switch or with the app, without an open terminal
 - Folders synced one way, after showing which files differ

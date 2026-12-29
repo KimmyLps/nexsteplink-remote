@@ -37,6 +37,7 @@ export function newPane(serverId: string | null, kind: Pane["kind"], folder: str
     status: "idle",
     attemptId: null,
     sessionId: null,
+    hop: null,
     stage: 0,
     stageStartedAt: 0,
     stageTimes: [],
@@ -63,7 +64,7 @@ function statusFor(error: ReturnType<typeof asAppError>, pane: Pane): PaneStatus
     case "SSH_CREDENTIAL_REQUIRED":
       return "credential";
     case "SSH_AUTH_FAILED":
-      return serverOf(get(), pane.serverId)?.authMethod === "password" ? "credential" : "failed";
+      return serverOf(get(), error.jumpServerId ?? pane.serverId)?.authMethod === "password" ? "credential" : "failed";
     default:
       return "failed";
   }
@@ -81,10 +82,13 @@ export function commandsFor({ id, serverId, hasConnected }: Pane): string[] {
 
 export async function connect(paneId: string, secret: string | null = null, remember = false): Promise<void> {
   const attemptId = newId();
+  // The server that asked for the secret, which may be one on the way.
+  const secretFor = secret === null ? null : (get().panes[paneId]?.hop ?? null);
   const isCurrent = () => get().panes[paneId]?.attemptId === attemptId;
   patchPane(paneId, {
     status: "connecting",
     attemptId,
+    hop: null,
     stage: 0,
     stageStartedAt: Date.now(),
     stageTimes: [],
@@ -101,7 +105,7 @@ export async function connect(paneId: string, secret: string | null = null, reme
     if (pane.serverId === null) {
       sessionId = await ipc.openLocalTerminal(terminals.size(paneId), get().settings.terminal.commandResults !== "off", terminals.output(paneId));
     } else {
-      const request = { serverId: pane.serverId, attemptId, secret, remember };
+      const request = { serverId: pane.serverId, attemptId, secret, secretFor, remember };
       if (pane.kind === "files") ({ sessionId, home } = await ipc.openFiles(request));
       else sessionId = await ipc.openTerminal(request, terminals.size(paneId), terminals.output(paneId, commandsFor(pane)));
     }
@@ -111,7 +115,7 @@ export async function connect(paneId: string, secret: string | null = null, reme
     const credential = error.details?.kind === "credential" ? error.details.credential : "password";
     const status = statusFor(error, pane);
     if (status === "credential") void checkVault();
-    patchPane(paneId, { status, error, credential, attemptId: null, prompt: null });
+    patchPane(paneId, { status, error, credential, hop: error.jumpServerId ?? pane.serverId, attemptId: null, prompt: null });
     void loadActivity();
     return;
   }
@@ -144,7 +148,7 @@ export async function checkVault(): Promise<boolean> {
 export function cancelConnect(paneId: string): void {
   const pane = get().panes[paneId];
   if (pane?.attemptId) void ipc.cancelConnection(pane.attemptId);
-  patchPane(paneId, { status: "idle", attemptId: null, stage: 0, stageTimes: [], error: null, prompt: null });
+  patchPane(paneId, { status: "idle", attemptId: null, hop: null, stage: 0, stageTimes: [], error: null, prompt: null });
 }
 
 export async function trustAndConnect(paneId: string): Promise<void> {
@@ -185,7 +189,7 @@ function releasePanel(serverId: string | null): void {
 
 export async function openPanelSession(serverId: string): Promise<void> {
   if (get().panelSessions[serverId]) return;
-  const { sessionId, home } = await ipc.openFiles({ serverId, attemptId: newId(), secret: null, remember: false });
+  const { sessionId, home } = await ipc.openFiles({ serverId, attemptId: newId(), secret: null, secretFor: null, remember: false });
   set(({ panelSessions }) => ({ panelSessions: { ...panelSessions, [serverId]: { sessionId, home } } }));
   releasePanel(serverId);
 }
@@ -334,6 +338,7 @@ function onSessionClosed(sessionId: string, reason: SessionCloseReason, exitCode
           message: "The connection was lost.",
           retryable: true,
           details: null,
+          jumpServerId: null,
         }
       : null;
   patchPane(pane.id, { status: "closed", sessionId: null, error, exitCode });
@@ -343,13 +348,14 @@ function onSessionClosed(sessionId: string, reason: SessionCloseReason, exitCode
 export function handleEvent(event: AppEvent): void {
   switch (event.eventType) {
     case "connection.state_changed": {
-      const { attemptId, state } = event.payload;
+      const { attemptId, serverId, state } = event.payload;
       const pane = Object.values(get().panes).find((pane) => pane.attemptId === attemptId);
       const stage = STAGES[state.status];
       if (!pane || stage === undefined) return;
+      const isSameHop = pane.hop === serverId;
       const stageTimes =
-        stage > 0 ? [...pane.stageTimes, Math.max(0, event.occurredAt - pane.stageStartedAt)] : pane.stageTimes;
-      patchPane(pane.id, { stage, stageTimes, stageStartedAt: event.occurredAt });
+        stage > 0 && isSameHop ? [...pane.stageTimes, Math.max(0, event.occurredAt - pane.stageStartedAt)] : isSameHop ? pane.stageTimes : [];
+      patchPane(pane.id, { hop: serverId, stage, stageTimes, stageStartedAt: event.occurredAt });
       return;
     }
     case "auth.prompt": {

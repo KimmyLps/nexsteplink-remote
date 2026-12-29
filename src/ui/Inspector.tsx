@@ -4,16 +4,17 @@ import { ipc } from "../ipc/client";
 import type { ServerActivity } from "../lib/activity";
 import { formatDate } from "../lib/format";
 import { NO_GROUP } from "../lib/groups";
+import { jumpChoices } from "../lib/jumps";
 import { entrance } from "../lib/tunnels";
 import { loadAutomation } from "../state/automation";
 import { attempt } from "../state/errors";
-import { moveServers, setPicked } from "../state/organise";
+import { connectThrough, moveServers, setPicked } from "../state/organise";
 import { openServer } from "../state/sessions";
-import { ask, get, set, tr, useStore, useText } from "../state/store";
+import { ask, get, say, set, tr, useStore, useText } from "../state/store";
 import { KIND_CLASSES } from "../terminal/blocks";
 import { splitCommand } from "../terminal/shell";
 import { activityText, authName } from "./names";
-import { GroupOptions, IconButton, TagName, Tape } from "./parts";
+import { GroupOptions, IconButton, ServerOptions, TagName, Tape } from "./parts";
 import { toInput } from "./ServerDialog";
 import { newTunnel, TunnelSwitch } from "./TunnelsPage";
 
@@ -38,6 +39,17 @@ function LatencyLine({ latencies }: { latencies: number[] }) {
 }
 
 function deleteServer(server: ServerView): void {
+  const behind = get().servers.filter((other) => other.jumpServerId === server.id).map((other) => other.name);
+  if (behind.length > 0) {
+    const names = behind.slice(0, 3).join(", ") + (behind.length > 3 ? ` +${behind.length - 3}` : "");
+    say(
+      tr(
+        `ลบไม่ได้ เพราะ ${names} เชื่อมต่อผ่านเครื่องนี้ เปลี่ยนที่เครื่องนั้นก่อน`,
+        `Not deleted, because ${names} connects through it. Change that first.`,
+      ),
+    );
+    return;
+  }
   ask({
     title: tr(`ลบ ${server.name}`, `Delete ${server.name}`),
     detail: tr(
@@ -73,6 +85,9 @@ export function Inspector({ server, activity }: { server: ServerView; activity: 
   const groups = useStore((state) => state.groups);
   const tags = useStore((state) => state.tags).filter((tag) => server.tagIds.includes(tag.id));
   const trusted = keys.filter((key) => key.status === "trusted");
+  const servers = useStore((state) => state.servers);
+  const jumps = jumpChoices(servers, server.id);
+  const behind = servers.filter((other) => other.jumpServerId === server.id);
   const latencies = activity?.latencies ?? [];
   const average = Math.round(latencies.reduce((sum, value) => sum + value, 0) / Math.max(latencies.length, 1));
   return (
@@ -120,6 +135,29 @@ export function Inspector({ server, activity }: { server: ServerView; activity: 
         <dt>{t("ครั้งล่าสุด", "Last used")}</dt>
         <dd>{activity?.last ? formatDate(activity.last, language) : t("ยังไม่เคย", "Never")}</dd>
       </dl>
+      {jumps.length > 0 && (
+        <label className="fld">
+          <span>{t("เชื่อมต่อผ่าน", "Connect through")}</span>
+          <select
+            className="inp"
+            value={server.jumpServerId ?? ""}
+            onChange={(event) => void connectThrough(server.id, event.target.value || null)}
+          >
+            <option value="">{t("เชื่อมต่อโดยตรง", "Directly")}</option>
+            <ServerOptions servers={jumps} />
+          </select>
+        </label>
+      )}
+      {behind.length > 0 && (
+        <div className="col" style={{ gap: 5, alignItems: "flex-start" }}>
+          <h2>{t("เครื่องที่เชื่อมต่อผ่านเครื่องนี้", "Servers that connect through this one")}</h2>
+          {behind.map(({ id, name }) => (
+            <button key={id} className="cut" style={{ textDecoration: "underline", textUnderlineOffset: 3, maxWidth: "100%" }} onClick={() => set({ selectedServer: id })}>
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
       {groups.length > 0 && (
         <label className="fld">
           <span>{t("กลุ่ม", "Group")}</span>
