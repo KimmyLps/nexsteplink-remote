@@ -25,8 +25,8 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
-const BUFFER_BYTES: usize = 256 * 1024;
-const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+pub(super) const BUFFER_BYTES: usize = 256 * 1024;
+pub(super) const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 const MAX_NUMBERED_NAMES: u32 = 1000;
 
 struct Active {
@@ -550,7 +550,7 @@ async fn until_cancelled<T>(
 }
 
 /// Files whose size the server doesn't report, such as those in /proc, can't be compared.
-fn check_size(expected: Option<u64>, transferred: i64) -> AppResult<()> {
+pub(super) fn check_size(expected: Option<u64>, transferred: i64) -> AppResult<()> {
     match expected {
         Some(size) if size > transferred as u64 => Err(AppError::new(
             ErrorCode::TransferIncomplete,
@@ -564,7 +564,7 @@ fn directory_in_the_way() -> AppError {
     AppError::new(ErrorCode::Conflict, "A folder already has this name.")
 }
 
-fn local_error(error: std::io::Error) -> AppError {
+pub(super) fn local_error(error: std::io::Error) -> AppError {
     use std::io::ErrorKind::*;
     let message = match error.kind() {
         NotFound => "The file or folder on this computer no longer exists.",
@@ -575,7 +575,7 @@ fn local_error(error: std::io::Error) -> AppError {
     AppError::new(ErrorCode::LocalFileFailed, message)
 }
 
-fn sftp_io_error(error: std::io::Error) -> AppError {
+pub(super) fn sftp_io_error(error: std::io::Error) -> AppError {
     tracing::debug!(kind = ?error.kind(), "sftp stream failed");
     AppError::new(
         ErrorCode::SftpFailed,

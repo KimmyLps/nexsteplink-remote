@@ -257,7 +257,7 @@ impl CatalogService {
     }
 }
 
-fn profile(
+pub(super) fn profile(
     id: ServerId,
     input: ServerInput,
     credential_ref: Option<String>,

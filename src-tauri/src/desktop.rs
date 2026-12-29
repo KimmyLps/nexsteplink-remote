@@ -8,7 +8,7 @@ use crate::{
     infrastructure::{
         credential_vault::OsCredentialStore,
         logging,
-        platform::{local_shell::NativeShell, package::package_data_dir},
+        platform::{self, local_shell::NativeShell, package::package_data_dir},
         ssh::RusshConnector,
     },
     ipc,
@@ -37,7 +37,8 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
-                if app.state::<Arc<AppState>>().transfers.active_count() > 0 {
+                let core = app.state::<Arc<AppState>>();
+                if core.transfers.active_count() > 0 || core.sync.is_running() {
                     api.prevent_close();
                     tauri::async_runtime::spawn(confirm_exit(app.clone()));
                 }
@@ -67,6 +68,7 @@ fn start_core(app: &App) -> AppResult<Arc<AppState>> {
         vault: Arc::new(OsCredentialStore),
         connector: Arc::new(RusshConnector),
         local_shell: Arc::new(NativeShell::new(&data_dir)),
+        import_places: platform::imports::places(),
     };
     let core = AppState::start(&data_dir, adapters, CoreConfig::default());
     tauri::async_runtime::block_on(core).map(Arc::new)
@@ -78,6 +80,9 @@ fn open_window(app: &App, core: Arc<AppState>) -> tauri::Result<()> {
         app.handle().clone(),
         core.events.subscribe(),
     ));
+    // After the window can hear about it.
+    let tunnels = core.tunnels.clone();
+    tauri::async_runtime::spawn(async move { tunnels.start_with_app().await });
     app.manage(core);
     let mut window = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
     if let Some(folder) = package_data_dir() {
@@ -107,14 +112,14 @@ async fn confirm_exit(app: AppHandle<Wry>) {
     };
     let (message, quit, stay) = match language {
         Language::Th => (
-            "ยังโอนไฟล์ไม่เสร็จ ปิดโปรแกรมและยกเลิกการโอนหรือไม่",
+            "ยังโอนหรือซิงก์ไฟล์ไม่เสร็จ ปิดโปรแกรมและยกเลิกหรือไม่",
             "ปิดและยกเลิก",
-            "โอนต่อ",
+            "ทำต่อ",
         ),
         Language::En => (
-            "Files are still being transferred. Quit and cancel them?",
+            "Files are still being transferred or synced. Quit and cancel?",
             "Quit",
-            "Keep transferring",
+            "Keep going",
         ),
     };
     let handle = app.clone();

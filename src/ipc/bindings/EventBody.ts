@@ -3,6 +3,8 @@ import type { AuthPromptEvent } from "./AuthPromptEvent";
 import type { ConnectionStateChanged } from "./ConnectionStateChanged";
 import type { SessionClosed } from "./SessionClosed";
 import type { SessionView } from "./SessionView";
+import type { SyncRun } from "./SyncRun";
 import type { TransferJob } from "./TransferJob";
+import type { TunnelStatus } from "./TunnelStatus";
 
-export type EventBody = { "eventType": "connection.state_changed", "payload": ConnectionStateChanged } | { "eventType": "auth.prompt", "payload": AuthPromptEvent } | { "eventType": "session.created", "payload": SessionView } | { "eventType": "session.closed", "payload": SessionClosed } | { "eventType": "transfer.updated", "payload": TransferJob } | { "eventType": "events.missed" };
+export type EventBody = { "eventType": "connection.state_changed", "payload": ConnectionStateChanged } | { "eventType": "auth.prompt", "payload": AuthPromptEvent } | { "eventType": "session.created", "payload": SessionView } | { "eventType": "session.closed", "payload": SessionClosed } | { "eventType": "transfer.updated", "payload": TransferJob } | { "eventType": "tunnel.updated", "payload": TunnelStatus } | { "eventType": "sync.updated", "payload": SyncRun } | { "eventType": "events.missed" };

@@ -35,7 +35,7 @@ pub async fn server_update(
 
 #[tauri::command]
 pub async fn server_delete(core: Core<'_>, id: ServerId) -> AppResult<()> {
-    core.catalog.delete_server(id).await
+    core.delete_server(id).await
 }
 
 /// Moves servers between groups, each to its own place.

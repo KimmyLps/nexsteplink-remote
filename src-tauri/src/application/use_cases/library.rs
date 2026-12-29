@@ -2,14 +2,15 @@
 
 use crate::{
     application::ports::{
-        HistoryRepository, MonitoringRepository, SettingsRepository, SnippetRepository,
-        TransferRepository, WorkspaceRepository,
+        HistoryRepository, MonitoringRepository, OnConnectRepository, SettingsRepository,
+        SnippetRepository, TransferRepository, WorkspaceRepository,
     },
     domain::{
         history::{Activity, HistoryEntry},
         ids::SnippetId,
         monitoring::MonitoringPreference,
         now_ms,
+        on_connect::OnConnect,
         settings::AppSettings,
         snippet::{Snippet, SnippetInput},
         workspace::{WorkspaceTab, validate_tabs},
@@ -27,6 +28,7 @@ pub struct LibraryService {
     pub history: Arc<dyn HistoryRepository>,
     pub transfers: Arc<dyn TransferRepository>,
     pub monitoring: Arc<dyn MonitoringRepository>,
+    pub on_connect: Arc<dyn OnConnectRepository>,
 }
 
 impl LibraryService {
@@ -68,6 +70,16 @@ impl LibraryService {
 
     pub async fn save_monitoring(&self, preference: MonitoringPreference) -> AppResult<()> {
         self.monitoring.save(&preference.validated()?).await
+    }
+
+    pub async fn on_connect(&self) -> AppResult<Vec<OnConnect>> {
+        self.on_connect.list().await
+    }
+
+    pub async fn save_on_connect(&self, value: OnConnect) -> AppResult<OnConnect> {
+        let value = value.validated()?;
+        self.on_connect.save(&value).await?;
+        Ok(value)
     }
 
     pub async fn load_tabs(&self) -> AppResult<Vec<WorkspaceTab>> {

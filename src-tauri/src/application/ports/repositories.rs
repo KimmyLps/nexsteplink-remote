@@ -4,10 +4,13 @@ use crate::{
         host_trust::HostTrustRecord,
         ids::*,
         monitoring::MonitoringPreference,
+        on_connect::OnConnect,
         server::{DeletedGroup, DeletedTag, ServerGroup, ServerPlace, ServerProfile, ServerTag},
         settings::AppSettings,
         snippet::Snippet,
+        sync::SyncPair,
         transfer::TransferJob,
+        tunnel::Tunnel,
         workspace::WorkspaceTab,
     },
     error::AppResult,
@@ -24,6 +27,41 @@ pub trait ServerRepository: Send + Sync {
     async fn delete(&self, id: ServerId) -> AppResult<()>;
     /// Puts all of them in place or none. Servers that no longer exist are skipped.
     async fn place(&self, places: &[ServerPlace]) -> AppResult<()>;
+    /// Writes all of it or nothing.
+    async fn import(&self, batch: &ImportBatch) -> AppResult<()>;
+}
+
+/// Servers from another program's file, with everything they bring along.
+#[derive(Default)]
+pub struct ImportBatch {
+    /// Parents before their children.
+    pub groups: Vec<ServerGroup>,
+    pub servers: Vec<ServerProfile>,
+    pub on_connect: Vec<OnConnect>,
+    pub tunnels: Vec<Tunnel>,
+}
+
+#[async_trait]
+pub trait OnConnectRepository: Send + Sync {
+    async fn list(&self) -> AppResult<Vec<OnConnect>>;
+    async fn save(&self, value: &OnConnect) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait TunnelRepository: Send + Sync {
+    async fn list(&self) -> AppResult<Vec<Tunnel>>;
+    async fn get(&self, id: TunnelId) -> AppResult<Tunnel>;
+    async fn save(&self, tunnel: &Tunnel) -> AppResult<()>;
+    async fn delete(&self, id: TunnelId) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait SyncPairRepository: Send + Sync {
+    async fn list(&self) -> AppResult<Vec<SyncPair>>;
+    async fn get(&self, id: SyncPairId) -> AppResult<SyncPair>;
+    async fn save(&self, pair: &SyncPair) -> AppResult<()>;
+    async fn mark_synced(&self, id: SyncPairId, at: i64) -> AppResult<()>;
+    async fn delete(&self, id: SyncPairId) -> AppResult<()>;
 }
 
 #[async_trait]

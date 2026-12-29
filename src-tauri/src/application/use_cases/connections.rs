@@ -12,7 +12,7 @@ use crate::{
         secret::Secret,
         server::{AuthMethod, ServerProfile},
     },
-    error::{AppError, AppResult, ErrorCode, ErrorDetails},
+    error::{AppError, AppResult, CredentialKind, ErrorCode, ErrorDetails},
     events::{AuthPromptEvent, ConnectionStateChanged, EventBody, EventBus, PromptField},
 };
 use async_trait::async_trait;
@@ -161,6 +161,29 @@ impl ConnectionService {
         self: &Arc<Self>,
         request: OpenRequest,
     ) -> AppResult<Arc<ManagedConnection>> {
+        self.acquire_as(request, false).await
+    }
+
+    /// The same for work nobody is watching: it asks nothing, and leaves failures out of the
+    /// history because it tries again and again.
+    pub async fn acquire_quietly(
+        self: &Arc<Self>,
+        server_id: ServerId,
+    ) -> AppResult<Arc<ManagedConnection>> {
+        let request = OpenRequest {
+            server_id,
+            attempt_id: AttemptId::new(),
+            secret: None,
+            remember: false,
+        };
+        self.acquire_as(request, true).await
+    }
+
+    async fn acquire_as(
+        self: &Arc<Self>,
+        request: OpenRequest,
+        quiet: bool,
+    ) -> AppResult<Arc<ManagedConnection>> {
         self.lifecycle.ensure_running()?;
         let cancel = self.lifecycle.child_token();
         lock(&self.attempts).insert(request.attempt_id, cancel.clone());
@@ -168,7 +191,7 @@ impl ConnectionService {
         let result = tokio::select! {
             biased;
             () = cancel.cancelled() => Err(AppError::cancelled()),
-            result = self.acquire_shared(request) => result,
+            result = self.acquire_shared(request, quiet) => result,
         };
         lock(&self.attempts).remove(&attempt_id);
         result
@@ -184,6 +207,7 @@ impl ConnectionService {
     async fn acquire_shared(
         self: &Arc<Self>,
         request: OpenRequest,
+        quiet: bool,
     ) -> AppResult<Arc<ManagedConnection>> {
         let server = self.servers.get(request.server_id).await?;
         let slot = {
@@ -206,7 +230,7 @@ impl ConnectionService {
         {
             return Ok(existing);
         }
-        let connection = self.connect(server, request).await?;
+        let connection = self.connect(server, request, quiet).await?;
         *held = Arc::downgrade(&connection);
         Ok(connection)
     }
@@ -226,6 +250,7 @@ impl ConnectionService {
         self: &Arc<Self>,
         server: ServerProfile,
         request: OpenRequest,
+        quiet: bool,
     ) -> AppResult<Arc<ManagedConnection>> {
         let auth = self.auth_material(&server, request.secret.clone()).await?;
         let known = self.trust.find(&server.hostname, server.port).await?;
@@ -246,12 +271,13 @@ impl ConnectionService {
             reporter: reporter.clone(),
             server: server.clone(),
             verified: Mutex::default(),
+            quiet,
         });
         let mut record = HistoryGuard {
             service: self.clone(),
             reporter: reporter.clone(),
             started_at: now_ms(),
-            outcome: Some(HistoryStatus::Cancelled),
+            outcome: (!quiet).then_some(HistoryStatus::Cancelled),
         };
         let started = Instant::now();
         let connected = self
@@ -280,10 +306,11 @@ impl ConnectionService {
             Err(error) => {
                 let _ = reporter.advance(ConnectionState::Failed { code: error.code });
                 // Asking the user something isn't a failed connection.
-                if !matches!(
+                let asks = matches!(
                     error.code,
                     ErrorCode::SshCredentialRequired | ErrorCode::SshHostKeyUnknown
-                ) {
+                );
+                if !asks && !quiet {
                     self.record(HistoryEntry {
                         ended_at: Some(now_ms().max(record.started_at)),
                         error_code: Some(error.code.as_string()),
@@ -456,6 +483,7 @@ struct AttemptObserver {
     reporter: Arc<StateReporter>,
     server: ServerProfile,
     verified: Mutex<Option<PresentedKey>>,
+    quiet: bool,
 }
 
 /// Forgets an unanswered prompt, however the wait ends.
@@ -536,6 +564,9 @@ impl ConnectObserver for AttemptObserver {
         instructions: String,
         fields: Vec<PromptField>,
     ) -> AppResult<Vec<Secret>> {
+        if self.quiet {
+            return Err(AppError::credential_required(CredentialKind::Password));
+        }
         let (prompt_id, expected) = (PromptId::new(), fields.len());
         let (sender, answer) = oneshot::channel();
         lock(&self.service.prompts).insert(prompt_id, sender);

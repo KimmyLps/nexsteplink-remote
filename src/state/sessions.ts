@@ -4,6 +4,7 @@ import type { ConnectionState } from "../ipc/bindings/ConnectionState";
 import type { SessionCloseReason } from "../ipc/bindings/SessionCloseReason";
 import { asAppError, ipc } from "../ipc/client";
 import { terminals } from "../terminal/terminals";
+import { loadRunning, syncUpdated, tunnelUpdated } from "./automation";
 import { loadActivity, refreshCatalog } from "./data";
 import { attempt } from "./errors";
 import { monitorSessionClosed } from "./monitor";
@@ -44,6 +45,8 @@ export function newPane(serverId: string | null, kind: Pane["kind"], folder: str
     prompt: null,
     folder,
     exitCode: null,
+    hasConnected: false,
+    onConnect: null,
   };
 }
 
@@ -66,6 +69,16 @@ function statusFor(error: ReturnType<typeof asAppError>, pane: Pane): PaneStatus
   }
 }
 
+/** What the server's owner wants typed in this pane. Splits and reconnecting are left out unless chosen. */
+export function commandsFor({ id, serverId, hasConnected }: Pane): string[] {
+  const { onConnect, tabs, panes } = get();
+  const chosen = serverId === null ? undefined : onConnect[serverId];
+  if (!chosen) return [];
+  const siblings = tabs.find((tab) => tab.panes.includes(id))?.panes ?? [];
+  const isSplit = siblings.slice(0, siblings.indexOf(id)).some((other) => panes[other]?.serverId === serverId);
+  return (hasConnected && !chosen.afterReconnect) || (isSplit && !chosen.inSplits) ? [] : chosen.commands;
+}
+
 export async function connect(paneId: string, secret: string | null = null, remember = false): Promise<void> {
   const attemptId = newId();
   const isCurrent = () => get().panes[paneId]?.attemptId === attemptId;
@@ -78,6 +91,7 @@ export async function connect(paneId: string, secret: string | null = null, reme
     error: null,
     prompt: null,
     exitCode: null,
+    onConnect: null,
   });
   const pane = get().panes[paneId];
   if (!pane) return;
@@ -89,7 +103,7 @@ export async function connect(paneId: string, secret: string | null = null, reme
     } else {
       const request = { serverId: pane.serverId, attemptId, secret, remember };
       if (pane.kind === "files") ({ sessionId, home } = await ipc.openFiles(request));
-      else sessionId = await ipc.openTerminal(request, terminals.size(paneId), terminals.output(paneId));
+      else sessionId = await ipc.openTerminal(request, terminals.size(paneId), terminals.output(paneId, commandsFor(pane)));
     }
   } catch (reason) {
     if (!isCurrent()) return;
@@ -106,7 +120,7 @@ export async function connect(paneId: string, secret: string | null = null, reme
     return;
   }
   if (pane.kind === "terminal") terminals.started(paneId, sessionId);
-  patchPane(paneId, { status: "ready", sessionId, attemptId: null, prompt: null, folder: pane.folder ?? home });
+  patchPane(paneId, { status: "ready", hasConnected: true, sessionId, attemptId: null, prompt: null, folder: pane.folder ?? home });
   const ended = endedEarly.get(sessionId);
   if (ended) {
     endedEarly.delete(sessionId);
@@ -351,6 +365,12 @@ export function handleEvent(event: AppEvent): void {
       set(({ transfers }) => ({ transfers: { ...transfers, [job.id]: job } }));
       return;
     }
+    case "tunnel.updated":
+      tunnelUpdated(event.payload);
+      return;
+    case "sync.updated":
+      syncUpdated(event.payload);
+      return;
     case "events.missed":
       void resync();
       return;
@@ -360,7 +380,7 @@ export function handleEvent(event: AppEvent): void {
 
 /** Compares with Rust after events were lost. */
 async function resync(): Promise<void> {
-  const [sessions, jobs] = await Promise.all([ipc.listSessions(), ipc.listTransfers()]);
+  const [sessions, jobs] = await Promise.all([ipc.listSessions(), ipc.listTransfers(), loadRunning()]);
   const live = new Set(sessions.map((session) => session.id));
   const { panes, panelSessions } = get();
   const known = [...Object.values(panes), ...Object.values(panelSessions)].flatMap(({ sessionId }) => sessionId ?? []);

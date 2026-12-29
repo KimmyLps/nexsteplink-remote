@@ -1,6 +1,6 @@
 use super::{get, parse, parse_optional, require_change};
 use crate::{
-    application::ports::{GroupRepository, ServerRepository, TagRepository},
+    application::ports::{GroupRepository, ImportBatch, ServerRepository, TagRepository},
     domain::{
         ids::{GroupId, ServerId, TagId},
         now_ms,
@@ -53,6 +53,38 @@ async fn assign_tags(tx: &mut Transaction<'_, Sqlite>, server: &ServerProfile) -
     Ok(())
 }
 
+pub(super) async fn insert_server(
+    tx: &mut Transaction<'_, Sqlite>,
+    server: &ServerProfile,
+) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO servers (id, group_id, name, environment, is_pinned, hostname, port, username, auth_method, credential_ref,
+            identity_ref, connect_timeout, keepalive_interval, terminal_type, notes, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(server.id.to_string())
+    .bind(server.group_id.map(|id| id.to_string()))
+    .bind(&server.name)
+    .bind(server.environment.as_str())
+    .bind(server.is_pinned)
+    .bind(&server.hostname)
+    .bind(server.port)
+    .bind(&server.username)
+    .bind(server.auth_method.as_str())
+    .bind(&server.credential_ref)
+    .bind(&server.identity_path)
+    .bind(server.connect_timeout)
+    .bind(server.keepalive_interval)
+    .bind(&server.terminal_type)
+    .bind(&server.notes)
+    .bind(server.created_at)
+    .bind(server.updated_at)
+    .execute(&mut **tx)
+    .await
+    .map_err(db_error)?;
+    assign_tags(tx, server).await
+}
+
 #[async_trait]
 impl ServerRepository for SqliteServers {
     async fn list(&self) -> AppResult<Vec<ServerProfile>> {
@@ -103,33 +135,12 @@ impl ServerRepository for SqliteServers {
 
     async fn insert(&self, server: &ServerProfile) -> AppResult<()> {
         let mut tx = self.0.begin().await.map_err(db_error)?;
-        sqlx::query(
-            "INSERT INTO servers (id, group_id, name, environment, is_pinned, hostname, port, username, auth_method, credential_ref,
-                identity_ref, connect_timeout, keepalive_interval, terminal_type, notes, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(server.id.to_string())
-        .bind(server.group_id.map(|id| id.to_string()))
-        .bind(&server.name)
-        .bind(server.environment.as_str())
-        .bind(server.is_pinned)
-        .bind(&server.hostname)
-        .bind(server.port)
-        .bind(&server.username)
-        .bind(server.auth_method.as_str())
-        .bind(&server.credential_ref)
-        .bind(&server.identity_path)
-        .bind(server.connect_timeout)
-        .bind(server.keepalive_interval)
-        .bind(&server.terminal_type)
-        .bind(&server.notes)
-        .bind(server.created_at)
-        .bind(server.updated_at)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
-        assign_tags(&mut tx, server).await?;
+        insert_server(&mut tx, server).await?;
         tx.commit().await.map_err(db_error)
+    }
+
+    async fn import(&self, batch: &ImportBatch) -> AppResult<()> {
+        super::automation::import(&self.0, batch).await
     }
 
     /// Leaves `credential_ref` alone; only `set_credential_ref` changes it.
@@ -287,7 +298,7 @@ impl GroupRepository for SqliteGroups {
     }
 }
 
-async fn write_group(
+pub(super) async fn write_group(
     executor: impl Executor<'_, Database = Sqlite>,
     group: &ServerGroup,
 ) -> AppResult<()> {

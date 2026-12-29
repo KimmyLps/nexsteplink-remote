@@ -3,6 +3,7 @@ use crate::{
     domain::{
         history::{Activity, HistoryEntry},
         ids::*,
+        on_connect::OnConnect,
         settings::AppSettings,
         snippet::{Snippet, SnippetInput},
         workspace::WorkspaceTab,
@@ -104,4 +105,15 @@ pub async fn backup_restore<R: Runtime>(app: AppHandle<R>, core: Core<'_>) -> Ap
 #[tauri::command]
 pub fn app_restart<R: Runtime>(app: AppHandle<R>) {
     app.request_restart();
+}
+
+/// Commands each server runs on connecting. The UI types them once the prompt is there.
+#[tauri::command]
+pub async fn on_connect_list(core: Core<'_>) -> AppResult<Vec<OnConnect>> {
+    core.library.on_connect().await
+}
+
+#[tauri::command]
+pub async fn on_connect_save(core: Core<'_>, value: OnConnect) -> AppResult<OnConnect> {
+    core.library.save_on_connect(value).await
 }

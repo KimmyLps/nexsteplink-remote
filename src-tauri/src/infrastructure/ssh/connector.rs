@@ -1,30 +1,41 @@
 use super::{auth, ssh_error, timed_out, transport::RusshTransport};
 use crate::{
-    application::ports::{ConnectObserver, ConnectRequest, SshConnector, SshTransport},
+    application::ports::{
+        ConnectObserver, ConnectRequest, SshConnector, SshTransport, TunnelStream,
+    },
     domain::{connection::ConnectionState, host_trust::PresentedKey},
     error::{AppError, AppResult, ErrorCode},
 };
 use async_trait::async_trait;
 use russh::{
-    Preferred, client,
+    Channel, Preferred,
+    client::{self, ChannelOpenHandle, Msg, Session},
     keys::{Algorithm, HashAlg, PublicKeyOrCertificate},
 };
 use std::{
     borrow::Cow,
+    collections::HashMap,
     net::SocketAddr,
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
-use tokio::net::{TcpStream, lookup_host};
+use tokio::{
+    net::{TcpStream, lookup_host},
+    sync::mpsc,
+};
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 pub struct RusshConnector;
+
+/// Ports the server listens on for us, and where their connections go.
+pub(super) type Forwards = Arc<Mutex<HashMap<u32, mpsc::Sender<TunnelStream>>>>;
 
 /// Receives callbacks from the SSH event loop.
 pub(super) struct Handler {
     observer: Arc<dyn ConnectObserver>,
     /// Why the host was refused. `russh` may report only that the connection ended.
     refusal: Arc<Mutex<Option<AppError>>>,
+    forwards: Forwards,
     /// Dropped with the event loop, which signals that the transport is gone.
     _closed: DropGuard,
 }
@@ -65,6 +76,32 @@ impl client::Handler for Handler {
                 Ok(false)
             }
         }
+    }
+
+    /// Only ports we asked for are answered. Dropping `reply` refuses the rest.
+    async fn server_channel_open_forwarded_tcpip(
+        &mut self,
+        channel: Channel<Msg>,
+        _connected_address: &str,
+        connected_port: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: ChannelOpenHandle,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        let sender = self
+            .forwards
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&connected_port)
+            .cloned();
+        if let Some(sender) = sender
+            && let Ok(place) = sender.try_reserve()
+        {
+            reply.accept().await;
+            place.send(Box::new(channel.into_stream()));
+        }
+        Ok(())
     }
 }
 
@@ -136,9 +173,11 @@ impl SshConnector for RusshConnector {
         config.preferred = preferred(&request.known_algorithms);
         let refusal = Arc::new(Mutex::new(None));
         let closed = CancellationToken::new();
+        let forwards = Forwards::default();
         let handler = Handler {
             observer: observer.clone(),
             refusal: refusal.clone(),
+            forwards: forwards.clone(),
             _closed: closed.clone().drop_guard(),
         };
         let connecting = client::connect_stream(Arc::new(config), stream, handler);
@@ -168,6 +207,7 @@ impl SshConnector for RusshConnector {
         Ok(Arc::new(RusshTransport::new(
             handle,
             closed,
+            forwards,
             request.timeout,
         )))
     }
