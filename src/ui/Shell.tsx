@@ -9,14 +9,18 @@ import {
   Search,
   Server,
   Settings,
+  Ship,
+  ShipWheel,
   SquareTerminal,
   Sun,
   X,
 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { ENVIRONMENTS } from "../lib/format";
+import { trackLabel } from "../lib/release";
 import { tunnelsOn } from "../state/automation";
 import { changeSettings } from "../state/data";
+import { findTrack, openRelease, runToShow } from "../state/release";
 import { closeTab, openServer, showTab } from "../state/sessions";
 import { activeTab, environmentOf, focusedPane, isOpenTransfer, serverOf, set, useStore, useText, type Screen } from "../state/store";
 import { openUpdate } from "../state/updates";
@@ -98,6 +102,8 @@ export function Sidebar() {
     ["snippets", t("คำสั่งที่บันทึก", "Snippets"), Code],
     ["tunnels", t("Tunnel", "Tunnels"), Cable],
     ["sync", t("ซิงก์โฟลเดอร์", "Folder sync"), FolderSync],
+    ["release", t("ออกเวอร์ชัน", "Releases"), Ship],
+    ["rancher", "Rancher", ShipWheel],
     ["credentials", t("รหัสและคีย์", "Credentials"), KeyRound],
     ["settings", t("ตั้งค่า", "Settings"), Settings],
   ];
@@ -163,6 +169,7 @@ export function StatusBar({ light }: { light: boolean }) {
           {t(`โอนไฟล์ค้างอยู่ ${open.length}`, `Transfers open: ${open.length}`)}
         </button>
       )}
+      {state.screen !== "release" && <ReleaseStatus />}
       {tunnels > 0 && (
         <button className="row" onClick={() => set({ screen: "tunnels" })}>
           <Cable size={14} />
@@ -187,6 +194,27 @@ export function StatusBar({ light }: { light: boolean }) {
         {light ? t("สว่าง", "Light") : t("มืด", "Dark")}
       </button>
     </footer>
+  );
+}
+
+/** A release may wait for a yes while the user is on another page. */
+function ReleaseStatus() {
+  const t = useText();
+  const run = useStore(runToShow);
+  const found = useStore((state) => findTrack(state, run?.trackId ?? null)?.track);
+  const app = useStore((state) => findTrack(state, run?.trackId ?? null)?.app);
+  if (!run || !found || !app) return null;
+  const { state, tag } = run;
+  const isWaiting = state === "waiting" || state === "moved";
+  let text = t(`กำลังออก ${tag ?? ""}`, `releasing ${tag ?? ""}`);
+  if (isWaiting) text = t("รอคุณกดไปต่อ", "waiting for you");
+  else if (state === "failed") text = t("หยุดอยู่", "stopped");
+  else if (state === "goingBack") text = t("กำลังย้อนกลับ", "going back");
+  return (
+    <button className={`row ${isWaiting || state === "failed" ? "y" : ""}`} onClick={() => openRelease(run.trackId)}>
+      <Ship size={14} />
+      {trackLabel(app, found)}: {text}
+    </button>
   );
 }
 

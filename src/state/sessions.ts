@@ -8,6 +8,8 @@ import { loadRunning, questionAsked, signedIn, syncUpdated, tunnelUpdated } from
 import { loadActivity, refreshCatalog } from "./data";
 import { attempt } from "./errors";
 import { monitorSessionClosed } from "./monitor";
+import { loadRollouts, rolloutUpdated } from "./rancher";
+import { loadReleaseRuns, releaseUpdated } from "./release";
 import { focusedPane, get, patchPane, say, serverOf, set, tr, type Pane, type PaneStatus, type Tab } from "./store";
 
 export const MAX_PANES = 4;
@@ -379,6 +381,12 @@ export function handleEvent(event: AppEvent): void {
     case "sync.updated":
       syncUpdated(event.payload);
       return;
+    case "rollout.updated":
+      rolloutUpdated(event.payload);
+      return;
+    case "release.updated":
+      releaseUpdated(event.payload);
+      return;
     case "events.missed":
       void resync();
       return;
@@ -388,7 +396,7 @@ export function handleEvent(event: AppEvent): void {
 
 /** Compares with Rust after events were lost. */
 async function resync(): Promise<void> {
-  const [sessions, jobs] = await Promise.all([ipc.listSessions(), ipc.listTransfers(), loadRunning()]);
+  const [sessions, jobs] = await Promise.all([ipc.listSessions(), ipc.listTransfers(), loadRunning(), loadRollouts(), loadReleaseRuns()]);
   const live = new Set(sessions.map((session) => session.id));
   const { panes, panelSessions } = get();
   const known = [...Object.values(panes), ...Object.values(panelSessions)].flatMap(({ sessionId }) => sessionId ?? []);

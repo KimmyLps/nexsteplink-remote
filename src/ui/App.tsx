@@ -9,6 +9,8 @@ import { ImportPage } from "./ImportPage";
 import { LookPage } from "./LookPage";
 import { MonitorPage } from "./MonitorPage";
 import { Palette } from "./Palette";
+import { RancherPage } from "./RancherPage";
+import { ReleasePage } from "./ReleasePage";
 import { ServersPage } from "./ServersPage";
 import { SettingsPage } from "./SettingsPage";
 import { Sidebar, StatusBar, TopBar } from "./Shell";
@@ -84,6 +86,8 @@ export function App() {
           {loaded && screen === "import" && <ImportPage />}
           {loaded && screen === "tunnels" && <TunnelsPage />}
           {loaded && screen === "sync" && <SyncPage />}
+          {loaded && screen === "release" && <ReleasePage />}
+          {loaded && screen === "rancher" && <RancherPage />}
           {loaded && screen === "credentials" && <CredentialsPage />}
           {loaded && screen === "settings" && <SettingsPage />}
           {loaded && screen === "look" && <LookPage />}

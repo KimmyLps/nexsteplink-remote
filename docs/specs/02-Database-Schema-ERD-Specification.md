@@ -472,6 +472,80 @@ CREATE INDEX idx_servers_jump ON servers(jump_server_id);
 
 The saved server that this one is reached through, or `NULL` for a direct connection. The use case refuses circles and more than 8 jumps, and refuses to delete a server that others go through.
 
+### 6.13 Rancher and Releases (v1.x)
+
+```sql
+CREATE TABLE ranchers (
+  id TEXT PRIMARY KEY NOT NULL,
+  address TEXT NOT NULL UNIQUE,
+  token_ref TEXT,
+  token_expires_at TEXT,
+  trusted_fingerprint TEXT,
+  trusted_issuer BLOB,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+-- A namespace that isn't here counts as Production.
+CREATE TABLE namespace_environments (
+  rancher_id TEXT NOT NULL,
+  cluster TEXT NOT NULL,
+  namespace TEXT NOT NULL,
+  environment TEXT NOT NULL,
+  PRIMARY KEY (rancher_id, cluster, namespace),
+  FOREIGN KEY (rancher_id) REFERENCES ranchers(id) ON DELETE CASCADE,
+  CHECK (environment IN ('production','staging','development'))
+);
+
+CREATE TABLE release_apps (
+  id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  server_id TEXT,
+  share_id TEXT UNIQUE,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  FOREIGN KEY (server_id) REFERENCES servers(id) ON DELETE SET NULL
+);
+CREATE INDEX idx_release_apps_server ON release_apps(server_id);
+
+-- One environment of an app, with a build of its own.
+CREATE TABLE release_tracks (
+  id TEXT PRIMARY KEY NOT NULL,
+  app_id TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  folder TEXT NOT NULL,
+  branch TEXT NOT NULL,
+  image TEXT NOT NULL,
+  tag_rule TEXT NOT NULL,
+  compare_json TEXT NOT NULL,
+  steps_json TEXT NOT NULL,
+  FOREIGN KEY (app_id) REFERENCES release_apps(id) ON DELETE CASCADE,
+  CHECK (json_valid(compare_json)),
+  CHECK (json_valid(steps_json))
+);
+CREATE INDEX idx_release_tracks_app ON release_tracks(app_id, position);
+
+CREATE TABLE releases (
+  id TEXT PRIMARY KEY NOT NULL,
+  track_id TEXT NOT NULL,
+  tag TEXT NOT NULL,
+  commit_id TEXT,
+  outcome TEXT NOT NULL,
+  changes_json TEXT NOT NULL,
+  released_at INTEGER NOT NULL,
+  FOREIGN KEY (track_id) REFERENCES release_tracks(id) ON DELETE CASCADE,
+  CHECK (outcome IN ('partial','released','rolledBack')),
+  CHECK (json_valid(changes_json))
+);
+CREATE INDEX idx_releases_track ON releases(track_id, released_at);
+```
+
+- The Rancher token is in the operating system's vault. `ranchers.token_ref` is only its reference.
+- A namespace without a row in `namespace_environments` counts as Production, so a new namespace always asks before a change.
+- An app has any number of environments (`release_tracks`), in the team's own order and with names of their own. The name and the order never decide whether the app asks.
+- A run in progress is not saved. `releases` holds only what changed in Rancher.
+
 ## 7. Table Inventory and Module Ownership
 
 | Table | Owning module | Release |
@@ -491,6 +565,11 @@ The saved server that this one is reached through, or `NULL` for a direct connec
 | `server_on_connect` | Server Manager | v1.x |
 | `tunnels` | Tunnels | v1.x |
 | `sync_pairs` | Folder Sync | v1.x |
+| `ranchers` | Rancher | v1.x |
+| `namespace_environments` | Rancher | v1.x |
+| `release_apps` | Release | v1.x |
+| `release_tracks` | Release | v1.x |
+| `releases` | Release | v1.x |
 
 ## 8. Repository Layer
 

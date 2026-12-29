@@ -3,10 +3,17 @@ import type { Activity } from "../ipc/bindings/Activity";
 import type { AppError } from "../ipc/bindings/AppError";
 import type { AppSettings } from "../ipc/bindings/AppSettings";
 import type { AuthPromptEvent } from "../ipc/bindings/AuthPromptEvent";
+import type { Cluster } from "../ipc/bindings/Cluster";
+import type { ClusterContents } from "../ipc/bindings/ClusterContents";
 import type { CredentialKind } from "../ipc/bindings/CredentialKind";
 import type { Environment } from "../ipc/bindings/Environment";
 import type { HostTrustView } from "../ipc/bindings/HostTrustView";
 import type { OnConnect } from "../ipc/bindings/OnConnect";
+import type { RancherView } from "../ipc/bindings/RancherView";
+import type { Release } from "../ipc/bindings/Release";
+import type { ReleaseApp } from "../ipc/bindings/ReleaseApp";
+import type { ReleaseRun } from "../ipc/bindings/ReleaseRun";
+import type { Rollout } from "../ipc/bindings/Rollout";
 import type { ServerGroup } from "../ipc/bindings/ServerGroup";
 import type { ServerTag } from "../ipc/bindings/ServerTag";
 import type { ServerView } from "../ipc/bindings/ServerView";
@@ -17,11 +24,26 @@ import type { SyncRun } from "../ipc/bindings/SyncRun";
 import type { TransferJob } from "../ipc/bindings/TransferJob";
 import type { Tunnel } from "../ipc/bindings/Tunnel";
 import type { TunnelStatus } from "../ipc/bindings/TunnelStatus";
+import type { WorkloadKey } from "../ipc/bindings/WorkloadKey";
 import { DEFAULT_FONT } from "../lib/fonts";
 import { groupPath } from "../lib/groups";
+import type { ReleaseDraft } from "../lib/release";
+import type { Review } from "../lib/release-file";
 import type { OnConnectRun } from "../terminal/onConnect";
 
-export type Screen = "servers" | "tabs" | "import" | "snippets" | "tunnels" | "sync" | "credentials" | "settings" | "look" | "monitor";
+export type Screen =
+  | "servers"
+  | "tabs"
+  | "import"
+  | "snippets"
+  | "tunnels"
+  | "sync"
+  | "release"
+  | "rancher"
+  | "credentials"
+  | "settings"
+  | "look"
+  | "monitor";
 
 export type PaneStatus =
   | "idle"
@@ -86,13 +108,24 @@ export interface Question {
   title: string;
   detail: string;
   command?: string;
-  confirm: string;
+  /** `null` when there is nothing to choose, only something to know. */
+  confirm: string | null;
   cancel?: string;
   /** Makes cancelling the prominent choice. */
   dangerous?: boolean;
   /** The dialog to return to after either answer. */
   back?: Dialog;
-  onConfirm: () => void;
+  onConfirm?: () => void;
+}
+
+/** A change to a workload that the user is about to make. */
+export interface WorkloadDialog {
+  workload: WorkloadKey;
+  action: "version" | "back" | "restart";
+  /** Missing for the main one. */
+  container: string | null;
+  /** A tag to change to, or the whole image to go back to. */
+  to: string;
 }
 
 export type Dialog =
@@ -104,6 +137,11 @@ export type Dialog =
   | { kind: "onConnect"; serverId: string }
   | { kind: "tunnel"; tunnel: Tunnel | null; serverId?: string }
   | { kind: "syncPair"; pair: SyncPair | null }
+  | { kind: "rancher"; rancher: RancherView | null }
+  | { kind: "namespaces"; rancherId: string }
+  | { kind: "workload"; change: WorkloadDialog }
+  | { kind: "newRelease"; from: "templates" | "environments" }
+  | { kind: "newStep" }
   | { kind: "name"; title: string; label: string; value: string; confirm: string; onSubmit: (name: string) => Promise<void> }
   | { kind: "question"; question: Question };
 
@@ -131,6 +169,29 @@ export interface State {
   /** The pair on the sync page. */
   syncPair: string | null;
   syncWork: Record<string, SyncWork>;
+  ranchers: RancherView[];
+  /** By Rancher. */
+  clusters: Record<string, Cluster[]>;
+  /** What runs in a cluster, by `placeText`. */
+  clusterContents: Record<string, ClusterContents>;
+  /** Why the last read failed, by Rancher or by `placeText`. */
+  rancherErrors: Record<string, AppError>;
+  /** The cluster on the Rancher page, as `placeText`. */
+  rancherPlace: string | null;
+  /** The workload in the side panel, as `keyText`. */
+  selectedWorkload: string | null;
+  /** Changes on their way to the pods, by `keyText`. */
+  rollouts: Record<string, Rollout>;
+  releaseApps: ReleaseApp[];
+  /** By track, which is one environment of a setup. */
+  releaseRuns: Record<string, ReleaseRun>;
+  releaseHistory: Record<string, Release[]>;
+  /** The environment on the release page. */
+  releaseTrack: string | null;
+  /** Kept here so that going to another page doesn't lose it. */
+  releaseDraft: ReleaseDraft | null;
+  /** A setup from a file, before anything of it is saved. */
+  releaseReview: Review | null;
 
   screen: Screen;
   /** What the monitor screen shows. */
@@ -199,6 +260,19 @@ const initial: State = {
   syncRuns: {},
   syncPair: null,
   syncWork: {},
+  ranchers: [],
+  clusters: {},
+  clusterContents: {},
+  rancherErrors: {},
+  rancherPlace: null,
+  selectedWorkload: null,
+  rollouts: {},
+  releaseApps: [],
+  releaseRuns: {},
+  releaseHistory: {},
+  releaseTrack: null,
+  releaseDraft: null,
+  releaseReview: null,
   screen: "servers",
   monitorServer: null,
   monitorView: "overview",

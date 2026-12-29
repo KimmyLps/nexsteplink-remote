@@ -79,6 +79,9 @@ lists the checksums.
 - Every server's identity checked before anything is sent to it
 - Live CPU, memory, disk, network and process charts for Linux servers
 - Docker containers, images, volumes and networks, with logs and start, stop and restart
+- Releases in one run: pull the code, build and push the image, then change its version in Rancher, with a yes before Production
+- Any number of environments per app, each with its own folder, branch and image
+- Rancher workloads by namespace, with their version, pods and logs, and a way back to the version before
 - Snippets for the commands you use often
 - Dark and light themes, in English and Thai
 

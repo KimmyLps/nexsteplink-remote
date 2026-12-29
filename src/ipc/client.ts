@@ -5,7 +5,11 @@ import type { Activity } from "./bindings/Activity";
 import type { AppError } from "./bindings/AppError";
 import type { AppEvent } from "./bindings/AppEvent";
 import type { AppSettings } from "./bindings/AppSettings";
+import type { BackPlan } from "./bindings/BackPlan";
+import type { BackTo } from "./bindings/BackTo";
 import type { Catalog } from "./bindings/Catalog";
+import type { Cluster } from "./bindings/Cluster";
+import type { ClusterContents } from "./bindings/ClusterContents";
 import type { ConflictChoice } from "./bindings/ConflictChoice";
 import type { ContainerAction } from "./bindings/ContainerAction";
 import type { ContainerStats } from "./bindings/ContainerStats";
@@ -13,6 +17,7 @@ import type { DeletedGroup } from "./bindings/DeletedGroup";
 import type { DeletedTag } from "./bindings/DeletedTag";
 import type { DockerDiskUse } from "./bindings/DockerDiskUse";
 import type { DockerReport } from "./bindings/DockerReport";
+import type { Environment } from "./bindings/Environment";
 import type { FilesOpened } from "./bindings/FilesOpened";
 import type { FolderInfo } from "./bindings/FolderInfo";
 import type { HostTrustView } from "./bindings/HostTrustView";
@@ -22,12 +27,22 @@ import type { ImportPreview } from "./bindings/ImportPreview";
 import type { ImportSource } from "./bindings/ImportSource";
 import type { LocalEntry } from "./bindings/LocalEntry";
 import type { LocalFolder } from "./bindings/LocalFolder";
+import type { LocalImage } from "./bindings/LocalImage";
 import type { LocalPlace } from "./bindings/LocalPlace";
 import type { MonitoringPreference } from "./bindings/MonitoringPreference";
 import type { MonitorSnapshot } from "./bindings/MonitorSnapshot";
 import type { OnConnect } from "./bindings/OnConnect";
 import type { OpenRequest } from "./bindings/OpenRequest";
+import type { OutputPiece } from "./bindings/OutputPiece";
+import type { RancherConnect } from "./bindings/RancherConnect";
+import type { RancherView } from "./bindings/RancherView";
+import type { Release } from "./bindings/Release";
+import type { ReleaseApp } from "./bindings/ReleaseApp";
+import type { ReleaseAppInput } from "./bindings/ReleaseAppInput";
+import type { ReleaseRun } from "./bindings/ReleaseRun";
 import type { RemoteEntry } from "./bindings/RemoteEntry";
+import type { RetryRequest } from "./bindings/RetryRequest";
+import type { Rollout } from "./bindings/Rollout";
 import type { SavedServer } from "./bindings/SavedServer";
 import type { SecretUpdate } from "./bindings/SecretUpdate";
 import type { ServerGroup } from "./bindings/ServerGroup";
@@ -35,6 +50,7 @@ import type { ServerInput } from "./bindings/ServerInput";
 import type { ServerPlace } from "./bindings/ServerPlace";
 import type { ServerTag } from "./bindings/ServerTag";
 import type { SessionView } from "./bindings/SessionView";
+import type { SharedApp } from "./bindings/SharedApp";
 import type { Snippet } from "./bindings/Snippet";
 import type { SnippetInput } from "./bindings/SnippetInput";
 import type { SyncChoice } from "./bindings/SyncChoice";
@@ -43,12 +59,16 @@ import type { SyncPair } from "./bindings/SyncPair";
 import type { SyncPairInput } from "./bindings/SyncPairInput";
 import type { SyncRun } from "./bindings/SyncRun";
 import type { SyncStart } from "./bindings/SyncStart";
+import type { TagIdea } from "./bindings/TagIdea";
 import type { TerminalSize } from "./bindings/TerminalSize";
 import type { TransferJob } from "./bindings/TransferJob";
 import type { Tunnel } from "./bindings/Tunnel";
 import type { TunnelInput } from "./bindings/TunnelInput";
 import type { TunnelStart } from "./bindings/TunnelStart";
 import type { TunnelStatus } from "./bindings/TunnelStatus";
+import type { WorkloadChange } from "./bindings/WorkloadChange";
+import type { WorkloadDetail } from "./bindings/WorkloadDetail";
+import type { WorkloadKey } from "./bindings/WorkloadKey";
 import type { WorkspaceTab } from "./bindings/WorkspaceTab";
 
 type Output = (data: Uint8Array) => void;
@@ -171,6 +191,45 @@ export const ipc = {
   /** Forgets the comparison and lets go of the connection. */
   closeSync: (id: string) => invoke<void>("sync_close", { id }),
   syncRuns: () => invoke<SyncRun[]>("sync_runs"),
+
+  listRanchers: () => invoke<RancherView[]>("rancher_list"),
+  connectRancher: (request: RancherConnect) => invoke<RancherView>("rancher_connect", { request }),
+  deleteRancher: (id: string) => invoke<void>("rancher_delete", { id }),
+  listClusters: (id: string) => invoke<Cluster[]>("rancher_clusters", { id }),
+  loadCluster: (id: string, cluster: string) => invoke<ClusterContents>("rancher_load", { id, cluster }),
+  markNamespaces: (id: string, cluster: string, namespaces: string[], environment: Environment) =>
+    invoke<void>("rancher_mark", { id, cluster, namespaces, environment }),
+  readWorkload: (workload: WorkloadKey) => invoke<WorkloadDetail>("workload_detail", { workload }),
+  readPodLog: (workload: WorkloadKey, pod: string, container: string, lines: number, previous: boolean) =>
+    invoke<string>("workload_log", { workload, pod, container, lines, previous }),
+  changeWorkload: (request: WorkloadChange) => invoke<void>("workload_change", { request }),
+  listRollouts: () => invoke<Rollout[]>("rollout_list"),
+  dismissRollout: (workload: WorkloadKey) => invoke<void>("rollout_dismiss", { workload }),
+
+  listReleaseApps: () => invoke<ReleaseApp[]>("release_list"),
+  saveReleaseApp: (id: string | null, input: ReleaseAppInput) => invoke<ReleaseApp>("release_save", { id, input }),
+  deleteReleaseApp: (id: string) => invoke<void>("release_delete", { id }),
+  releaseHistory: (trackId: string) => invoke<Release[]>("release_history", { trackId }),
+  /** `now` and `same` are versions that run now: here, and where this environment is compared with. */
+  suggestTags: (trackId: string, now: string | null, same: string | null, day: string) =>
+    invoke<TagIdea[]>("release_tags", { trackId, now, same, day }),
+  listLocalImages: (trackId: string) => invoke<LocalImage[]>("release_images", { trackId }),
+  /** Signs in to a server that a release is about to need. */
+  connectForRelease: (request: OpenRequest) => invoke<void>("release_connect", { request }),
+  startRelease: (trackId: string, tag: string | null) => invoke<void>("release_start", { trackId, tag }),
+  /** `seen` is what each workload of the step ran when the user said yes. */
+  proceedRelease: (trackId: string, seen: string[]) => invoke<void>("release_proceed", { trackId, seen }),
+  stopRelease: (trackId: string) => invoke<void>("release_stop", { trackId }),
+  retryRelease: (request: RetryRequest) => invoke<void>("release_retry", { request }),
+  closeRelease: (trackId: string) => invoke<void>("release_close", { trackId }),
+  releaseRuns: () => invoke<ReleaseRun[]>("release_runs"),
+  releaseOutput: (runId: string, step: number, from: number) =>
+    invoke<OutputPiece>("release_output", { runId, step, from }),
+  planGoingBack: (trackId: string, to: BackTo) => invoke<BackPlan>("release_plan_back", { trackId, to }),
+  goBack: (trackId: string, to: BackTo, seen: string[]) => invoke<void>("release_go_back", { trackId, to, seen }),
+  /** Resolves to false when no place was chosen. */
+  exportReleaseApp: (id: string) => invoke<boolean>("release_export", { id }),
+  importReleaseApp: () => invoke<SharedApp | null>("release_import"),
 
   loadWorkspace: () => invoke<WorkspaceTab[]>("workspace_load"),
   saveWorkspace: (tabs: WorkspaceTab[]) => invoke<void>("workspace_save", { tabs }),
