@@ -2,6 +2,7 @@
 
 pub mod connection;
 pub mod containers;
+pub mod folder;
 pub mod history;
 pub mod host_trust;
 pub mod ids;

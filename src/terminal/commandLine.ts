@@ -1,6 +1,7 @@
 // Colours the command being typed and suggests the rest of it. It only reads the screen and draws on top:
 // the shell is never asked for anything, and nothing is sent unless the user accepts a suggestion.
 import type { IDecoration, IMarker, Terminal } from "@xterm/xterm";
+import { beforeErasing, release } from "./decorations";
 import { splitCommand, type Kind } from "./shell";
 
 export interface CommandLineOptions {
@@ -51,12 +52,6 @@ interface Run {
   kind: Kind;
 }
 
-/** The decoration goes first: xterm finds it by the line of its marker, which a disposed marker has lost. */
-function erase({ marker, decoration }: Pick<Run, "marker" | "decoration">): void {
-  decoration?.dispose();
-  marker.dispose();
-}
-
 export class CommandLine {
   /** Where the command starts, once the first key is pressed at a prompt. */
   private start: { marker: IMarker; x: number; prompt: string } | null = null;
@@ -87,19 +82,39 @@ export class CommandLine {
       this.painted = "";
       this.clearGhost();
     });
+    beforeErasing(terminal, (first, last) => {
+      const runs = [...this.finished.flat(), ...this.runs];
+      this.erase(runs.filter(({ marker }) => marker.line >= first && marker.line <= last));
+      this.painted = "";
+      this.clearGhost();
+    });
+  }
+
+  /** Takes the colours off for a moment, because rewrapped lines lose their markers. `configure` puts them back. */
+  lift(): void {
+    for (const run of [...this.finished.flat(), ...this.runs]) {
+      run.decoration?.dispose();
+      run.decoration = undefined;
+    }
+    this.clearGhost();
   }
 
   /** Applies changed settings or colours, also to finished lines. */
   configure(options: CommandLineOptions): void {
     this.options = options;
     if (!options.color) {
-      this.finished.flat().forEach(erase);
+      this.erase(this.finished.flat());
       this.finished = [];
     }
-    for (const run of this.finished.flat()) this.draw(run);
+    for (const run of [...this.finished.flat(), ...this.runs]) this.draw(run);
     this.painted = "";
     this.clearGhost();
     this.update();
+  }
+
+  /** Where the command being typed starts, or `null` before the first key. */
+  get startsAt(): { line: number; x: number } | null {
+    return this.start && { line: this.start.marker.line, x: this.start.x };
   }
 
   /** The line was sent without a key press, such as from a saved command. */
@@ -225,7 +240,7 @@ export class CommandLine {
     this.finished.push(this.runs);
     this.runs = [];
     this.finished = this.finished.filter((runs) => runs.some((run) => !run.marker.isDisposed));
-    while (this.finished.length > COLORED_LINES) this.finished.shift()!.forEach(erase);
+    this.erase(this.finished.splice(0, this.finished.length - COLORED_LINES).flat());
     this.drop();
     // Such as after a list of completions, which moves the unfinished command down.
     if (this.isAhead) this.resume();
@@ -253,7 +268,7 @@ export class CommandLine {
     const key = `${this.start!.x} ${text} ${cells.map((cell) => (cell.isColored ? 1 : 0)).join("")}`;
     if (key === this.painted) return;
     this.painted = key;
-    this.runs.forEach(erase);
+    this.erase(this.runs);
     this.runs = [];
     let index = 0;
     for (const piece of splitCommand(text)) {
@@ -317,13 +332,22 @@ export class CommandLine {
   }
 
   private clearGhost(): void {
-    if (this.ghost) erase(this.ghost);
+    if (this.ghost) this.erase([this.ghost]);
     this.ghost = null;
     this.suggestion = "";
   }
 
+  private erase(runs: Pick<Run, "marker" | "decoration">[]): void {
+    if (!runs.length) return;
+    release(
+      this.terminal,
+      runs.map(({ decoration }) => decoration),
+      runs.map(({ marker }) => marker),
+    );
+  }
+
   private drop(): void {
-    this.runs.forEach(erase);
+    this.erase(this.runs);
     this.runs = [];
     this.painted = "";
     this.clearGhost();

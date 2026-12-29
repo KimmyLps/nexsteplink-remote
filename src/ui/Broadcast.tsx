@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { serverName } from "../state/sessions";
-import { serverOf, useStore, useText, type Pane } from "../state/store";
+import { environmentOf, serverOf, useStore, useText, type Pane } from "../state/store";
 import { terminals } from "../terminal/terminals";
-import { environmentOf, Tape } from "./parts";
+import { Tape } from "./parts";
 
 /** Sends one command to several panes. This computer never takes part. */
 export function Broadcast({ panes }: { panes: Pane[] }) {

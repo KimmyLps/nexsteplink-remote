@@ -25,6 +25,14 @@ pub fn remote_path(input: &str) -> AppResult<String> {
     Ok(path)
 }
 
+/// Makes text safe to put in a script as one word. Control characters have no place in what is quoted.
+pub fn shell_quote(text: &str) -> AppResult<String> {
+    if text.is_empty() || text.len() > 4096 || text.contains(char::is_control) {
+        return Err(AppError::validation("That isn't a valid folder."));
+    }
+    Ok(format!("'{}'", text.replace('\'', r"'\''")))
+}
+
 /// Checks a single file or folder name.
 pub fn remote_name(input: &str) -> AppResult<&str> {
     let bad = input.is_empty()

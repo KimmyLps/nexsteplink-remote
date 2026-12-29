@@ -50,11 +50,6 @@ export function serverStatus(state: State, serverId: string): PaneStatus {
   return overallStatus(Object.values(state.panes).filter((pane) => pane.serverId === serverId));
 }
 
-export function environmentOf(state: State, serverId: string | null): Environment | "local" {
-  if (serverId === null) return "local";
-  return serverOf(state, serverId)?.environment ?? "development";
-}
-
 export function IconButton(props: {
   label: string;
   onClick: () => void;

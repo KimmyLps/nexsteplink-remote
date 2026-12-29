@@ -26,6 +26,7 @@
     "terminal_write",
     "terminal_ack",
     "terminal_resize",
+    "terminal_folder",
     "terminal_close",
     "files_open",
     "files_close",

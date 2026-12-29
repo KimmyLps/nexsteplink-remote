@@ -5,6 +5,7 @@ One workspace. All your servers.
 A fast, lightweight desktop app for managing servers over SSH and SFTP, built with Tauri 2, Rust, React and SQLite.
 
 - SSH and local terminals in tabs, split up to four ways, with one command sent to several servers
+- Terminals with colour themes, a prompt in the colour of its environment, and the time and result of each command
 - Files over SFTP, with a transfer queue that can pause, resume and ask before overwriting
 - Passwords and passphrases kept in the operating system's keychain, never in the app's own files
 - Every server's identity checked before anything is sent to it

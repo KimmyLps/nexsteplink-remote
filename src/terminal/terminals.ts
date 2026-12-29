@@ -8,8 +8,11 @@ import type { TerminalSize } from "../ipc/bindings/TerminalSize";
 import { ipc } from "../ipc/client";
 import { fontsLoaded, terminalFont } from "../lib/fonts";
 import { folderFromReport } from "../lib/paths";
-import { get, patchPane } from "../state/store";
+import { environmentOf, get, patchPane, say, tr } from "../state/store";
+import { Blocks, type BlockOptions } from "./blocks";
 import { CommandLine, forgetCommands, type CommandLineOptions } from "./commandLine";
+import { isLight, promptColors, themeVariables, type Colors } from "./looks";
+import { bashSetup } from "./prompt";
 
 /** Rust takes 64 KiB per write, and a UTF-16 unit needs at most 3 bytes. */
 const MAX_INPUT_UNITS = 20_000;
@@ -23,6 +26,12 @@ interface Entry {
   fit: FitAddon;
   host: HTMLDivElement;
   line: CommandLine;
+  blocks: Blocks;
+  /** The folder in the shell's latest report, until its prompt appears. */
+  folder: string | null;
+  /** The next first prompt gets the line that makes the server's shell report results. */
+  needsSetup: boolean;
+  promptCount: number;
   webgl: WebglAddon | null;
   sessionId: string | null;
   /** Bytes drawn but not yet reported to Rust. */
@@ -50,10 +59,27 @@ export function configureTerminals(options: {
   ({ onFocus, onAppKey } = options);
 }
 
-function themeColors(): (name: string) => string {
+/** The chosen theme's colours, and the app's for everything it leaves out. */
+function themeColors(): Colors {
   const root = document.querySelector(".nx");
   const style = root && getComputedStyle(root);
-  return (name) => style?.getPropertyValue(name).trim() ?? "";
+  const chosen = themeVariables(get().settings.terminal.theme);
+  return (name) => chosen[name] ?? style?.getPropertyValue(name).trim() ?? "";
+}
+
+function blockOptions(paneId: string): BlockOptions {
+  const { promptStyle, showTimes, commandResults, colorCommands } = get().settings.terminal;
+  return {
+    style: promptStyle,
+    colors: promptColors(themeColors(), environmentOf(get(), get().panes[paneId]?.serverId ?? null)),
+    showTimes,
+    showResults: commandResults !== "off",
+    colorCommands,
+    labels: {
+      copy: tr("คัดลอกผลลัพธ์", "Copy output"),
+      insert: tr("ใส่คำสั่งนี้อีกครั้ง", "Insert this command again"),
+    },
+  };
 }
 
 function lineOptions(): CommandLineOptions {
@@ -79,7 +105,7 @@ function theme(): ITheme {
   const color = themeColors();
   const [red, green, yellow, blue, magenta] = ["--c-r", "--c-g", "--c-y", "--c-b", "--c-m"].map(color);
   const [ink, muted, cyan] = [color("--ink"), color("--mut"), color("--acc")];
-  const light = root.classList.contains("light");
+  const light = isLight(color("--term"));
   const [black, white] = light ? [ink, muted] : [color("--line"), ink];
   return {
     background: color("--term"),
@@ -117,7 +143,7 @@ async function settleFont(entry: Entry): Promise<void> {
   };
   const { fontFamily } = chosen();
   await fontsLoaded(fontFamily);
-  const { terminal, fit, host, webgl } = entry;
+  const { terminal, host, webgl } = entry;
   const now = chosen();
   // Hidden terminals can't be measured. They come here again when shown.
   if (!host.isConnected || now.fontFamily !== fontFamily) return;
@@ -127,11 +153,36 @@ async function settleFont(entry: Entry): Promise<void> {
   terminal.options.fontFamily = "monospace";
   terminal.options.fontFamily = fontFamily;
   webgl?.clearTextureAtlas();
-  if (hasRoom(host)) fit.fit();
+  if (hasRoom(host)) fitted(entry);
+}
+
+/** Gives the terminal the size its place has room for. */
+function fitted({ terminal, fit, line }: Entry): void {
+  if (fit.proposeDimensions()?.cols === terminal.cols) return fit.fit();
+  line.lift();
+  fit.fit();
+  line.configure(lineOptions());
 }
 
 function hasRoom(element: HTMLElement): boolean {
   return element.clientWidth > 40 && element.clientHeight > 20;
+}
+
+/** Asks for the git branch over a channel of its own, and prepares the server's shell the first time. */
+async function promptAppeared(paneId: string, entry: Entry, folder: string | null): Promise<void> {
+  const { sessionId, blocks, needsSetup } = entry;
+  const count = ++entry.promptCount;
+  const { showBranch } = get().settings.terminal;
+  if (!sessionId || !folder || (!showBranch && !needsSetup)) return;
+  entry.needsSetup = false;
+  // Without an answer, such as from an account that may only open a terminal, nothing is shown.
+  const info = await ipc.describeFolder(sessionId, folder).catch(() => null);
+  if (!info || entry.sessionId !== sessionId || entries.get(paneId) !== entry) return;
+  const width = blocks.untouchedPrompt();
+  if (needsSetup && info.shell === "bash" && width !== null) {
+    send(entry, `${bashSetup(width, entry.terminal.cols)}\r`);
+  }
+  if (entry.promptCount === count) blocks.setBranch(showBranch ? info.branch : null);
 }
 
 function create(paneId: string): Entry {
@@ -153,11 +204,35 @@ function create(paneId: string): Entry {
   const fit = new FitAddon();
   terminal.loadAddon(fit);
   const host = document.createElement("div");
+  const line = new CommandLine(terminal, () => get().panes[paneId]?.serverId ?? "", lineOptions());
+  const blocks = new Blocks(
+    terminal,
+    blockOptions(paneId),
+    {
+      onPrompt: ({ folder, isFirstHost }) => {
+        const current = entry.folder ?? folder;
+        entry.folder = null;
+        void promptAppeared(paneId, entry, isFirstHost ? current : null);
+      },
+      onCopy: (output, lines) => {
+        if (!output) return say(tr("คำสั่งนี้ไม่มีผลลัพธ์", "This command has no output"));
+        void writeText(output)
+          .then(() => say(tr(`คัดลอกผลลัพธ์ ${lines} บรรทัดแล้ว`, `Copied ${lines} lines of output`)))
+          .catch(() => {});
+      },
+      onInsert: (command) => insertAgain(entry, command),
+    },
+    () => line.startsAt,
+  );
   const entry: Entry = {
     terminal,
     fit,
     host,
-    line: new CommandLine(terminal, () => get().panes[paneId]?.serverId ?? "", lineOptions()),
+    line,
+    blocks,
+    folder: null,
+    needsSetup: false,
+    promptCount: 0,
     webgl: null,
     sessionId: null,
     drawn: 0,
@@ -178,10 +253,15 @@ function create(paneId: string): Entry {
   terminal.parser.registerOscHandler(7, (report) => {
     const folder = folderFromReport(report);
     if (folder) patchPane(paneId, { folder });
+    entry.folder = folder;
     return true;
   });
   terminal.attachCustomKeyEventHandler((event) => {
     if (onAppKey(event)) return false;
+    if (entry.blocks.key(event)) {
+      event.preventDefault();
+      return false;
+    }
     const isPlain = !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
     if (event.type === "keydown" && event.key === "ArrowRight" && isPlain && entry.line.accept()) {
       event.preventDefault();
@@ -200,6 +280,18 @@ function create(paneId: string): Entry {
   entries.set(paneId, entry);
   return entry;
 }
+
+/** Only ever types the command. Running it stays with the user. */
+function insertAgain({ terminal, blocks }: Entry, command: string): void {
+  if (blocks.isRunning) return say(tr("รอให้คำสั่งที่รันอยู่จบก่อน", "Wait for the running command to finish"));
+  if (command.includes("\n") && !terminal.modes.bracketedPasteMode) {
+    return say(tr("shell นี้จะรันคำสั่งหลายบรรทัดทันที จึงไม่ได้ใส่ให้", "This shell would run several lines at once, so nothing was inserted"));
+  }
+  terminal.paste(command);
+}
+
+// Icons in prompts load when first drawn, which leaves a blank in the font texture until it is made again.
+document.fonts?.addEventListener("loadingdone", () => entries.forEach(({ webgl }) => webgl?.clearTextureAtlas()));
 
 function entryOf(paneId: string): Entry {
   return entries.get(paneId) ?? create(paneId);
@@ -242,7 +334,11 @@ export const terminals = {
   attach(paneId: string, container: HTMLElement): () => void {
     const entry = entryOf(paneId);
     container.append(entry.host);
-    if (!entry.terminal.element) entry.terminal.open(entry.host);
+    if (!entry.terminal.element) {
+      entry.terminal.open(entry.host);
+      entry.blocks.mount(entry.host);
+    }
+    entry.blocks.configure(blockOptions(paneId));
     entry.terminal.options.theme = theme();
     try {
       const webgl = new WebglAddon();
@@ -256,7 +352,7 @@ export const terminals = {
       // Without WebGL, xterm draws with the DOM.
     }
     const refit = () => {
-      if (hasRoom(container)) entry.fit.fit();
+      if (hasRoom(container)) fitted(entry);
     };
     const observer = new ResizeObserver(refit);
     observer.observe(container);
@@ -279,7 +375,9 @@ export const terminals = {
   /** Where Rust sends a session's output. */
   output(paneId: string): (data: Uint8Array) => void {
     const entry = entryOf(paneId);
-    Object.assign(entry, { opening: true, input: "" });
+    const isServer = get().panes[paneId]?.serverId !== null;
+    const needsSetup = isServer && get().settings.terminal.commandResults === "all";
+    Object.assign(entry, { opening: true, input: "", folder: null, needsSetup });
     return (data) => {
       entry.waiting += data.length;
       entry.terminal.write(data, () => {
@@ -307,6 +405,7 @@ export const terminals = {
     // Once everything before it is drawn. Leaving the full-screen buffer also moves the cursor,
     // so it is only done when a program left it open.
     entry.terminal.write("", () => {
+      entry.blocks.ended();
       const isFullScreen = entry.terminal.buffer.active.type === "alternate";
       entry.terminal.write(isFullScreen ? `\x1b[?1049l${RESET_MODES}` : RESET_MODES);
     });
@@ -344,6 +443,7 @@ export const terminals = {
     if (!entry) return;
     entry.terminal.paste(command.trimEnd());
     entry.line.entered();
+    entry.blocks.entered();
     send(entry, "\r");
   },
 
@@ -351,11 +451,12 @@ export const terminals = {
   refresh(): void {
     if (!get().settings.terminal.suggestCommands) forgetCommands();
     const { fontSize, cursorBlink, scrollback } = get().settings.terminal;
-    for (const entry of entries.values()) {
-      const { terminal, fit, host } = entry;
+    for (const [paneId, entry] of entries) {
+      const { terminal, host } = entry;
       Object.assign(terminal.options, { fontSize, cursorBlink, scrollback, theme: theme() });
       entry.line.configure(lineOptions());
-      if (host.isConnected) fit.fit();
+      entry.blocks.configure(blockOptions(paneId));
+      if (host.isConnected) fitted(entry);
       void settleFont(entry);
     }
   },

@@ -199,14 +199,70 @@ body{margin:0}
 .nx .face.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc);background:var(--accSoft)}
 .face b{font-weight:600;font-size:14px}.face span{color:var(--mut);font-size:13px;white-space:nowrap;overflow:hidden}
 
+/* Icons for prompts, such as those of Oh My Posh. Loaded only when a page or terminal shows one. */
+@font-face{font-family:"Symbols Nerd Font Mono";src:url(./assets/SymbolsNerdFontMono-Regular.woff2) format("woff2");unicode-range:U+23FB-23FE,U+2630,U+2665,U+26A1,U+276C-2771,U+2B58,U+E000-F8FF,U+F0001-F1AF0}
+
+/* a prompt drawn as page elements: every character keeps its own cell */
+.pm{white-space:pre}.pm>*{position:relative}
+.pm.raw .pu,.pm.raw .ph2,.pm.raw .pu+.ps{color:var(--c-g)}.pm.raw .pp{color:var(--c-b)}
+.ribbon>*,.pills>*{display:inline-block;height:100%;vertical-align:top}
+.ribbon,.pills{--u:color-mix(in srgb,var(--term),var(--ink) 20%);--p:color-mix(in srgb,var(--term),var(--c-k) 24%)}
+.pm.far{--e:var(--mut)}
+.ribbon .pu{background:var(--u)}.ribbon .ph2,.pills .ph2{color:var(--tape)}.ribbon .ph2{background:var(--e);box-shadow:-.7px 0 0 var(--e),.7px 0 0 var(--e)}.ribbon .pp{background:var(--p)}
+.ribbon .pu:first-child::before,.ribbon .ph2:first-child::before{content:"";position:absolute;right:100%;top:0;bottom:0;width:6px;border-radius:4px 0 0 4px;background:inherit}
+.ribbon .ps{color:transparent}.ribbon .ps.po{display:none}.ribbon .pu+.ps{background:var(--e);--f:var(--u)}.ribbon .ph2+.ps{background:var(--p);--f:var(--e)}.ribbon .ps.pe{background:none;--f:var(--p)}
+.ribbon .ps::after{content:"";position:absolute;left:0;margin-left:-.7px;top:0;bottom:0;width:1ch;background:var(--f);clip-path:polygon(0 0,12% 0,100% 50%,12% 100%,0 100%)}
+.pills>*{isolation:isolate}.pills .pu::before,.pills .ph2::before,.pills .pp::before{content:"";position:absolute;inset:0 -3px;border-radius:5px;background:var(--u);z-index:-1}.pills .ph2::before{background:var(--e)}.pills .pp::before{background:var(--p)}
+.pills .pu:first-child{margin-left:3px}.pills .ps{color:transparent}.pills .pe::after,.plain .pe::after{content:"❯";position:absolute;left:0;color:var(--acc)}.pills .pe::after{left:.6ch}
+.plain .pu,.plain .ps{color:var(--mut)}.plain .pe{color:transparent}.plain .ph2{box-shadow:inset 0 -2px 0 var(--e)}.plain .pp{color:var(--c-b)}
+/* the same shapes over the terminal's own cells */
+.pcap,.parrow,.pline{position:absolute;top:0;bottom:0;display:block}
+.pcap{width:6px;left:0;margin-left:-6px;border-radius:4px 0 0 4px}.xterm-decoration:has(>.pcap:not(.in,.end)){overflow:visible}
+.pcap.in{left:auto;right:0;margin:0;width:3px}.pcap.end{left:0;margin:0;width:3px;border-radius:0 4px 4px 0}
+.parrow{left:0;margin-left:-.5px;clip-path:polygon(0 0,12% 0,100% 50%,12% 100%,0 100%)}
+.pline{left:0;right:0;top:auto;height:2px}
+.pmark{position:absolute;left:0;top:0;bottom:0;white-space:pre}.pmark.late{left:.6ch}
+
+/* the marks beside commands */
+.term>div{position:relative}
+.blocks{position:absolute;inset:0;pointer-events:none;z-index:8}.blocks[hidden]{display:none}
+.bbar{position:absolute;left:-14px;width:3px;border-radius:0 2px 2px 0;background:var(--line)}
+.bbar.yes{background:var(--ok);opacity:.75}.bbar.no{background:var(--err)}.bbar.sel{background:var(--acc);opacity:1;width:4px}
+.bhead{position:absolute;left:0;right:0;border-top:1px solid color-mix(in srgb,var(--line) 80%,transparent);font-variant-ligatures:none;white-space:pre}
+.bhead.sel{background:color-mix(in srgb,var(--acc) 14%,transparent)}
+.bhead.held{left:-9px;padding-left:9px;background:var(--term);border:0;box-shadow:0 1px 0 var(--line);overflow:hidden}.bhead.held.sel{background:color-mix(in srgb,var(--term),var(--acc) 14%)}
+.bline{display:block;height:100%}
+.bhead.held .btimes{right:0;padding-right:14px}
+.btimes{position:absolute;right:14px;top:0;display:flex;gap:10px;padding-left:12px;color:var(--mut);font-size:.9em;background:inherit}
+.btools{position:absolute;right:12px;top:0;height:100%;display:flex;gap:2px;background:var(--raise);border-radius:6px;pointer-events:auto}
+.nx .btools .ico{width:26px;height:100%;border-radius:6px;color:var(--ink);cursor:pointer}.nx .btools .ico:hover{color:var(--acc)}
+.bbranch{position:absolute;right:14px;display:flex;align-items:center;gap:5px;color:var(--mut);font-size:.9em;padding-left:12px;background:var(--term)}
+@container (max-width:360px){.btimes,.bbranch{display:none}}
+
+/* the look page */
+.lk{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:30px;align-items:start}
+.lkp{position:sticky;top:0;display:flex;flex-direction:column;gap:12px;min-width:0}.lkp .pane{min-height:400px}
+.ths{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:10px}
+.nx .th,.nx .prb{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:9px;overflow:hidden;min-width:0;background:var(--panel)}
+.nx .th.on,.nx .prb.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.thp{display:flex;flex-direction:column;gap:7px;padding:10px 12px;background:var(--term);color:var(--ink);font-size:12.5px;width:100%;white-space:pre}
+.thd{display:flex;gap:5px}.thd i{width:14px;height:6px;border-radius:3px}
+.th b{padding:7px 12px;font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%}
+.prs{display:grid;grid-template-columns:repeat(auto-fit,minmax(224px,1fr));gap:10px}
+.prb b{padding:8px 12px;font-size:12.5px;font-weight:600}.prv{display:block;width:100%;padding:10px 16px;background:var(--term);color:var(--ink);font-size:13px;line-height:1.6}
+.scr{flex:1 1 0;overflow:hidden;padding:10px 14px 14px;line-height:1.6;background:var(--term);color:var(--ink);white-space:pre}
+.scr .blk{position:relative;border-top:1px solid color-mix(in srgb,var(--line) 80%,transparent)}.scr .blk:first-child{border-color:transparent}
+.scr .pm>*,.prv .pm>*{height:1.6em}.blk .btimes{right:-14px;padding-right:14px;background:var(--term);font-size:.9em;line-height:1.78}
+@media (max-width:1180px){.lk{grid-template-columns:minmax(0,1fr)}.lkp{position:static;order:-1}.lkp .pane{min-height:0}}
+
 /* additions to the prototype */
 html,body,#root{height:100%}
 .nx{min-height:0;user-select:none;-webkit-user-select:none;cursor:default}
 .fp,.err,.nx input,.nx textarea,.dl dd{user-select:text;-webkit-user-select:text}
 .nx textarea{font:inherit;color:inherit;width:100%;padding:8px 11px;border-radius:7px;background:var(--field);border:1px solid var(--mut);resize:vertical}
 .nx textarea.mono{font-family:var(--m);font-size:13px}
-.term{flex:1 1 0;min-height:0;min-width:0;padding:8px 4px 6px 12px;overflow:hidden}
-.term>div,.term>div>div{width:100%;height:100%}
+.term{flex:1 1 0;min-height:0;min-width:0;padding:8px 4px 6px 14px;overflow:hidden;background:var(--term);color:var(--ink)}
+.term>div,.term>div>div:first-child{width:100%;height:100%}
 .it{content-visibility:auto;contain-intrinsic-size:auto 32px}
 .frow{display:flex;align-items:center}
 .frow .acts{display:none;flex:none}

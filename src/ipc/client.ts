@@ -14,6 +14,7 @@ import type { DeletedTag } from "./bindings/DeletedTag";
 import type { DockerDiskUse } from "./bindings/DockerDiskUse";
 import type { DockerReport } from "./bindings/DockerReport";
 import type { FilesOpened } from "./bindings/FilesOpened";
+import type { FolderInfo } from "./bindings/FolderInfo";
 import type { HostTrustView } from "./bindings/HostTrustView";
 import type { LocalEntry } from "./bindings/LocalEntry";
 import type { LocalFolder } from "./bindings/LocalFolder";
@@ -76,12 +77,15 @@ export const ipc = {
 
   openTerminal: (request: OpenRequest, size: TerminalSize, output: Output) =>
     invoke<string>("terminal_open", { request, size, output: outputChannel(output) }),
-  openLocalTerminal: (size: TerminalSize, output: Output) =>
-    invoke<string>("local_terminal_open", { size, output: outputChannel(output) }),
+  /** With `reports`, the shell says how each command ended and which folder it is in. */
+  openLocalTerminal: (size: TerminalSize, reports: boolean, output: Output) =>
+    invoke<string>("local_terminal_open", { size, reports, output: outputChannel(output) }),
   writeTerminal: (sessionId: string, data: string) => invoke<void>("terminal_write", { sessionId, data }),
   acknowledge: (sessionId: string, bytes: number) => invoke<void>("terminal_ack", { sessionId, bytes }),
   resizeTerminal: (sessionId: string, size: TerminalSize) =>
     invoke<void>("terminal_resize", { sessionId, size }),
+  describeFolder: (sessionId: string, folder: string) =>
+    invoke<FolderInfo>("terminal_folder", { sessionId, folder }),
   closeTerminal: (sessionId: string) => invoke<void>("terminal_close", { sessionId }),
   listSessions: () => invoke<SessionView[]>("session_list"),
 

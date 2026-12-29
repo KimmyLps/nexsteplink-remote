@@ -5,6 +5,7 @@ import { get, set, useStore, useText } from "../state/store";
 import { configureTerminals, terminals } from "../terminal/terminals";
 import { CredentialsPage } from "./CredentialsPage";
 import { Dialogs } from "./Dialogs";
+import { LookPage } from "./LookPage";
 import { MonitorPage } from "./MonitorPage";
 import { Palette } from "./Palette";
 import { ServersPage } from "./ServersPage";
@@ -46,6 +47,7 @@ export function App() {
   const screen = useStore((state) => state.screen);
   const toast = useStore((state) => state.toast);
   const { appearance, terminal } = useStore((state) => state.settings);
+  const servers = useStore((state) => state.servers);
   const systemIsLight = useSystemIsLight();
   const light = appearance.theme === "light" || (appearance.theme === "system" && systemIsLight);
 
@@ -55,10 +57,11 @@ export function App() {
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
   }, []);
-  // After the class changes, because terminals read their colours from the page.
+  // After the class changes, because terminals read their colours from the page. They also show the server's
+  // environment and a few words.
   useLayoutEffect(() => {
     terminals.refresh();
-  }, [light, terminal]);
+  }, [light, terminal, appearance.language, servers]);
   useEffect(() => {
     document.documentElement.lang = appearance.language;
   }, [appearance.language]);
@@ -77,6 +80,7 @@ export function App() {
           {loaded && screen === "snippets" && <SnippetsPage />}
           {loaded && screen === "credentials" && <CredentialsPage />}
           {loaded && screen === "settings" && <SettingsPage />}
+          {loaded && screen === "look" && <LookPage />}
           {loaded && screen === "monitor" && <MonitorPage />}
         </main>
       </div>

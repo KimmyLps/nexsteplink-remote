@@ -554,7 +554,7 @@ async fn shuts_down_in_time_with_work_running() {
         .unwrap();
     app.state
         .sessions
-        .open_local_terminal(SIZE, Arc::new(Screen::default()))
+        .open_local_terminal(SIZE, false, Arc::new(Screen::default()))
         .await
         .unwrap();
     let id = app
@@ -676,4 +676,41 @@ async fn reads_the_state_of_a_linux_server() {
     drop(access);
     sessions.close(id);
     assert_eq!(closed(&mut app, id).await.0, SessionCloseReason::Closed);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn finds_the_git_branch_of_a_terminals_folder() {
+    let (app, _ssh, server) = ready().await;
+    let root = app.dir.path().canonicalize().unwrap();
+    // A name that would run a command if it were not quoted.
+    let inside = root.join("it's $(touch oops)/src");
+    std::fs::create_dir_all(&inside).unwrap();
+    let git = root.join("it's $(touch oops)/.git");
+    std::fs::create_dir(&git).unwrap();
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/feature/cart\n").unwrap();
+
+    let sessions = &app.state.sessions;
+    let screen = Arc::new(Screen::default());
+    let id = sessions
+        .open_terminal(request(server, None), SIZE, screen.clone())
+        .await
+        .unwrap();
+    let info = |folder: &str| sessions.folder_info(id, folder.to_owned());
+    let found = info(inside.to_str().unwrap()).await.unwrap();
+    assert_eq!(found.branch.as_deref(), Some("feature/cart"));
+    assert!(found.shell.is_some());
+    assert_eq!(info("/").await.unwrap().branch, None);
+    assert!(info("a\nb").await.is_err());
+
+    // The prompts of Red Hat systems show only the last part of the folder.
+    #[cfg(target_os = "linux")]
+    {
+        let go = "cd \"$HOME\"; cd '".to_owned() + root.to_str().unwrap();
+        let go = go + "'; cd it*/src && echo mo''ved\n";
+        sessions.write(id, go.into_bytes()).await.unwrap();
+        screen.wait_for("moved").await;
+        let found = info("src").await.unwrap();
+        assert_eq!(found.branch.as_deref(), Some("feature/cart"));
+    }
+    sessions.close(id);
 }

@@ -1,16 +1,17 @@
 import { Activity, Box, CodeXml, Columns2, FolderOpen, Power, RadioTower, X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { ENVIRONMENTS } from "../lib/format";
 import { closePane, connect, disconnect, focusPane, openBeside, serverName } from "../state/sessions";
 import { openMonitor } from "../state/monitor";
-import { activeTab, set, useStore, useText, type Pane } from "../state/store";
+import { activeTab, environmentOf, set, useStore, useText, type Pane } from "../state/store";
+import { themeVariables } from "../terminal/looks";
 import { terminals } from "../terminal/terminals";
 import { Broadcast } from "./Broadcast";
 import { ConnectPanel } from "./ConnectPanel";
 import { FilesPanel } from "./FilesPanel";
 import { FilesView } from "./FilesView";
 import { MonitorStrip } from "./MonitorStrip";
-import { environmentOf, IconButton, Led, useServer } from "./parts";
+import { IconButton, Led, useServer } from "./parts";
 import { SnippetPanel } from "./SnippetsPage";
 
 export function Workspace() {
@@ -131,6 +132,7 @@ function PaneFrame({ pane, focused, last }: { pane: Pane; focused: boolean; last
 
 function TerminalScreen({ paneId, hidden, focused }: { paneId: string; hidden: boolean; focused: boolean }) {
   const inner = useRef<HTMLDivElement>(null);
+  const theme = useStore((state) => state.settings.terminal.theme);
   useEffect(() => {
     return terminals.attach(paneId, inner.current!);
   }, [paneId]);
@@ -139,11 +141,9 @@ function TerminalScreen({ paneId, hidden, focused }: { paneId: string; hidden: b
     else terminals.blur(paneId);
   }, [focused, paneId]);
   // Hidden without `display: none`, so the terminal knows its size before the session opens.
+  const place: CSSProperties = hidden ? { position: "absolute", inset: "32px 0 0", visibility: "hidden" } : {};
   return (
-    <div
-      className="term"
-      style={hidden ? { position: "absolute", inset: "32px 0 0", visibility: "hidden" } : undefined}
-    >
+    <div className="term" style={{ ...(themeVariables(theme) as CSSProperties), ...place }}>
       <div ref={inner} />
     </div>
   );

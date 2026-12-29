@@ -96,7 +96,7 @@ impl TestApp {
         let adapters = Adapters {
             vault: vault.clone(),
             connector: Arc::new(RusshConnector),
-            local_shell: Arc::new(NativeShell),
+            local_shell: Arc::new(NativeShell::new(dir.path())),
         };
         let state = Arc::new(
             AppState::start(&dir.path().join("data"), adapters, config)

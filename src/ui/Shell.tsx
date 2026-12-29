@@ -15,9 +15,9 @@ import { useEffect, useRef } from "react";
 import { ENVIRONMENTS } from "../lib/format";
 import { changeSettings } from "../state/data";
 import { closeTab, openServer, showTab } from "../state/sessions";
-import { activeTab, focusedPane, isOpenTransfer, serverOf, set, useStore, useText, type Screen } from "../state/store";
+import { activeTab, environmentOf, focusedPane, isOpenTransfer, serverOf, set, useStore, useText, type Screen } from "../state/store";
 import { openUpdate } from "../state/updates";
-import { environmentOf, IconButton, Led, overallStatus, serverStatus, Tape } from "./parts";
+import { IconButton, Led, overallStatus, serverStatus, Tape } from "./parts";
 
 export const PALETTE_KEY = navigator.userAgent.includes("Mac") ? "⌘K" : "Ctrl Shift K";
 
@@ -96,14 +96,15 @@ export function Sidebar() {
     ["credentials", t("รหัสและคีย์", "Credentials"), KeyRound],
     ["settings", t("ตั้งค่า", "Settings"), Settings],
   ];
+  const current = state.screen === "look" ? "settings" : state.screen;
   const pinned = state.servers.filter((server) => server.isPinned);
   return (
     <nav className="side" aria-label={t("เมนูหลัก", "Main")}>
       {pages.map(([screen, name, Icon]) => (
         <button
           key={screen}
-          className={`nav ${state.screen === screen ? "on" : ""}`}
-          aria-current={state.screen === screen ? "page" : undefined}
+          className={`nav ${current === screen ? "on" : ""}`}
+          aria-current={current === screen ? "page" : undefined}
           title={name}
           onClick={() => set({ screen })}
         >

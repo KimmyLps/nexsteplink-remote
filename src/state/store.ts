@@ -14,7 +14,7 @@ import type { TransferJob } from "../ipc/bindings/TransferJob";
 import { DEFAULT_FONT } from "../lib/fonts";
 import { groupPath } from "../lib/groups";
 
-export type Screen = "servers" | "tabs" | "snippets" | "credentials" | "settings" | "monitor";
+export type Screen = "servers" | "tabs" | "snippets" | "credentials" | "settings" | "look" | "monitor";
 
 export type PaneStatus =
   | "idle"
@@ -134,6 +134,11 @@ const initial: State = {
       scrollback: 5000,
       colorCommands: true,
       suggestCommands: true,
+      theme: "nex",
+      promptStyle: "ribbon",
+      showTimes: true,
+      showBranch: true,
+      commandResults: "local",
     },
     connection: { defaultPort: 22, connectTimeout: 15 },
     security: { verifyHostKey: true, rememberCredentials: true },
@@ -211,6 +216,11 @@ export function focusedPane(state: State): Pane | undefined {
 
 export function serverOf(state: State, serverId: string | null): ServerView | undefined {
   return serverId === null ? undefined : state.servers.find((server) => server.id === serverId);
+}
+
+export function environmentOf(state: State, serverId: string | null): Environment | "local" {
+  if (serverId === null) return "local";
+  return serverOf(state, serverId)?.environment ?? "development";
 }
 
 /** What typing in a filter or the palette finds a server by. */

@@ -85,7 +85,7 @@ export async function connect(paneId: string, secret: string | null = null, reme
   let home: string | null = null;
   try {
     if (pane.serverId === null) {
-      sessionId = await ipc.openLocalTerminal(terminals.size(paneId), terminals.output(paneId));
+      sessionId = await ipc.openLocalTerminal(terminals.size(paneId), get().settings.terminal.commandResults !== "off", terminals.output(paneId));
     } else {
       const request = { serverId: pane.serverId, attemptId, secret, remember };
       if (pane.kind === "files") ({ sessionId, home } = await ipc.openFiles(request));

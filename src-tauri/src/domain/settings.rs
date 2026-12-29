@@ -67,6 +67,50 @@ impl Default for AppearanceSettings {
     }
 }
 
+/// The terminal's colours. The interface holds the colours themselves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum TerminalTheme {
+    /// Follows the app's light or dark theme.
+    Nex,
+    Tokyo,
+    Mocha,
+    Dracula,
+    Nord,
+    Gruvbox,
+    Rose,
+    OneDark,
+    Github,
+    Forest,
+    Latte,
+    Solar,
+}
+
+/// How the server's own prompt is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum PromptStyle {
+    Ribbon,
+    Pills,
+    Plain,
+    /// As the server sends it.
+    Raw,
+}
+
+/// Which shells are asked to say whether a command worked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum CommandResults {
+    Off,
+    /// This computer's own shell.
+    Local,
+    /// Servers too, by typing one line after connecting.
+    All,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
 #[ts(export)]
@@ -79,6 +123,13 @@ pub struct TerminalSettings {
     pub color_commands: bool,
     /// Offers the rest of a command used before.
     pub suggest_commands: bool,
+    pub theme: TerminalTheme,
+    pub prompt_style: PromptStyle,
+    /// How long each command took, and when it ran.
+    pub show_times: bool,
+    /// The git branch of the current folder.
+    pub show_branch: bool,
+    pub command_results: CommandResults,
 }
 
 impl Default for TerminalSettings {
@@ -90,6 +141,11 @@ impl Default for TerminalSettings {
             scrollback: 5000,
             color_commands: true,
             suggest_commands: true,
+            theme: TerminalTheme::Nex,
+            prompt_style: PromptStyle::Ribbon,
+            show_times: true,
+            show_branch: true,
+            command_results: CommandResults::Local,
         }
     }
 }

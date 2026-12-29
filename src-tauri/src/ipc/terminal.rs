@@ -4,7 +4,7 @@ use crate::{
         ports::{TerminalSink, TerminalSize},
         use_cases::connections::OpenRequest,
     },
-    domain::{ids::*, session::SessionView},
+    domain::{folder::FolderInfo, ids::*, session::SessionView},
     error::AppResult,
 };
 use std::sync::Arc;
@@ -35,10 +35,11 @@ pub async fn terminal_open(
 pub async fn local_terminal_open(
     core: Core<'_>,
     size: TerminalSize,
+    reports: bool,
     output: Channel<InvokeResponseBody>,
 ) -> AppResult<SessionId> {
     core.sessions
-        .open_local_terminal(size, Arc::new(ChannelSink(output)))
+        .open_local_terminal(size, reports, Arc::new(ChannelSink(output)))
         .await
 }
 
@@ -59,6 +60,15 @@ pub async fn terminal_resize(
     size: TerminalSize,
 ) -> AppResult<()> {
     core.sessions.resize(session_id, size).await
+}
+
+#[tauri::command]
+pub async fn terminal_folder(
+    core: Core<'_>,
+    session_id: SessionId,
+    folder: String,
+) -> AppResult<FolderInfo> {
+    core.sessions.folder_info(session_id, folder).await
 }
 
 #[tauri::command]
