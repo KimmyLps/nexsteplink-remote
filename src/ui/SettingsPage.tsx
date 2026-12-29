@@ -1,15 +1,16 @@
-import { ShieldCheck } from "lucide-react";
+import { Palette, ShieldCheck } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { AppearanceSettings } from "../ipc/bindings/AppearanceSettings";
 import { ipc } from "../ipc/client";
 import { BUNDLED_FONTS, codeFont, DEFAULT_FONT } from "../lib/fonts";
 import { changeSettings, loadActivity } from "../state/data";
 import { attempt } from "../state/errors";
-import { splitCommand, type Kind } from "../terminal/shell";
-import { ask, say, useStore, useText } from "../state/store";
+import { KIND_CLASSES } from "../terminal/blocks";
+import { splitCommand } from "../terminal/shell";
+import { ask, say, set, useStore, useText } from "../state/store";
 import { Segments } from "./parts";
 
-function Setting(props: { name: string; detail: string; children: ReactNode }) {
+export function Setting(props: { name: string; detail: string; children: ReactNode }) {
   return (
     <div className="set">
       <h2>{props.name}</h2>
@@ -19,7 +20,7 @@ function Setting(props: { name: string; detail: string; children: ReactNode }) {
   );
 }
 
-function Switch({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
+export function Switch({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
   const t = useText();
   return (
     <Segments
@@ -34,17 +35,7 @@ function Switch({ label, on, onChange }: { label: string; on: boolean; onChange:
   );
 }
 
-const KIND_CLASSES: Record<Kind, string> = {
-  command: "k",
-  danger: "r",
-  flag: "m",
-  path: "b",
-  text: "y",
-  operator: "d",
-  "": "",
-};
-
-function Command({ text, colored }: { text: string; colored: boolean }) {
+export function Command({ text, colored }: { text: string; colored: boolean }) {
   return splitCommand(text).map((piece, index) => (
     <span key={index} className={colored ? KIND_CLASSES[piece.kind] : ""}>
       {piece.text}
@@ -216,6 +207,15 @@ export function SettingsPage() {
             ]}
             onChange={(font) => look({ font })}
           />
+        </Setting>
+        <Setting
+          name={t("หน้าตาเทอร์มินัล", "Terminal look")}
+          detail={t("ธีมสี แบบของ prompt และข้อมูลข้างคำสั่ง", "Colours, prompt style and what shows beside a command")}
+        >
+          <button className="btn" onClick={() => set({ screen: "look" })}>
+            <Palette size={16} />
+            {t("ปรับหน้าตา", "Customise")}
+          </button>
         </Setting>
         <CodeFont chosen={terminal.fontFamily} onChoose={(fontFamily) => setTerminal({ fontFamily })} />
         <Setting name={t("ขนาดตัวอักษรในเทอร์มินัล", "Terminal font size")} detail={`${terminal.fontFamily} ${terminal.fontSize}px`}>

@@ -2,6 +2,7 @@ pub mod backup;
 pub mod catalog;
 pub mod connections;
 pub mod credentials;
+mod folders;
 pub mod library;
 pub mod local_files;
 pub mod monitoring;

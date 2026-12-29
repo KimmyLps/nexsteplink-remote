@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::{
     io::{Read, Write},
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
     thread,
     time::{Duration, Instant},
@@ -18,12 +19,31 @@ const QUEUED_CHUNKS: usize = 16;
 /// hold the terminal open indefinitely.
 const DRAIN: Duration = Duration::from_millis(500);
 
-pub struct NativeShell;
+#[cfg(not(windows))]
+const BASH_REPORT: &str = include_str!("scripts/report.bash");
+#[cfg(not(windows))]
+const ZSH_REPORT: &str = include_str!("scripts/report.zsh");
+#[cfg(windows)]
+const POWERSHELL_REPORT: &str = include_str!("scripts/report.ps1");
+
+pub struct NativeShell {
+    /// Where zsh finds the file that makes it report. The user's own files are never changed.
+    zsh_dir: PathBuf,
+}
+
+impl NativeShell {
+    pub fn new(data_dir: &Path) -> Self {
+        Self {
+            zsh_dir: data_dir.join("zsh"),
+        }
+    }
+}
 
 #[async_trait]
 impl LocalShell for NativeShell {
-    async fn open(&self, size: TerminalSize) -> AppResult<Shell> {
-        tokio::task::spawn_blocking(move || spawn(size))
+    async fn open(&self, size: TerminalSize, reports: bool) -> AppResult<Shell> {
+        let zsh_dir = reports.then(|| self.zsh_dir.clone());
+        tokio::task::spawn_blocking(move || spawn(size, zsh_dir))
             .await
             .map_err(|_| AppError::internal())?
             .map_err(|error| {
@@ -36,21 +56,60 @@ impl LocalShell for NativeShell {
     }
 }
 
-fn default_shell() -> CommandBuilder {
+/// With a folder for zsh's file, the shell also reports results and folders.
+fn default_shell(zsh_dir: Option<PathBuf>) -> CommandBuilder {
     #[cfg(windows)]
     let mut command = {
         let mut command = CommandBuilder::new("powershell.exe");
         command.arg("-NoLogo");
+        if zsh_dir.is_some() {
+            command.args(["-NoExit", "-Command", POWERSHELL_REPORT]);
+        }
         command
     };
     #[cfg(not(windows))]
-    let mut command = CommandBuilder::new_default_prog();
+    let mut command = {
+        let mut command = CommandBuilder::new_default_prog();
+        if let Some(zsh_dir) = zsh_dir {
+            add_reports(&mut command, &zsh_dir);
+        }
+        command
+    };
     if let Some(home) = std::env::home_dir() {
         command.cwd(home);
     }
     command.env("TERM", "xterm-256color");
     command.env("COLORTERM", "truecolor");
     command
+}
+
+#[cfg(not(windows))]
+fn add_reports(command: &mut CommandBuilder, zsh_dir: &Path) {
+    let shell = command.get_shell();
+    match shell.rsplit('/').next() {
+        Some("bash") => {
+            let own = command
+                .get_env("PROMPT_COMMAND")
+                .and_then(|value| value.to_str())
+                .map(|value| format!(";{value}"))
+                .unwrap_or_default();
+            command.env("PROMPT_COMMAND", format!("{}{own}", BASH_REPORT.trim()));
+        }
+        Some("zsh") => {
+            let written = std::fs::create_dir_all(zsh_dir)
+                .and_then(|()| std::fs::write(zsh_dir.join(".zshenv"), ZSH_REPORT));
+            if let Err(error) = written {
+                tracing::warn!(%error, "zsh will not report results");
+                return;
+            }
+            if let Some(own) = command.get_env("ZDOTDIR").map(ToOwned::to_owned) {
+                command.env("NEX_ZDOTDIR", own);
+            }
+            command.env("ZDOTDIR", zsh_dir);
+        }
+        // Others, such as fish 4, report by themselves or not at all.
+        _ => {}
+    }
 }
 
 fn pty_size(size: TerminalSize) -> PtySize {
@@ -64,9 +123,12 @@ fn pty_size(size: TerminalSize) -> PtySize {
 
 type Master = Arc<Mutex<Option<Box<dyn MasterPty + Send>>>>;
 
-fn spawn(size: TerminalSize) -> Result<Shell, Box<dyn std::error::Error + Send + Sync>> {
+fn spawn(
+    size: TerminalSize,
+    zsh_dir: Option<PathBuf>,
+) -> Result<Shell, Box<dyn std::error::Error + Send + Sync>> {
     let pair = native_pty_system().openpty(pty_size(size))?;
-    let mut child = pair.slave.spawn_command(default_shell())?;
+    let mut child = pair.slave.spawn_command(default_shell(zsh_dir))?;
     drop(pair.slave);
     let killer = child.clone_killer();
     let mut output = pair.master.try_clone_reader()?;

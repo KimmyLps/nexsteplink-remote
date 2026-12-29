@@ -129,7 +129,7 @@ async fn events_arrive_on_one_channel_in_the_documented_shape() {
     let id = app
         .state
         .sessions
-        .open_local_terminal(SIZE, Arc::new(Screen::default()))
+        .open_local_terminal(SIZE, false, Arc::new(Screen::default()))
         .await
         .unwrap();
     bus.publish(nex_remote_lib::events::EventBody::EventsMissed);

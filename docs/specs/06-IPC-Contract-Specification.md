@@ -20,7 +20,7 @@
 |---|---|
 | Catalog | `catalog_load`, `server_create`, `server_update`, `server_delete`, `server_place`, `group_create`, `group_update`, `group_delete`, `group_restore`, `tag_create`, `tag_update`, `tag_delete`, `tag_restore`, `tag_assign`, `identity_pick`, `vault_check` |
 | Connection | `connection_cancel`, `auth_prompt_respond`, `host_key_trust`, `host_key_list`, `host_key_revoke`, `host_key_delete` |
-| Terminal | `terminal_open`, `local_terminal_open`, `terminal_write`, `terminal_ack`, `terminal_resize`, `terminal_close` |
+| Terminal | `terminal_open`, `local_terminal_open`, `terminal_write`, `terminal_ack`, `terminal_resize`, `terminal_folder`, `terminal_close` |
 | Files | `files_open`, `files_close`, `files_list`, `files_mkdir`, `files_rename`, `files_delete`, `local_folder_pick`, `local_folder_list` |
 | Transfer | `transfer_upload`, `transfer_download`, `transfer_resolve`, `transfer_pause`, `transfer_cancel`, `transfer_list`, `transfer_clear` |
 | Monitoring | `monitoring_load`, `monitoring_save`, `monitor_open`, `monitor_read`, `monitor_close`, `docker_read`, `docker_stats`, `docker_disk_use`, `docker_logs`, `docker_control` |

@@ -66,7 +66,7 @@ fn start_core(app: &App) -> AppResult<Arc<AppState>> {
     let adapters = Adapters {
         vault: Arc::new(OsCredentialStore),
         connector: Arc::new(RusshConnector),
-        local_shell: Arc::new(NativeShell),
+        local_shell: Arc::new(NativeShell::new(&data_dir)),
     };
     let core = AppState::start(&data_dir, adapters, CoreConfig::default());
     tauri::async_runtime::block_on(core).map(Arc::new)

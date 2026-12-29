@@ -43,6 +43,7 @@
     "allow-terminal-write",
     "allow-terminal-ack",
     "allow-terminal-resize",
+    "allow-terminal-folder",
     "allow-terminal-close",
     "allow-files-open",
     "allow-files-close",

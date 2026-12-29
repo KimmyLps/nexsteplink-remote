@@ -2,11 +2,13 @@
 
 use super::{
     connections::{ConnectionService, ManagedConnection, OpenRequest, lock},
+    folders,
     monitoring::MonitorAccess,
 };
 use crate::{
     application::{config::CoreConfig, lifecycle::Lifecycle, ports::*},
     domain::{
+        folder::FolderInfo,
         ids::{ServerId, SessionId},
         path::{join_remote, remote_path, split_remote},
         session::{SessionKind, SessionView},
@@ -72,6 +74,8 @@ enum Body {
     Shell {
         writer: Arc<dyn ShellWriter>,
         flow: Arc<Flow>,
+        /// Missing for this computer's own shell.
+        transport: Option<Arc<dyn SshTransport>>,
     },
     Files(FileAccess),
     Monitor(Arc<MonitorAccess>),
@@ -148,11 +152,12 @@ impl SessionService {
     pub async fn open_local_terminal(
         self: &Arc<Self>,
         size: TerminalSize,
+        reports: bool,
         sink: Arc<dyn TerminalSink>,
     ) -> AppResult<SessionId> {
         self.lifecycle.ensure_running()?;
         self.check_capacity()?;
-        let shell = self.local_shell.open(size).await?;
+        let shell = self.local_shell.open(size, reports).await?;
         self.start_shell(SessionKind::LocalTerminal, None, shell, sink, None)
     }
 
@@ -174,6 +179,7 @@ impl SessionService {
         let body = Body::Shell {
             writer: writer.clone(),
             flow: flow.clone(),
+            transport: connection.as_ref().map(|open| open.transport.clone()),
         };
         let session = self.register(kind, server_id, body)?;
         let (service, cancel, id) = (self.clone(), session.cancel.clone(), session.view.id);
@@ -317,6 +323,18 @@ impl SessionService {
             && let Body::Shell { flow, .. } = &session.body
         {
             flow.acknowledge(bytes);
+        }
+    }
+
+    /// Describes the folder shown in a terminal's prompt, or reported by its shell.
+    pub async fn folder_info(&self, id: SessionId, folder: String) -> AppResult<FolderInfo> {
+        match &self.session(id)?.body {
+            Body::Shell {
+                transport: Some(transport),
+                ..
+            } => folders::remote(transport.as_ref(), &folder).await,
+            Body::Shell { .. } => folders::local(folder).await,
+            _ => Err(AppError::not_found("terminal")),
         }
     }
 

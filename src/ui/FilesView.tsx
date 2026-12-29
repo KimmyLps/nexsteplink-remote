@@ -8,8 +8,8 @@ import { ENVIRONMENTS, formatSize } from "../lib/format";
 import { baseName, joinPath, parentPath } from "../lib/paths";
 import { attempt, errorText } from "../state/errors";
 import { serverName } from "../state/sessions";
-import { isOpenTransfer, patchPane, set, tr, useStore, useText, type Pane } from "../state/store";
-import { environmentOf, IconButton } from "./parts";
+import { environmentOf, isOpenTransfer, patchPane, set, tr, useStore, useText, type Pane } from "../state/store";
+import { IconButton } from "./parts";
 import { askNewFolder, FileRows, sortRows, useRemoteFolder, type FileRow } from "./remote-files";
 
 interface LocalView {

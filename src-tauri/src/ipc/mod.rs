@@ -48,6 +48,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         terminal::terminal_write,
         terminal::terminal_ack,
         terminal::terminal_resize,
+        terminal::terminal_folder,
         terminal::terminal_close,
         files::files_open,
         files::files_close,

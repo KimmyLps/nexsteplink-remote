@@ -7,4 +7,5 @@ it("ships the licence of every bundled font", () => {
   for (const name of Object.keys(dependencies).filter((name) => name.startsWith("@fontsource"))) {
     expect(shipped, name).toContain(readFileSync(`node_modules/${name}/LICENSE`, "utf8").trim());
   }
+  expect(shipped).toContain("======== Symbols Nerd Font Mono ========");
 });

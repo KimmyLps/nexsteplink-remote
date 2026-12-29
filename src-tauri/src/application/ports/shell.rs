@@ -37,10 +37,11 @@ pub struct TerminalSize {
     pub rows: u16,
 }
 
-/// Starts the user's default shell. Deliberately takes no program or arguments.
+/// Starts the user's default shell. Deliberately takes no program or arguments. With `reports`, the
+/// shell is asked to say how each command ended and which folder it is in.
 #[async_trait]
 pub trait LocalShell: Send + Sync {
-    async fn open(&self, size: TerminalSize) -> AppResult<Shell>;
+    async fn open(&self, size: TerminalSize, reports: bool) -> AppResult<Shell>;
 }
 
 /// Where terminal output goes. Returns `false` once the receiver is gone.
