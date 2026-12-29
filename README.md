@@ -1,8 +1,34 @@
+<div align="center">
+
+<img src="src-tauri/icons/128x128@2x.png" width="112" alt="Nex Remote icon">
+
 # Nex Remote
 
-One workspace. All your servers.
+**One workspace. All your servers.**
 
-A fast, lightweight desktop app for managing servers over SSH and SFTP, built with Tauri 2, Rust, React and SQLite.
+A fast, lightweight desktop app for managing servers over SSH and SFTP,<br>built with Tauri 2, Rust, React and SQLite.
+
+[![CI](https://github.com/KimmyLps/nexsteplink-remote/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/KimmyLps/nexsteplink-remote/actions/workflows/ci.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-2BB8A4)](LICENSE)
+[![Platforms: Windows, macOS and Linux](https://img.shields.io/badge/platforms-Windows_%7C_macOS_%7C_Linux-21414E)](#project-status)
+[![Pull requests welcome](https://img.shields.io/badge/pull_requests-welcome-FFB454)](CONTRIBUTING.md)
+
+[Features](#features) · [Screenshots](#screenshots) · [Develop](#develop) · [Contributing](#contributing) · [Discussions](https://github.com/KimmyLps/nexsteplink-remote/discussions)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/terminals-dark.webp">
+  <img alt="Three terminals side by side: a production web server, a staging API and a production database, each with its environment colour" src="docs/images/terminals-light.webp">
+</picture>
+
+</div>
+
+## Why Nex Remote
+
+- **You always know where you are.** Production is amber and striped, staging is violet, development is blue. The colour follows a server from the list to its tab, terminal, files and tunnels.
+- **One window for the whole job.** Terminals, files, tunnels, monitoring and Docker share the same connection details, so there is nothing to set up twice.
+- **Local first.** Your server list stays in a database on your computer, and there is no account to create.
+
+## Features
 
 - SSH and local terminals in tabs, split up to four ways, with one command sent to several servers
 - Terminals with colour themes, a prompt in the colour of its environment, and the time and result of each command
@@ -13,6 +39,75 @@ A fast, lightweight desktop app for managing servers over SSH and SFTP, built wi
 - Files over SFTP, with a transfer queue that can pause, resume and ask before overwriting
 - Passwords and passphrases kept in the operating system's keychain, never in the app's own files
 - Every server's identity checked before anything is sent to it
+- Live CPU, memory, disk, network and process charts for Linux servers
+- Docker containers, images, volumes and networks, with logs and start, stop and restart
+- Snippets for the commands you use often
+- Dark and light themes, in English and Thai
+
+## Screenshots
+
+The servers, names and numbers in these pictures are made up.
+
+### Every server in its place
+
+Nested groups, tags and environments, with the last 30 days of connections beside each server.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/servers-dark.webp">
+  <img alt="The server list with groups, tags, environments and the details of one server" src="docs/images/servers-light.webp">
+</picture>
+
+### See how a server is doing
+
+Readings come over the SSH connection you already have. Nothing is installed on the server.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/monitor-dark.webp">
+  <img alt="CPU, memory, network, disk and process charts of one server" src="docs/images/monitor-light.webp">
+</picture>
+
+### Look inside Docker
+
+Containers are grouped by Compose project, with their health, usage, ports and recent log.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/docker-dark.webp">
+  <img alt="Docker containers grouped by Compose project, with the details and log of one container" src="docs/images/docker-light.webp">
+</picture>
+
+### Move files both ways
+
+Your computer on one side, the server on the other, and a queue below that can pause and resume.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/files-dark.webp">
+  <img alt="Local and remote files side by side above the transfer queue" src="docs/images/files-light.webp">
+</picture>
+
+<details>
+<summary><b>More screenshots</b>: tunnels and terminal themes</summary>
+
+### Tunnels that explain themselves
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tunnels-dark.webp">
+  <img alt="Saved SSH tunnels drawn as a path from this computer through a server to its target" src="docs/images/tunnels-light.webp">
+</picture>
+
+### Twelve terminal themes and four prompt styles
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/look-dark.webp">
+  <img alt="Terminal theme and prompt style settings with a live preview" src="docs/images/look-light.webp">
+</picture>
+
+</details>
+
+## Project status
+
+Nex Remote is young and changes quickly. Automated tests run on Windows, macOS and Linux. The app is
+used by hand on Windows and Linux, and not yet on macOS, so reports from a Mac are especially useful.
+There is no public download yet. Until then, build it from source as described below.
 
 ## Develop
 
