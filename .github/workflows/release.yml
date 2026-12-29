@@ -1,0 +1,123 @@
+name: Release
+
+# A v* tag builds the installers and publishes them. A pull request that changes how they are made,
+# or a run by hand, only builds and tries them.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - packaging/installers/**
+      - src-tauri/tauri.conf.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+            args: --bundles nsis
+          - os: macos-latest
+            name: macos
+            args: --bundles app,dmg --target universal-apple-darwin
+          # The oldest system the Linux files run on is the one they are built on.
+          - os: ubuntu-24.04
+            name: linux
+            args: --bundles deb,rpm,appimage
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check that the tag matches the app's version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but the app's version is $version"
+            exit 1
+          fi
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Install system packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libdbus-1-dev patchelf rpm xdg-utils
+      - name: Add both Mac processors
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: npm ci
+      - run: npm run tauri build -- ${{ matrix.args }}
+      - name: Give the files names that stay the same in every version
+        run: |
+          mkdir installers
+          case "$RUNNER_OS" in
+            Windows) cp src-tauri/target/release/bundle/nsis/*-setup.exe installers/Nex-Remote-windows-x64-setup.exe ;;
+            macOS) cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg installers/Nex-Remote-macos-universal.dmg ;;
+            Linux)
+              cp src-tauri/target/release/bundle/deb/*.deb installers/Nex-Remote-linux-x64.deb
+              cp src-tauri/target/release/bundle/rpm/*.rpm installers/Nex-Remote-linux-x64.rpm
+              cp src-tauri/target/release/bundle/appimage/*.AppImage installers/Nex-Remote-linux-x64.AppImage
+              ;;
+          esac
+          ls -l installers
+      - name: Install the app and start it
+        run: packaging/installers/smoke-test.sh installers screens
+        timeout-minutes: 10
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screens-${{ matrix.name }}
+          path: screens/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-${{ matrix.name }}
+          path: installers/
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag' && github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installers-*
+          path: installers
+          merge-multiple: true
+      - name: List the checksums
+        working-directory: installers
+        run: sha256sum Nex-Remote-* | tee SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: installers/Nex-Remote-*
+      - name: Add the files to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" installers/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" installers/* --verify-tag --generate-notes \
+              --title "Nex Remote ${GITHUB_REF_NAME#v}"
+          fi

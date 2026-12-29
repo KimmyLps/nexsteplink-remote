@@ -13,7 +13,7 @@ A fast, lightweight desktop app for managing servers over SSH and SFTP,<br>built
 [![Platforms: Windows, macOS and Linux](https://img.shields.io/badge/platforms-Windows_%7C_macOS_%7C_Linux-21414E)](#project-status)
 [![Pull requests welcome](https://img.shields.io/badge/pull_requests-welcome-FFB454)](CONTRIBUTING.md)
 
-[Features](#features) · [Screenshots](#screenshots) · [Develop](#develop) · [Contributing](#contributing) · [Discussions](https://github.com/KimmyLps/nexsteplink-remote/discussions)
+[Download](#download) · [Features](#features) · [Screenshots](#screenshots) · [Develop](#develop) · [Contributing](#contributing) · [Discussions](https://github.com/KimmyLps/nexsteplink-remote/discussions)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/terminals-dark.webp">
@@ -27,6 +27,43 @@ A fast, lightweight desktop app for managing servers over SSH and SFTP,<br>built
 - **You always know where you are.** Production is amber and striped, staging is violet, development is blue. The colour follows a server from the list to its tab, terminal, files and tunnels.
 - **One window for the whole job.** Terminals, files, tunnels, monitoring and Docker share the same connection details, so there is nothing to set up twice.
 - **Local first.** Your server list stays in a database on your computer, and there is no account to create.
+
+## Download
+
+| System | File | Works on |
+| --- | --- | --- |
+| **Windows** | [Installer (.exe)](https://github.com/KimmyLps/nexsteplink-remote/releases/latest/download/Nex-Remote-windows-x64-setup.exe) | Windows 10 and 11, 64-bit |
+| **macOS** | [Disk image (.dmg)](https://github.com/KimmyLps/nexsteplink-remote/releases/latest/download/Nex-Remote-macos-universal.dmg) | macOS 13 or newer, Apple silicon and Intel |
+| **Linux** | [.deb](https://github.com/KimmyLps/nexsteplink-remote/releases/latest/download/Nex-Remote-linux-x64.deb) · [.rpm](https://github.com/KimmyLps/nexsteplink-remote/releases/latest/download/Nex-Remote-linux-x64.rpm) · [AppImage](https://github.com/KimmyLps/nexsteplink-remote/releases/latest/download/Nex-Remote-linux-x64.AppImage) | Ubuntu 24.04, Debian 13, Fedora 40 or newer, 64-bit Intel and AMD |
+
+The Windows and macOS files are not signed with a paid certificate yet, so both systems warn you the
+first time.
+
+- **Windows:** if "Windows protected your PC" appears, choose **More info**, then **Run anyway**. A PC
+  with Smart App Control turned on blocks the installer completely. Please don't turn that protection
+  off for this app, because Windows may not let you turn it back on without a reset.
+- **macOS:** drag the app to Applications and try to open it once. Then go to **System Settings** >
+  **Privacy & Security** and choose **Open Anyway**
+  ([Apple's guide](https://support.apple.com/en-us/102445)).
+- **AppImage:** make the file executable first: `chmod +x Nex-Remote-linux-x64.AppImage`.
+
+Copies from this page don't update themselves. To hear about new versions, choose **Watch** >
+**Custom** > **Releases** at the top of this page.
+
+<details>
+<summary>Check that a file is the one GitHub built</summary>
+
+Every file is built from this repository by [GitHub Actions](.github/workflows/release.yml). With the
+[GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify Nex-Remote-linux-x64.deb --repo KimmyLps/nexsteplink-remote
+```
+
+`SHA256SUMS.txt` on the [release page](https://github.com/KimmyLps/nexsteplink-remote/releases/latest)
+lists the checksums.
+
+</details>
 
 ## Features
 
@@ -108,7 +145,6 @@ Your computer on one side, the server on the other, and a queue below that can p
 
 Nex Remote is young and changes quickly. Automated tests run on Windows, macOS and Linux. The app is
 used by hand on Windows and Linux, and not yet on macOS, so reports from a Mac are especially useful.
-There is no public download yet. Until then, build it from source as described below.
 
 ## Develop
 
