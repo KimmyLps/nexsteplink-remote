@@ -217,3 +217,25 @@ export function deleteTag(tag: ServerTag): void {
     onConfirm: remove,
   });
 }
+
+/** Changes which server another one is reached through. */
+export async function connectThrough(serverId: string, jumpServerId: string | null): Promise<void> {
+  const server = get().servers.find((server) => server.id === serverId);
+  if (!server) return;
+  const save = async (jumpServerId: string | null) => {
+    const { id, hasCredential, ...input } = get().servers.find((server) => server.id === serverId) ?? server;
+    const saved = await ipc.updateServer(id, { ...input, jumpServerId }, { action: "keep" });
+    set(({ servers }) => ({ servers: servers.map((other) => (other.id === id ? saved.server : other)) }));
+  };
+  const before = server.jumpServerId;
+  await attempt(async () => {
+    await save(jumpServerId);
+    const jump = get().servers.find((other) => other.id === jumpServerId);
+    say(
+      jump
+        ? tr(`${server.name} เชื่อมต่อผ่าน ${jump.name} แล้ว`, `${server.name} now connects through ${jump.name}`)
+        : tr(`${server.name} เชื่อมต่อโดยตรงแล้ว`, `${server.name} now connects directly`),
+      () => void attempt(() => save(before)),
+    );
+  });
+}

@@ -5,13 +5,15 @@ import type { ServerInput } from "../ipc/bindings/ServerInput";
 import type { ServerView } from "../ipc/bindings/ServerView";
 import { asAppError, ipc } from "../ipc/client";
 import { NO_GROUP } from "../lib/groups";
+import { jumpChoices, wayTo } from "../lib/jumps";
 import { baseName } from "../lib/paths";
 import { parseSshCommand, suggestName } from "../lib/ssh-command";
 import { errorText } from "../state/errors";
 import { openServer } from "../state/sessions";
 import { get, say, set, tr, useStore, useText } from "../state/store";
 import { authName } from "./names";
-import { CloseButton, closeOverlays, GroupOptions, Modal, Segments, TagDot } from "./parts";
+import { Hops } from "./Route";
+import { CloseButton, closeOverlays, GroupOptions, Modal, Segments, ServerOptions, TagDot } from "./parts";
 
 export function toInput(server: ServerView): ServerInput {
   const { id, hasCredential, ...input } = server;
@@ -30,6 +32,7 @@ export function blank(): ServerInput {
     username: "",
     authMethod: "private_key",
     identityPath: null,
+    jumpServerId: null,
     connectTimeout,
     keepaliveInterval: 30,
     terminalType: "xterm-256color",
@@ -48,7 +51,12 @@ function fromCommand(command: string, input: ServerInput): ServerInput {
     username: target.user ?? input.username,
     port: target.port ? Number(target.port) : input.port,
     authMethod: target.usesKey ? "private_key" : input.authMethod,
+    jumpServerId: target.jump ? (savedAs(target.jump)?.id ?? null) : input.jumpServerId,
   };
+}
+
+function savedAs(host: string): ServerView | undefined {
+  return get().servers.find(({ name, hostname }) => [name, hostname].some((text) => text.toLowerCase() === host.toLowerCase()));
 }
 
 function problem(input: ServerInput): string | null {
@@ -65,6 +73,7 @@ export function ServerDialog({ server, command }: { server: ServerView | null; c
   const t = useText();
   const groups = useStore((state) => state.groups);
   const tags = useStore((state) => state.tags);
+  const servers = useStore((state) => state.servers);
   const [pasted, setPasted] = useState(command ?? "");
   const [input, setInput] = useState(() => (server ? toInput(server) : fromCommand(command ?? "", blank())));
   const [forget, setForget] = useState(false);
@@ -74,6 +83,9 @@ export function ServerDialog({ server, command }: { server: ServerView | null; c
     setInput((current) => ({ ...current, ...part }));
     setError(null);
   };
+  const jumps = jumpChoices(servers, server?.id ?? null);
+  const jumpHost = parseSshCommand(pasted)?.jump;
+  const missingJump = jumpHost && !savedAs(jumpHost) && !input.jumpServerId ? jumpHost : null;
   const title = server ? t("แก้ไขเซิร์ฟเวอร์", "Edit server") : t("เพิ่มเซิร์ฟเวอร์", "Add server");
 
   const save = async (connect: boolean) => {
@@ -183,6 +195,47 @@ export function ServerDialog({ server, command }: { server: ServerView | null; c
             />
           </label>
         </div>
+        {jumps.length > 0 && (
+          <label className="fld">
+            <span>{t("เชื่อมต่อผ่าน", "Connect through")}</span>
+            <select
+              className="inp"
+              value={input.jumpServerId ?? ""}
+              onChange={(event) => change({ jumpServerId: event.target.value || null })}
+            >
+              <option value="">{t("เชื่อมต่อโดยตรง", "Directly")}</option>
+              <ServerOptions servers={jumps} />
+            </select>
+          </label>
+        )}
+        {input.jumpServerId && (
+          <Hops
+            hops={[
+              ...wayTo(servers, input.jumpServerId).map(({ id, name, environment }) => ({
+                id,
+                name,
+                environment,
+                state: "planned" as const,
+                text: t("เครื่องกลาง", "Jump server"),
+              })),
+              {
+                id: server?.id ?? "new",
+                name: input.name.trim() || input.hostname.trim() || t("เซิร์ฟเวอร์ใหม่", "New server"),
+                environment: input.environment,
+                state: "planned",
+                text: t("ปลายทาง", "Destination"),
+              },
+            ]}
+          />
+        )}
+        {missingJump && (
+          <p className="y">
+            {t(
+              `คำสั่งนี้ต่อผ่าน ${missingJump} ซึ่งยังไม่มีในโปรแกรม เพิ่มเครื่องนั้นก่อน แล้วเลือกที่ เชื่อมต่อผ่าน`,
+              `This command goes through ${missingJump}, which is not in the app yet. Add it first, then choose it under Connect through.`,
+            )}
+          </p>
+        )}
         {groups.length > 0 && (
           <label className="fld">
             <span>{t("กลุ่ม", "Group")}</span>

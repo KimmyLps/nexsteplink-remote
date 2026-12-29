@@ -271,6 +271,12 @@ body{margin:0}
 .cbl{flex:1 1 26px;min-width:22px;max-width:150px;height:3px;background:repeating-linear-gradient(90deg,var(--w) 0 7px,transparent 7px 11px);background-size:11px 3px}.cbl.s{flex-grow:.5}
 .rt.on{--w:var(--ok)}.rt.busy,.rt.retry{--w:var(--c-y)}.rt.err{--w:var(--err)}.rt.on .cbl,.rt.busy .cbl{animation:flow .9s linear infinite}.rt.rev .cbl{animation-direction:reverse}@keyframes flow{to{background-position:11px 0}}
 .rt.off .rtm{opacity:.8}.big2{font-size:13px}.big2>span{padding-top:8px;padding-bottom:8px}.big2 .mono{display:block}
+/* the way to a server through other machines: the box below hangs from the machine it is about */
+.cplain{display:flex;flex-direction:column;gap:20px}.cbox{display:flex;flex-direction:column;gap:20px;border:2px solid var(--e);border-radius:10px;padding:20px;margin-top:-20px;background:var(--panel)}
+.hopr{align-items:flex-start;margin:0;padding:0;list-style:none}.hop{position:relative;display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0;flex:0 1 auto;padding-bottom:16px}.hop>span{max-width:100%}.hop small{font-size:12px;color:var(--mut);white-space:nowrap}
+.hopr .cbl{margin-top:14px;max-width:none;list-style:none}.cbl.dn{--w:var(--ok)}.cbl.nw{--w:var(--acc);animation:flow .9s linear infinite}.cbl.st{--w:var(--c-y)}.cbl.bd{--w:var(--err)}
+.hop.pl{padding-bottom:0}.hop.wt .rtm{background:none;color:var(--mut);box-shadow:inset 0 0 0 1px var(--line);padding-left:11px}.hop.dn small{color:var(--ok)}.hop.st small{color:var(--c-y);font-weight:600}.hop.bd small{color:var(--err);font-weight:600}.hop.nw small{color:var(--ink);font-weight:600}
+.hop.nw::after,.hop.st::after,.hop.bd::after{content:"";position:absolute;bottom:0;left:50%;width:2px;height:12px;background:var(--e)}
 .bstrip{display:flex;align-items:center;gap:10px;padding:7px 8px 7px 14px;border-top:1px solid var(--line);background:var(--panel);flex:none}
 .auto{color:var(--acc);display:inline-flex;align-items:center;gap:4px}
 

@@ -3,6 +3,8 @@ export interface SshTarget {
   user?: string;
   port?: string;
   usesKey: boolean;
+  /** The host of the last jump server, the one that reaches this server. */
+  jump?: string;
 }
 
 /** Reads `ssh user@host -p 22 -i key`, `ssh://user@host:22` or plain `user@host:22`. */
@@ -12,15 +14,17 @@ export function parseSshCommand(text: string): SshTarget | null {
   let port: string | undefined;
   let user: string | undefined;
   let usesKey = false;
+  let jump: string | undefined;
   for (let i = 0; i < words.length; i++) {
     const word = words[i]!;
-    const option = /^-([pli])(.*)$/.exec(word);
+    const option = /^-([pliJ])(.*)$/.exec(word);
     if (option) {
       const value = option[2] || words[++i] || "";
       if (option[1] === "p") port = value;
       if (option[1] === "l") user = value;
       if (option[1] === "i") usesKey = true;
-    } else if (/^-[bcDEeFIJLmOoQRSWw]$/.test(word)) {
+      if (option[1] === "J") jump = /(?:@|^)(\[[^\]]+\]|[^:@]+)(?::\d+)?$/.exec(value.split(",").pop()!)?.[1];
+    } else if (/^-[bcDEeFILmOoQRSWw]$/.test(word)) {
       i++; // An option whose value would otherwise look like the host.
     } else if (!word.startsWith("-") && !target) {
       target = word;
@@ -34,6 +38,7 @@ export function parseSshCommand(text: string): SshTarget | null {
     user: user ?? match[1],
     port: port && /^\d{1,5}$/.test(port) ? port : undefined,
     usesKey,
+    jump,
   };
 }
 

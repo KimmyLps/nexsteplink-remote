@@ -78,7 +78,7 @@ export function isConnected(serverId: string): boolean {
 async function sessionFor(serverId: string): Promise<string> {
   let session = sessions.get(serverId);
   if (!session) {
-    session = ipc.openMonitor({ serverId, attemptId: newId(), secret: null, remember: false });
+    session = ipc.openMonitor({ serverId, attemptId: newId(), secret: null, secretFor: null, remember: false });
     sessions.set(serverId, session);
     session.catch(() => {
       if (sessions.get(serverId) === session) sessions.delete(serverId);
@@ -87,7 +87,7 @@ async function sessionFor(serverId: string): Promise<string> {
   const id = await session;
   // The last terminal can close while this opens. Keeping it would keep the connection open.
   // eslint-disable-next-line @typescript-eslint/only-throw-error -- the same shape a failed call rejects with
-  if (sessions.get(serverId) !== session) throw { code: "CANCELLED", message: "", retryable: true, details: null };
+  if (sessions.get(serverId) !== session) throw { code: "CANCELLED", message: "", retryable: true, details: null, jumpServerId: null };
   return id;
 }
 

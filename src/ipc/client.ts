@@ -191,5 +191,5 @@ export const ipc = {
 /** Commands reject with an `AppError`, or with text when Tauri itself refuses a call. */
 export function asAppError(error: unknown): AppError {
   if (typeof error === "object" && error !== null && "code" in error) return error as AppError;
-  return { code: "INTERNAL", message: String(error), retryable: false, details: null };
+  return { code: "INTERNAL", message: String(error), retryable: false, details: null, jumpServerId: null };
 }

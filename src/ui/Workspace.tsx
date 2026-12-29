@@ -1,6 +1,7 @@
 import { Activity, Box, CodeXml, Columns2, FolderOpen, Power, RadioTower, X } from "lucide-react";
 import { useEffect, useRef, type CSSProperties } from "react";
 import { ENVIRONMENTS } from "../lib/format";
+import { passedNames } from "../lib/jumps";
 import { closePane, connect, disconnect, focusPane, openBeside, serverName } from "../state/sessions";
 import { openMonitor } from "../state/monitor";
 import { activeTab, environmentOf, say, set, useStore, useText, type Pane } from "../state/store";
@@ -84,6 +85,7 @@ function PaneFrame({ pane, focused, last }: { pane: Pane; focused: boolean; last
   const server = useServer(pane.serverId);
   const environment = useStore((state) => environmentOf(state, pane.serverId));
   const { tape, name } = ENVIRONMENTS[environment];
+  const passed = useStore((state) => passedNames(state.servers, pane.serverId));
   const isTerminal = pane.kind === "terminal";
   // A terminal that has run once keeps showing its text; anything it needs is asked on top.
   const showsTerminal = isTerminal && (pane.status === "ready" || pane.status === "closed");
@@ -101,6 +103,7 @@ function PaneFrame({ pane, focused, last }: { pane: Pane; focused: boolean; last
         </div>
         <span className="mut grow cut">
           {server ? `${server.username}@${server.hostname}` : t("shell ของเครื่องคุณ", "your own shell")}
+          {passed && t(` ผ่าน ${passed}`, ` through ${passed}`)}
         </span>
         {pane.status === "ready" && server && (
           <IconButton label={t("ตัดการเชื่อมต่อ", "Disconnect")} onClick={() => disconnect(pane.id)}>

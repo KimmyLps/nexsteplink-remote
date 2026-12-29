@@ -4,6 +4,7 @@ import type { ServerTag } from "../ipc/bindings/ServerTag";
 import type { ServerView } from "../ipc/bindings/ServerView";
 import type { ServerActivity } from "../lib/activity";
 import { groupRows, isWithin, NO_GROUP, type TableRow } from "../lib/groups";
+import { passedNames } from "../lib/jumps";
 import { moveGroup, moveServers, serverCount, setCollapsed, setPicked } from "../state/organise";
 import { openServer } from "../state/sessions";
 import { get, set, useStore, useText, type Pane, type PaneStatus } from "../state/store";
@@ -211,6 +212,7 @@ const ServerRow = memo(function ServerRow(props: {
 }) {
   const t = useText();
   const { server, status, picked } = props;
+  const passed = useStore((state) => passedNames(state.servers, server.id));
   const tags = props.tags.filter((tag) => server.tagIds.includes(tag.id));
   return (
     <tr
@@ -233,7 +235,10 @@ const ServerRow = memo(function ServerRow(props: {
             <Led status={status} />
             <span className="nmh">
               <span className="cut">{server.name}</span>
-              <span className="mono mut cut hst" title={server.hostname}>{server.hostname}</span>
+              <span className="mut cut hst" title={passed ? `${server.hostname}${t(` ผ่าน ${passed}`, ` through ${passed}`)}` : server.hostname}>
+                <span className="mono">{server.hostname}</span>
+                {passed && t(` ผ่าน ${passed}`, ` through ${passed}`)}
+              </span>
             </span>
           </button>
         </div>

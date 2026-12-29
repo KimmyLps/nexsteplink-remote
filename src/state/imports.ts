@@ -4,6 +4,7 @@ import { ipc } from "../ipc/client";
 import { loadAutomation } from "./automation";
 import { refreshCatalog } from "./data";
 import { attempt } from "./errors";
+import { wayTo } from "../lib/jumps";
 import { serverCount } from "./organise";
 import { get, say, set, tr } from "./store";
 
@@ -14,7 +15,11 @@ async function reload(): Promise<void> {
 
 /** Takes the servers away again, with the groups made for them. */
 async function undo(serverIds: string[], groupIds: string[]): Promise<void> {
-  for (const id of serverIds) await ipc.deleteServer(id);
+  // Those that others are reached through go last.
+  const { servers: all } = get();
+  const depth = (id: string) => wayTo(all, id).length;
+  const ordered = [...serverIds].sort((a, b) => depth(b) - depth(a));
+  for (const id of ordered) await ipc.deleteServer(id);
   for (const id of groupIds) await ipc.deleteGroup(id);
   await reload();
   const { servers, selectedServer } = get();

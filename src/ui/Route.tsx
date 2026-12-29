@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
+import type { Environment } from "../ipc/bindings/Environment";
 import type { TunnelRoute } from "../ipc/bindings/TunnelRoute";
 import { ENVIRONMENTS } from "../lib/format";
 import { address } from "../lib/tunnels";
@@ -50,5 +51,50 @@ export function Route({ route, serverId, look }: { route: DrawnRoute; serverId: 
         </>
       )}
     </div>
+  );
+}
+
+export type HopState = "planned" | "waiting" | "working" | "asking" | "done" | "failed";
+
+const HOP_CLASSES: Record<HopState, string> = { planned: "pl", waiting: "wt", working: "nw", asking: "st", done: "dn", failed: "bd" };
+
+export interface Hop {
+  id: string;
+  name: string;
+  environment: Environment;
+  state: HopState;
+  text: string;
+  /** The cable that leads to it, when that is in another state than the machine. */
+  cable?: HopState;
+}
+
+/** The way to a server through other machines, as one cable from this computer. */
+export function Hops({ hops }: { hops: Hop[] }) {
+  const t = useText();
+  return (
+    <ol className="rt hopr" aria-label={t("เส้นทางการเชื่อมต่อ", "Connection route")}>
+      <li className="hop">
+        <span className="rtn">
+          <b className="cut">{t("เครื่องนี้", "This computer")}</b>
+        </span>
+      </li>
+      {hops.map(({ id, name, environment, state, text, cable = state }) => {
+        const { tape } = ENVIRONMENTS[environment];
+        return (
+          <Fragment key={id}>
+            <li className={`cbl ${HOP_CLASSES[cable]}`} aria-hidden="true" />
+            <li
+              className={`hop ${tape} ${HOP_CLASSES[state]}`}
+              aria-current={["working", "asking", "failed"].includes(state) ? "step" : undefined}
+            >
+              <span className={`rtm ${tape}`}>
+                <b className="cut" title={name}>{name}</b>
+              </span>
+              <small>{text}</small>
+            </li>
+          </Fragment>
+        );
+      })}
+    </ol>
   );
 }

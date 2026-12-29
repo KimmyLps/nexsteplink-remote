@@ -44,6 +44,8 @@ export interface Pane {
   status: PaneStatus;
   attemptId: string | null;
   sessionId: string | null;
+  /** The server being connected to: this one, or one on the way to it. */
+  hop: string | null;
   /** Which of the five connection steps is current. */
   stage: number;
   stageStartedAt: number;

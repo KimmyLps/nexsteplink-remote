@@ -1,5 +1,6 @@
 import { Check, Minus, X } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
+import type { ServerView } from "../ipc/bindings/ServerView";
 import type { Environment } from "../ipc/bindings/Environment";
 import type { ServerTag } from "../ipc/bindings/ServerTag";
 import { ENVIRONMENTS } from "../lib/format";
@@ -222,10 +223,10 @@ export function Empty(props: { title: string; detail?: string; children?: ReactN
   );
 }
 
-/** Every server as an option, with its environment. */
-export function ServerOptions() {
-  const servers = useStore((state) => state.servers);
-  return servers.map(({ id, name, environment }) => (
+/** Servers as options, with their environments. All of them unless told which. */
+export function ServerOptions({ servers }: { servers?: ServerView[] }) {
+  const all = useStore((state) => state.servers);
+  return (servers ?? all).map(({ id, name, environment }) => (
     <option key={id} value={id}>
       {name} ({ENVIRONMENTS[environment].name})
     </option>

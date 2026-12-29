@@ -1,28 +1,42 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useMemo, useState, type FormEvent } from "react";
 import type { ErrorDetails } from "../ipc/bindings/ErrorDetails";
+import { ENVIRONMENTS } from "../lib/format";
 import { errorText } from "../state/errors";
 import { answerPrompt, cancelConnect, closePane, connect, trustAndConnect } from "../state/sessions";
 import { get, set, tr, useStore, useText, type Pane } from "../state/store";
+import { wayTo } from "../lib/jumps";
 import { baseName } from "../lib/paths";
-import { useServer } from "./parts";
+import { Hops, type HopState } from "./Route";
 
-function heading(pane: Pane): string {
+/** `name` is given when there is more than one machine it could be about. */
+function heading(pane: Pane, name?: string, next?: string): string {
   switch (pane.status) {
     case "connecting":
-      return tr("กำลังเชื่อมต่อ", "Connecting");
+      return name ? tr(`กำลังเชื่อมต่อ ${name}`, `Connecting to ${name}`) : tr("กำลังเชื่อมต่อ", "Connecting");
     case "unknownHost":
-      return tr("ยังไม่รู้จักเซิร์ฟเวอร์นี้", "You have not met this server yet");
+      return name
+        ? tr(`ยังไม่รู้จัก ${name}`, `You have not met ${name} yet`)
+        : tr("ยังไม่รู้จักเซิร์ฟเวอร์นี้", "You have not met this server yet");
     case "changedHost":
-      return tr("หยุดเชื่อมต่อ เพราะตัวตนของเซิร์ฟเวอร์เปลี่ยนไป", "Stopped. This server's identity has changed");
+      return name
+        ? tr(`หยุดเชื่อมต่อ เพราะตัวตนของ ${name} เปลี่ยนไป`, `Stopped. The identity of ${name} has changed`)
+        : tr("หยุดเชื่อมต่อ เพราะตัวตนของเซิร์ฟเวอร์เปลี่ยนไป", "Stopped. This server's identity has changed");
     case "revokedHost":
-      return tr("คุณยกเลิกคีย์ของเซิร์ฟเวอร์นี้ไว้", "You revoked this server's key");
+      return name
+        ? tr(`คุณยกเลิกคีย์ของ ${name} ไว้`, `You revoked the key of ${name}`)
+        : tr("คุณยกเลิกคีย์ของเซิร์ฟเวอร์นี้ไว้", "You revoked this server's key");
     case "credential":
-      return pane.credential === "passphrase"
-        ? tr("ปลดล็อกคีย์ SSH", "Unlock your SSH key")
-        : tr("ใส่รหัสผ่าน", "Enter your password");
+      if (pane.credential === "passphrase") {
+        return name ? tr(`ปลดล็อกคีย์ SSH สำหรับ ${name}`, `Unlock your SSH key for ${name}`) : tr("ปลดล็อกคีย์ SSH", "Unlock your SSH key");
+      }
+      return name ? tr(`ใส่รหัสผ่านของ ${name}`, `Enter the password for ${name}`) : tr("ใส่รหัสผ่าน", "Enter your password");
     case "prompt":
+      if (name) return tr(`${name} ขอข้อมูลเพิ่ม`, `${name} is asking for more`);
       return pane.prompt?.title || tr("เซิร์ฟเวอร์ขอข้อมูลเพิ่ม", "The server is asking for more");
     case "failed":
+      if (name && next) return tr(`${name} ไม่ยอมส่งต่อไปที่ ${next}`, `${name} refused to pass the connection on to ${next}`);
+      if (name && pane.error?.code === "SSH_TIMEOUT") return tr(`${name} ไม่ตอบภายในเวลาที่กำหนด`, `${name} did not answer in time`);
+      if (name && pane.error?.code === "SSH_UNREACHABLE") return tr(`ไปไม่ถึง ${name}`, `Couldn't reach ${name}`);
       return pane.error ? errorText(pane.error) : tr("เชื่อมต่อไม่สำเร็จ", "Couldn't connect");
     default:
       return tr("ยังไม่ได้เชื่อมต่อ", "Not connected");
@@ -63,76 +77,129 @@ function Track({ pane }: { pane: Pane }) {
   );
 }
 
+/** The machines from this computer to the server, and which of them the connection is about now. */
+function useWay(pane: Pane) {
+  const servers = useStore((state) => state.servers);
+  const way = useMemo(() => wayTo(servers, pane.serverId), [servers, pane.serverId]);
+  const reached = Math.max(0, way.findIndex((server) => server.id === pane.hop));
+  const refused = pane.error?.code === "SSH_JUMP_REFUSED" && reached > 0;
+  const isIdle = pane.status === "idle";
+  // The one that refused to pass the connection on has the problem, not the one behind it.
+  const at = isIdle ? way.length - 1 : refused ? reached - 1 : reached;
+  return { way, at, server: way[at], via: way[at - 1], next: refused ? way[reached] : undefined, isLong: way.length > 1 };
+}
+
+function hopState(pane: Pane, index: number, at: number): HopState {
+  if (pane.status === "idle" || index > at) return "waiting";
+  if (index < at) return "done";
+  if (["unknownHost", "credential", "prompt"].includes(pane.status)) return "asking";
+  return ["changedHost", "revokedHost", "failed"].includes(pane.status) ? "failed" : "working";
+}
+
+function Way({ pane }: { pane: Pane }) {
+  const t = useText();
+  const { way, at, next, isLong } = useWay(pane);
+  if (!isLong) return null;
+  const texts: Record<HopState, string> = {
+    planned: "",
+    waiting: t("รอ", "Waiting"),
+    working: t("กำลังเชื่อมต่อ", "Connecting"),
+    asking: t("รอคุณ", "Needs you"),
+    done: t("ผ่านแล้ว", "Passed"),
+    failed: next ? t("ไม่ส่งต่อ", "Refused") : t("ไม่ผ่าน", "Stopped"),
+  };
+  const hops = way.map(({ id, name, environment }, index) => {
+    const state = hopState(pane, index, at);
+    // A machine that refuses was reached; the cable that fails is the one out of it.
+    let cable = state;
+    if (next && index === at) cable = "done";
+    else if (next && index === at + 1) cable = "failed";
+    return { id, name, environment, state, text: texts[state], cable };
+  });
+  return <Hops hops={hops} />;
+}
+
 export function ConnectPanel({ pane }: { pane: Pane }) {
   const t = useText();
-  const server = useServer(pane.serverId);
+  const { server, via, next, isLong } = useWay(pane);
   const details = pane.error?.details;
   const hostKey = details?.kind === "hostKey" ? details : null;
   const cancel = () => cancelConnect(pane.id);
   return (
     <div className="conn">
       <div className="connin">
-        <div className="col" style={{ gap: 3 }}>
-          <h2 style={{ fontSize: 18 }}>{heading(pane)}</h2>
-          <p className="mut">
-            {server ? `${server.username}@${server.hostname}` : t("shell ของเครื่องคุณ", "your own shell")}
-          </p>
-        </div>
-        {server && <Track pane={pane} />}
-        {pane.status === "idle" && (
-          <div className="row">
-            <button className="btn pri" onClick={() => void connect(pane.id)}>
-              {t("เชื่อมต่อ", "Connect")}
-            </button>
+        <Way pane={pane} />
+        <div className={isLong && server && pane.status !== "idle" ? `cbox ${ENVIRONMENTS[server.environment].tape}` : "cplain"}>
+          <div className="col" style={{ gap: 3 }}>
+            <h2 style={{ fontSize: 18 }}>{heading(pane, isLong ? server?.name : undefined, next?.name)}</h2>
+            <p className="mut">
+              {server ? `${server.username}@${server.hostname}` : t("shell ของเครื่องคุณ", "your own shell")}
+            </p>
           </div>
-        )}
-        {pane.status === "connecting" && (
-          <div className="row">
-            <button className="btn" onClick={cancel}>
-              {t("ยกเลิก", "Cancel")}
-            </button>
-          </div>
-        )}
-        {pane.status === "unknownHost" && hostKey && <UnknownHost pane={pane} hostKey={hostKey} />}
-        {pane.status === "changedHost" && hostKey && (
-          <div className="col" style={{ gap: 14 }}>
-            <div className="two">
-              <div className="col" style={{ gap: 6 }}>
-                <p className="mut">{t("ที่เคยเชื่อถือ", "Trusted before")}</p>
-                {hostKey.trustedFingerprints.map((fingerprint) => (
-                  <div key={fingerprint} className="fp mono">{fingerprint}</div>
-                ))}
-              </div>
-              <div className="col" style={{ gap: 6 }}>
-                <p className="err">{t("ที่ได้รับตอนนี้", "Received now")}</p>
-                <div className="fp mono" style={{ borderColor: "var(--err)" }}>
-                  <b>{hostKey.fingerprint}</b>
+          {server && !next && <Track pane={pane} />}
+          {pane.status === "idle" && (
+            <div className="row">
+              <button className="btn pri" onClick={() => void connect(pane.id)}>
+                {t("เชื่อมต่อ", "Connect")}
+              </button>
+            </div>
+          )}
+          {pane.status === "connecting" && (
+            <div className="row">
+              <button className="btn" onClick={cancel}>
+                {t("ยกเลิก", "Cancel")}
+              </button>
+            </div>
+          )}
+          {pane.status === "unknownHost" && hostKey && <UnknownHost pane={pane} hostKey={hostKey} />}
+          {pane.status === "changedHost" && hostKey && (
+            <div className="col" style={{ gap: 14 }}>
+              <div className="two">
+                <div className="col" style={{ gap: 6 }}>
+                  <p className="mut">{t("ที่เคยเชื่อถือ", "Trusted before")}</p>
+                  {hostKey.trustedFingerprints.map((fingerprint) => (
+                    <div key={fingerprint} className="fp mono">{fingerprint}</div>
+                  ))}
+                </div>
+                <div className="col" style={{ gap: 6 }}>
+                  <p className="err">{t("ที่ได้รับตอนนี้", "Received now")}</p>
+                  <div className="fp mono" style={{ borderColor: "var(--err)" }}>
+                    <b>{hostKey.fingerprint}</b>
+                  </div>
                 </div>
               </div>
+              <p>
+                {t(
+                  "อาจเป็นเพราะเซิร์ฟเวอร์ถูกติดตั้งใหม่ หรือมีคนดักกลางทาง ยังไม่มีการส่งรหัสผ่านหรือคีย์ของคุณออกไป ถามผู้ดูแลก่อน แล้วค่อยยกเลิกคีย์เดิม",
+                  "The server may have been reinstalled, or someone may be intercepting the connection. Your password and keys have not been sent. Check with the admin before you revoke the old key.",
+                )}
+              </p>
+              <Stopped pane={pane} />
             </div>
-            <p>
+          )}
+          {pane.status === "revokedHost" && (
+            <div className="col" style={{ gap: 14 }}>
+              <p>
+                {t(
+                  "ยังไม่มีการส่งรหัสผ่านหรือคีย์ของคุณออกไป ถ้าผู้ดูแลเปลี่ยนคีย์ของเซิร์ฟเวอร์แล้ว ให้ลองเชื่อมต่ออีกครั้ง ถ้ายกเลิกผิดเครื่อง ให้ลบออกจากรายการคีย์ก่อน",
+                  "Your password and keys have not been sent. If the admin has replaced the server's key, try again. If you revoked it by mistake, remove it from the key list first.",
+                )}
+              </p>
+              <Stopped pane={pane} />
+            </div>
+          )}
+          {pane.status === "credential" && <CredentialForm key={`${pane.hop} ${pane.error?.message}`} pane={pane} />}
+          {pane.status === "prompt" && pane.prompt && <PromptForm key={pane.prompt.promptId} pane={pane} />}
+          {pane.status === "failed" && <Failed pane={pane} />}
+          {via && ["unknownHost", "credential", "prompt"].includes(pane.status) && (
+            <p className="mut">
               {t(
-                "อาจเป็นเพราะเซิร์ฟเวอร์ถูกติดตั้งใหม่ หรือมีคนดักกลางทาง ยังไม่มีการส่งรหัสผ่านหรือคีย์ของคุณออกไป ถามผู้ดูแลก่อน แล้วค่อยยกเลิกคีย์เดิม",
-                "The server may have been reinstalled, or someone may be intercepting the connection. Your password and keys have not been sent. Check with the admin before you revoke the old key.",
+                `${via.name} แค่ส่งต่อข้อมูลที่เข้ารหัสแล้ว จึงอ่านรหัสหรือคำสั่งของคุณไม่ได้`,
+                `${via.name} only passes on encrypted data, so it cannot read your password or commands.`,
               )}
             </p>
-            <Stopped pane={pane} />
-          </div>
-        )}
-        {pane.status === "revokedHost" && (
-          <div className="col" style={{ gap: 14 }}>
-            <p>
-              {t(
-                "ยังไม่มีการส่งรหัสผ่านหรือคีย์ของคุณออกไป ถ้าผู้ดูแลเปลี่ยนคีย์ของเซิร์ฟเวอร์แล้ว ให้ลองเชื่อมต่ออีกครั้ง ถ้ายกเลิกผิดเครื่อง ให้ลบออกจากรายการคีย์ก่อน",
-                "Your password and keys have not been sent. If the admin has replaced the server's key, try again. If you revoked it by mistake, remove it from the key list first.",
-              )}
-            </p>
-            <Stopped pane={pane} />
-          </div>
-        )}
-        {pane.status === "credential" && <CredentialForm key={pane.error?.message} pane={pane} />}
-        {pane.status === "prompt" && pane.prompt && <PromptForm key={pane.prompt.promptId} pane={pane} />}
-        {pane.status === "failed" && <Failed pane={pane} />}
+          )}
+        </div>
       </div>
     </div>
   );
@@ -217,7 +284,7 @@ function UnknownHost({ pane, hostKey }: { pane: Pane; hostKey: Extract<ErrorDeta
 
 function CredentialForm({ pane }: { pane: Pane }) {
   const t = useText();
-  const server = useServer(pane.serverId);
+  const { server } = useWay(pane);
   const vaultAvailable = useStore((state) => state.vaultAvailable);
   const [secret, setSecret] = useState("");
   const [remember, setRemember] = useState(() => get().settings.security.rememberCredentials);
@@ -336,12 +403,22 @@ function PromptForm({ pane }: { pane: Pane }) {
 
 function Failed({ pane }: { pane: Pane }) {
   const t = useText();
-  const server = useServer(pane.serverId);
+  const { way, server, via, next } = useWay(pane);
+  // What the app can change about a refusal is how the server itself is reached.
+  const edited = next ? way.at(-1) : server;
   const code = pane.error?.code;
   const unreachable = code === "SSH_TIMEOUT" || code === "SSH_UNREACHABLE" || code === "SSH_DNS_FAILED";
   return (
     <div className="col" style={{ gap: 14 }}>
-      {unreachable && (
+      {unreachable && via && server && (
+        <p>
+          {t(
+            `เข้า ${via.name} ได้แล้ว ปัญหาอยู่ระหว่าง ${via.name} กับ ${server.name} ตรวจว่า ${server.name} เปิดอยู่ และ ${via.name} เข้าถึง ${server.hostname} พอร์ต ${server.port} ได้`,
+            `You are signed in to ${via.name}. The problem is between ${via.name} and ${server.name}. Check that ${server.name} is on and that ${via.name} can reach ${server.hostname} on port ${server.port}.`,
+          )}
+        </p>
+      )}
+      {unreachable && !via && (
         <p>
           {t(
             `ตรวจว่าเครื่องเปิดอยู่ พอร์ต ${server?.port} ไม่ถูกไฟร์วอลล์ปิด และคุณอยู่ในเครือข่ายหรือ VPN ที่เข้าถึงได้`,
@@ -349,12 +426,20 @@ function Failed({ pane }: { pane: Pane }) {
           )}
         </p>
       )}
+      {next && server && (
+        <p>
+          {t(
+            `เข้า ${server.name} ได้แล้ว แต่ ${server.name} ตั้งค่าไม่ให้ส่งต่อไปเครื่องอื่น ให้ผู้ดูแลเปิด AllowTcpForwarding ใน sshd_config ของ ${server.name}`,
+            `You are signed in to ${server.name}, but it is set not to pass connections on. Ask its admin to allow AllowTcpForwarding in the sshd_config on ${server.name}.`,
+          )}
+        </p>
+      )}
       <div className="row" style={{ flexWrap: "wrap" }}>
         <button className="btn pri" onClick={() => void connect(pane.id)}>
           {t("ลองอีกครั้ง", "Try again")}
         </button>
-        {server && (
-          <button className="btn" onClick={() => set({ dialog: { kind: "server", server } })}>
+        {edited && (
+          <button className="btn" onClick={() => set({ dialog: { kind: "server", server: edited } })}>
             {t("แก้ไขเซิร์ฟเวอร์", "Edit server")}
           </button>
         )}
