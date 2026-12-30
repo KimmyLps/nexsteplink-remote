@@ -492,9 +492,8 @@ async fn new_pods_are_watched_after_they_started() {
         team.run(0).steps[3].watched,
         Some(Watched::Restarted { times: 2 })
     );
-    let world = team.rancher.world.lock().unwrap();
-    assert_eq!(world.deployments[&deployment("dev")].len(), changes);
-    drop(world);
+    let after = team.rancher.world.lock().unwrap().deployments[&deployment("dev")].len();
+    assert_eq!(after, changes);
 
     // Unwell again, and this time the version before comes back.
     team.begin(0, "1.0.3").await;
