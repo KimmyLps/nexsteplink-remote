@@ -15,6 +15,7 @@ import type { OnConnect } from "../ipc/bindings/OnConnect";
 import type { RancherView } from "../ipc/bindings/RancherView";
 import type { Release } from "../ipc/bindings/Release";
 import type { ReleaseApp } from "../ipc/bindings/ReleaseApp";
+import type { LogSet } from "../ipc/bindings/LogSet";
 import type { Round } from "../ipc/bindings/Round";
 import type { ReleaseRun } from "../ipc/bindings/ReleaseRun";
 import type { Rollout } from "../ipc/bindings/Rollout";
@@ -32,12 +33,14 @@ import type { WorkloadKey } from "../ipc/bindings/WorkloadKey";
 import { DEFAULT_FONT } from "../lib/fonts";
 import { groupPath } from "../lib/groups";
 import type { ReleaseDraft } from "../lib/release";
+import { NO_LOGS, type LogView } from "./logs";
 import type { RoundDraft } from "./round";
 import type { Review } from "../lib/release-file";
 import type { OnConnectRun } from "../terminal/onConnect";
 
 export type Screen =
   | "servers"
+  | "logs"
   | "tabs"
   | "import"
   | "snippets"
@@ -148,6 +151,7 @@ export type Dialog =
   | { kind: "workload"; change: WorkloadDialog }
   | { kind: "newRelease"; from: "templates" | "environments" }
   | { kind: "newStep" }
+  | { kind: "logSources" }
   | { kind: "name"; title: string; label: string; value: string; confirm: string; onSubmit: (name: string) => Promise<void> }
   | { kind: "chat"; service: ChatService; chat: ChatView | null }
   | { kind: "question"; question: Question };
@@ -199,6 +203,8 @@ export interface State {
   releaseDraft: ReleaseDraft | null;
   /** A setup from a file, before anything of it is saved. */
   releaseReview: Review | null;
+  logs: LogView;
+  logSets: LogSet[];
   round: Round | null;
   /** The release screen shows the round instead of one app. */
   isRoundOpen: boolean;
@@ -291,6 +297,8 @@ const initial: State = {
   releaseTrack: null,
   releaseDraft: null,
   releaseReview: null,
+  logs: NO_LOGS,
+  logSets: [],
   round: null,
   isRoundOpen: false,
   roundDraft: { ids: [], tags: {}, stopsOnFailure: true },

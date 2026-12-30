@@ -13,6 +13,7 @@ import {
   ShipWheel,
   SquareTerminal,
   Sun,
+  TextAlignStart,
   X,
 } from "lucide-react";
 import { useEffect, useRef } from "react";
@@ -107,6 +108,7 @@ export function Sidebar() {
     ["sync", t("ซิงก์โฟลเดอร์", "Folder sync"), FolderSync],
     ["release", t("ออกเวอร์ชัน", "Releases"), Ship],
     ["rancher", "Rancher", ShipWheel],
+    ["logs", "Log", TextAlignStart],
     ["credentials", t("รหัสและคีย์", "Credentials"), KeyRound],
     ["settings", t("ตั้งค่า", "Settings"), Settings],
   ];

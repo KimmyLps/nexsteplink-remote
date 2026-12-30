@@ -8,7 +8,7 @@ import type { WatchedPod } from "../ipc/bindings/WatchedPod";
 import { asAppError, ipc } from "../ipc/client";
 import { clock, plainOutput, WATCH_CELLS, watchCells, watchFalls } from "../lib/release";
 import { errorText } from "../state/errors";
-import { showWorkload } from "../state/rancher";
+import { showPlaces } from "../state/logs";
 import { goOnRelease } from "../state/release";
 import { useText } from "../state/store";
 
@@ -102,7 +102,7 @@ export function FallenPodBox({ run, pod, children }: { run: ReleaseRun; pod: Fal
       {end && <p>{endText(end.reason, end.exitCode, t)}</p>}
       <div className="row" style={{ flexWrap: "wrap" }}>
         {children}
-        <button className="btn ghost" onClick={() => showWorkload(workload)}>
+        <button className="btn ghost" onClick={() => showPlaces([{ kind: "pods", workload }])}>
           <TextAlignStart size={15} />
           {t("ดู log ของทุก pod", "Logs of every pod")}
         </button>

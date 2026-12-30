@@ -12,7 +12,10 @@ use nex_remote_lib::{
         config::CoreConfig,
         use_cases::{rancher::*, releases::*, rounds::RoundService},
     },
-    domain::{ids::*, login::*, rancher::*, release::*, round::*, secret::Secret, server::*},
+    domain::{
+        ids::*, login::*, logs::*, now_ms, rancher::*, release::*, round::*, secret::Secret,
+        server::*,
+    },
     error::{ErrorCode, ErrorDetails},
 };
 use openssh_support::OpenSsh;
@@ -920,6 +923,34 @@ async fn stopping_ends_what_another_user_runs() {
         !kill.unwrap().status.success()
     })
     .await;
+}
+
+/// Asked for again and again, without showing a line twice.
+#[tokio::test]
+async fn the_logs_of_every_pod_are_followed() {
+    let team = Team::start(&["dev"]).await;
+    let line = |ago: i64, text: &str| format!("{} {text}\n", utc_text(now_ms() - ago));
+    let first = line(9000, "started") + &line(8000, "ERROR no database");
+    team.rancher.world.lock().unwrap().log.clone_from(&first);
+    let logs = &team.app.state.logs;
+    let workload = team.target("dev").workload;
+    logs.show(vec![LogPlace::Pods { workload }], 60).unwrap();
+    let query = LogQuery {
+        text: String::new(),
+        level: LogLevel::Normal,
+        minutes: 60,
+        hidden: Vec::new(),
+        names: Vec::new(),
+        until: None,
+        around: None,
+        limit: 100,
+    };
+    eventually("the log is read", || logs.query(&query).total == 2).await;
+    let page = logs.query(&query);
+    assert_eq!((page.errors, page.lines[0].text.as_str()), (1, "started"));
+    assert!(page.lines[0].origin.is_some());
+    team.rancher.world.lock().unwrap().log = first + &line(0, "ready");
+    eventually("the new line is here", || logs.query(&query).total == 3).await;
 }
 
 /* Several apps in one round */

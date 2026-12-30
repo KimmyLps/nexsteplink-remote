@@ -555,6 +555,30 @@ impl RancherService {
         Ok(String::from_utf8_lossy(&text).into_owned())
     }
 
+    /// Lines of the last seconds, the newest where there are too many.
+    pub(super) async fn log_since(
+        &self,
+        key: &WorkloadKey,
+        pod: &str,
+        container: &str,
+        seconds: i64,
+        lines: usize,
+    ) -> AppResult<String> {
+        if !is_resource_name(pod) || !is_resource_name(container) {
+            return Err(AppError::validation("This isn't a valid pod."));
+        }
+        let access = self.access(key.rancher_id).await?;
+        let path = format!(
+            "{}/api/v1/namespaces/{}/pods/{pod}/log?container={container}&timestamps=true\
+             &tailLines={lines}&sinceSeconds={}",
+            kubernetes(key),
+            key.namespace,
+            seconds.max(1)
+        );
+        let text = self.ask(&access, &path).await?;
+        Ok(String::from_utf8_lossy(&text).into_owned())
+    }
+
     /// The image a container runs now.
     pub async fn image(&self, key: &WorkloadKey, container: Option<&str>) -> AppResult<String> {
         let access = self.access(key.rancher_id).await?;

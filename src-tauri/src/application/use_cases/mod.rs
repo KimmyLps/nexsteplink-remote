@@ -6,6 +6,7 @@ mod folders;
 pub mod imports;
 pub mod library;
 pub mod local_files;
+pub mod logs;
 pub mod monitoring;
 pub mod notify;
 pub mod rancher;

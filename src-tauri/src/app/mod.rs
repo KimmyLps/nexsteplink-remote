@@ -16,6 +16,7 @@ use crate::{
             imports::ImportService,
             library::LibraryService,
             local_files::LocalFileService,
+            logs::LogService,
             notify::NotifyService,
             rancher::{Pace, RancherService},
             releases::{ReleaseService, WatchPace},
@@ -58,6 +59,7 @@ pub struct AppState {
     pub rancher: Arc<RancherService>,
     pub releases: Arc<ReleaseService>,
     pub rounds: Arc<RoundService>,
+    pub logs: Arc<LogService>,
     pub notify: Arc<NotifyService>,
     database: Arc<Database>,
     lifecycle: Lifecycle,
@@ -151,6 +153,13 @@ impl AppState {
             },
         );
         let rounds = RoundService::new(releases.clone(), events.clone(), lifecycle.clone());
+        let logs = LogService::new(
+            Arc::new(SqliteLogSets(pool.clone())),
+            connections.clone(),
+            rancher.clone(),
+            events.clone(),
+            lifecycle.clone(),
+        );
         let notify = Arc::new(NotifyService {
             notes: Arc::new(SqliteNotes(pool.clone())),
             settings: library.settings.clone(),
@@ -186,6 +195,7 @@ impl AppState {
             rancher,
             releases,
             rounds,
+            logs,
             notify,
             database,
             lifecycle,

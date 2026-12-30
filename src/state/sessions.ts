@@ -10,6 +10,7 @@ import { attempt } from "./errors";
 import { noteOpened, noteUnsent, serverDropped } from "./notify";
 import { monitorSessionClosed } from "./monitor";
 import { loadRollouts, rolloutUpdated } from "./rancher";
+import { refreshLogs } from "./logs";
 import { loadReleaseRuns, releaseUpdated } from "./release";
 import { loadRound, roundUpdated } from "./round";
 import { focusedPane, get, patchPane, say, serverOf, set, tr, type Pane, type PaneStatus, type Tab } from "./store";
@@ -392,6 +393,9 @@ export function handleEvent(event: AppEvent): void {
       return;
     case "round.updated":
       roundUpdated(event.payload);
+      return;
+    case "logs.updated":
+      void refreshLogs();
       return;
     case "note.unsent":
       noteUnsent(event.payload.id, event.payload.unsent);

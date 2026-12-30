@@ -6,6 +6,7 @@ import { fontsLoaded, terminalFont } from "../lib/fonts";
 import { loadAutomation } from "./automation";
 import { attempt } from "./errors";
 import { startMonitoring } from "./monitor";
+import { loadLogSets } from "./logs";
 import { loadNotes } from "./notify";
 import { loadRanchers } from "./rancher";
 import { loadReleases } from "./release";
@@ -107,6 +108,7 @@ export async function start(): Promise<void> {
   saveTabsOnChange();
   void loadActivity();
   void checkVault();
+  void attempt(loadLogSets);
   void attempt(loadNotes);
   void attempt(loadAutomation);
   void attempt(loadRanchers);

@@ -9,6 +9,7 @@ pub mod ids;
 pub mod image;
 pub mod import;
 pub mod login;
+pub mod logs;
 pub mod monitoring;
 pub mod notify;
 pub mod on_connect;

@@ -59,4 +59,6 @@ id_types!(
     SavedLoginId,
     NoteId,
     ChatId,
+    LogSourceId,
+    LogSetId,
 );
