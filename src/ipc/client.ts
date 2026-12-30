@@ -99,6 +99,9 @@ function outputChannel(receive: Output): Channel<ArrayBuffer | number[]> {
   return new Channel((data) => receive(new Uint8Array(data)));
 }
 
+/** What the pointer does over the maximize button, on Windows. */
+export type MaximizeState = "idle" | "hover" | "down";
+
 export const ipc = {
   loadCatalog: () => invoke<Catalog>("catalog_load"),
   createServer: (input: ServerInput, secret: SecretUpdate) =>
@@ -313,6 +316,11 @@ export const ipc = {
   hasUpdate: () => invoke<boolean>("update_check"),
   openUpdate: () => invoke<void>("update_open"),
   restart: () => invoke<void>("app_restart"),
+
+  /** In device pixels. */
+  placeMaximizeButton: (area: { x: number; y: number; width: number; height: number }) => invoke<void>("title_button_area", { area }),
+  onMaximizeButton: (handle: (state: MaximizeState) => void) =>
+    listen<MaximizeState>("maximize-button", ({ payload }) => handle(payload)),
 
   onEvent: (handle: (event: AppEvent) => void) => listen<AppEvent>("app-event", (event) => handle(event.payload)),
 };

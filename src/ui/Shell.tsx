@@ -44,7 +44,7 @@ export function TopBar() {
     active.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [state.activeTab, tabs.length]);
   return (
-    <header className="top">
+    <header className="top" data-moves-window>
       <div className="brand">
         <svg width="24" height="24" viewBox="44 44 168 168" aria-hidden="true">
           <path d="M60 196V60h36l56 86v50h-14L96 131v65z" fill="var(--acc)" />

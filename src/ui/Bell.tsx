@@ -56,7 +56,7 @@ function BellCard() {
   const label = t("การแจ้งเตือน", "Notifications");
   const settings = t("ตั้งค่าแจ้งเตือน", "Notification settings");
   return (
-    <div className="blp" role="region" aria-label={label}>
+    <div className="blp" role="region" aria-label={label} data-stays>
       <div className="row" style={{ padding: "12px 10px 8px 16px" }}>
         <h2 className="grow">{label}</h2>
         {notes.length > 0 && (

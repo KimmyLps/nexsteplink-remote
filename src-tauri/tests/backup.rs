@@ -15,7 +15,7 @@ use nex_remote_lib::{
     error::ErrorCode,
 };
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use support::*;
 
 const PASSPHRASE: &str = "one two three four";
@@ -78,7 +78,7 @@ async fn old_computer() -> (TestApp, PathBuf) {
     (app, path)
 }
 
-async fn export(app: &TestApp, path: &PathBuf, with_secrets: bool) {
+async fn export(app: &TestApp, path: &Path, with_secrets: bool) {
     let sections = BackupSection::ALL;
     let passphrase = secret(PASSPHRASE);
     app.state

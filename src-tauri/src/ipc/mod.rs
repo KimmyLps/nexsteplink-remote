@@ -14,6 +14,7 @@ mod rancher;
 mod releases;
 mod sync;
 mod terminal;
+mod title_bar;
 mod tunnels;
 mod updates;
 
@@ -189,6 +190,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         notify::chat_places,
         updates::update_check,
         updates::update_open,
+        title_bar::title_button_area,
     ]
 }
 

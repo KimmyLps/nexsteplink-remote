@@ -39,6 +39,10 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            #[cfg(windows)]
+            if let tauri::WindowEvent::Focused(is_focused) = event {
+                memory::on_focus(window, *is_focused);
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
                 let core = app.state::<Arc<AppState>>();
@@ -107,6 +111,18 @@ fn open_window(app: &App, core: Arc<AppState>) -> tauri::Result<()> {
     tauri::async_runtime::spawn(async move { tunnels.start_with_app().await });
     app.manage(core);
     let mut window = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
+    // The page's top bar is the title bar. macOS keeps its own buttons, at the left of that bar.
+    #[cfg(target_os = "macos")]
+    {
+        window = window
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .traffic_light_position(tauri::LogicalPosition::new(14.0, 16.0))
+            .hidden_title(true);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        window = window.decorations(false);
+    }
     if let Some(folder) = package_data_dir() {
         window = window.data_directory(folder.join("webview"));
     }
@@ -172,5 +188,61 @@ fn show_window(app: &AppHandle<Wry>) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.set_focus();
+    }
+}
+
+/// Lets the page's engine hand back memory it only keeps to be quick, while nobody looks at the window. The
+/// page keeps running, so sessions, releases and notifications go on.
+#[cfg(windows)]
+mod memory {
+    use std::{
+        sync::atomic::{AtomicU64, Ordering::Relaxed},
+        time::Duration,
+    };
+    use tauri::{Manager, WebviewWindow, Window, Wry};
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, ICoreWebView2_19,
+    };
+    use windows::core::Interface;
+
+    const AWAY: Duration = Duration::from_secs(60);
+    /// Counts changes of focus, so an old wait knows it is out of date.
+    static CHANGES: AtomicU64 = AtomicU64::new(0);
+
+    pub fn on_focus(window: &Window<Wry>, is_focused: bool) {
+        let change = CHANGES.fetch_add(1, Relaxed) + 1;
+        let Some(window) = window.app_handle().get_webview_window(window.label()) else {
+            return;
+        };
+        if is_focused {
+            return aim(&window, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+        }
+        tauri::async_runtime::spawn(async move {
+            // The focus goes before the window counts as minimised.
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if !window.is_minimized().unwrap_or(false) {
+                tokio::time::sleep(AWAY).await;
+            }
+            if CHANGES.load(Relaxed) == change {
+                aim(&window, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+            }
+        });
+    }
+
+    fn aim(window: &WebviewWindow<Wry>, level: COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL) {
+        let _ = window.with_webview(move |webview| {
+            // SAFETY: Tauri runs this on the thread that owns the live webview.
+            let result = unsafe {
+                webview
+                    .controller()
+                    .CoreWebView2()
+                    .and_then(|view| view.cast::<ICoreWebView2_19>())
+                    .and_then(|view| view.SetMemoryUsageTargetLevel(level))
+            };
+            if let Err(error) = result {
+                tracing::debug!(%error, "this webview has no memory level");
+            }
+        });
     }
 }

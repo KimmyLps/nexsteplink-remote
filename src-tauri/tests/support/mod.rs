@@ -82,11 +82,13 @@ impl CredentialStore for FakeVault {
     }
 }
 
+type OnPress = Box<dyn Fn() + Send + Sync>;
+
 /// Remembers what the operating system was asked to show.
 #[derive(Default)]
 pub struct FakeNotices {
     pub is_here: AtomicBool,
-    pub shown: Mutex<Vec<(String, Box<dyn Fn() + Send + Sync>)>>,
+    pub shown: Mutex<Vec<(String, OnPress)>>,
 }
 
 impl DesktopNotices for FakeNotices {

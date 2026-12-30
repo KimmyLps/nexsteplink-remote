@@ -20,6 +20,7 @@ import { Sidebar, StatusBar, TopBar } from "./Shell";
 import { SnippetsPage } from "./SnippetsPage";
 import { SyncPage } from "./SyncPage";
 import { TunnelsPage } from "./TunnelsPage";
+import { WINDOW_CLASS, WindowButtons } from "./WindowButtons";
 import { Workspace } from "./Workspace";
 
 /** Handles the shortcuts that work everywhere, terminals included. */
@@ -76,7 +77,7 @@ export function App() {
 
   return (
     <div
-      className={`nx ${light ? "light" : ""} ${appearance.density === "compact" ? "compact" : ""} ${appearance.font === "developer" ? "devfont" : ""}`}
+      className={`nx ${WINDOW_CLASS} ${light ? "light" : ""} ${appearance.density === "compact" ? "compact" : ""} ${appearance.font === "developer" ? "devfont" : ""}`}
       style={{ "--m": codeFont(terminal.fontFamily) } as CSSProperties}
     >
       <TopBar />
@@ -103,6 +104,7 @@ export function App() {
       <StatusBar light={light} />
       <Palette light={light} />
       <Dialogs />
+      <WindowButtons />
       {toast && (
         <div className="toast row" role="status">
           <span>{toast.text}</span>

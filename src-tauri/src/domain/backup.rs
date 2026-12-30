@@ -663,6 +663,7 @@ impl Joining<'_> {
     }
 
     /// For items that are saved whole, one by one.
+    #[allow(clippy::too_many_arguments)]
     fn join<T: Clone, I: ToString + PartialEq>(
         &mut self,
         section: BackupSection,
@@ -985,7 +986,7 @@ pub fn merge(
         found.filter(|one| !one.commands.is_empty())
     };
     let is_same_server = |a: &ServerProfile, b: &ServerProfile| {
-        server_changes(a, b, &server_name).is_empty()
+        server_changes(a, b, server_name).is_empty()
             && a.connect_timeout == b.connect_timeout
             && a.keepalive_interval == b.keepalive_interval
             && a.terminal_type == b.terminal_type
@@ -999,7 +1000,7 @@ pub fn merge(
             commands_of(&here.on_connect, mine.id),
             commands_of(&holds.on_connect, mine.id),
         );
-        let mut changes = Changes(server_changes(&mine, &theirs, &server_name));
+        let mut changes = Changes(server_changes(&mine, &theirs, server_name));
         let lines = |one: &Option<OnConnect>| {
             one.as_ref()
                 .map_or_else(String::new, |one| one.commands.join("\n"))
@@ -1567,7 +1568,7 @@ mod tests {
         let merge = join(&file, &here, &[(mine.id, BackupChoice::File)]);
         assert_eq!(merge.save.servers[0].id, mine.id);
         assert_eq!(merge.save.servers[0].hostname, "10.0.0.19");
-        assert_eq!(merge.before.servers, [mine.clone()]);
+        assert_eq!(merge.before.servers, std::slice::from_ref(&mine));
         let merge = join(&file, &here, &[(mine.id, BackupChoice::Both)]);
         assert_eq!(merge.save.servers[0].name, "web 2");
         assert_eq!(merge.added.servers, [merge.save.servers[0].id]);

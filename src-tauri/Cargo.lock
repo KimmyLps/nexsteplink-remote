@@ -3227,6 +3227,7 @@ dependencies = [
  "ts-rs",
  "ttf-parser",
  "uuid",
+ "webview2-com",
  "windows",
  "windows-collections",
  "windows-future",

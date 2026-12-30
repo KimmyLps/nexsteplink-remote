@@ -349,3 +349,15 @@ html,body,#root{height:100%}
 .btg{display:flex;gap:3px}.bts{flex:1;height:7px;border-radius:2px;background:var(--line)}.bts.dn{background:var(--ok)}.bts.nw{background:repeating-linear-gradient(90deg,var(--acc) 0 7px,transparent 7px 11px);background-size:11px 7px;animation:flow .9s linear infinite}.bts.st{background:var(--c-y)}.bts.bd{background:var(--err)}
 @container (max-width:720px){.btl li{grid-template-columns:14px 12px minmax(0,1fr) auto}.btl li>:nth-child(4),.btl li>:nth-child(6){grid-column:3}.btl li>:nth-child(5){grid-column:3/-1}.btl li>:nth-child(7){grid-column:4;grid-row:1}}
 @media (prefers-reduced-motion:reduce){.bts.nw,.wnt,.blp{animation:none}}
+/* our own title bar */
+.ovd{position:absolute;inset:0 0 auto;height:46px}
+.wb{position:absolute;top:0;right:0;z-index:50;display:flex;height:45px}
+.nx .wb button{width:46px;height:100%;display:flex;align-items:center;justify-content:center;border-radius:0;color:var(--mut)}
+.nx.win .wb button,.nx.lin .wb button{transition:none}
+.nx .wb button:hover,.nx .wb .hover{background:var(--raise);color:var(--ink)}
+.nx .wb button:active,.nx .wb .down{background:var(--line);color:var(--ink)}
+.nx .wb .cl:hover{background:#C42B1C;color:#fff}.nx .wb .cl:active{background:#A12318;color:#fff}
+.nx.win .top,.nx.lin .top{padding-right:148px}
+.nx.mac .brand{padding-left:84px;width:auto;min-width:232px}
+.nx.lin::after{content:"";position:absolute;inset:0;border:1px solid var(--line);pointer-events:none;z-index:60}
+@media (max-width:860px){.nx.mac .brand{min-width:0}}
