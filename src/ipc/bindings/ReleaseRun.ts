@@ -2,12 +2,14 @@
 import type { AppError } from "./AppError";
 import type { Change } from "./Change";
 import type { Code } from "./Code";
+import type { FallenPod } from "./FallenPod";
 import type { LoginQuestion } from "./LoginQuestion";
 import type { ReleaseAppId } from "./ReleaseAppId";
 import type { RunId } from "./RunId";
 import type { RunState } from "./RunState";
 import type { StepRun } from "./StepRun";
 import type { TrackId } from "./TrackId";
+import type { Watch } from "./Watch";
 
 export type ReleaseRun = { id: RunId, appId: ReleaseAppId, trackId: TrackId, state: RunState, 
 /**
@@ -33,4 +35,12 @@ isGoingBack: boolean,
 /**
  * What the command that runs now waits for.
  */
-question: LoginQuestion | null, error: AppError | null, };
+question: LoginQuestion | null, 
+/**
+ * Set while new pods are watched, and when one of them kept falling over.
+ */
+watch: Watch | null, 
+/**
+ * The pod that shows what went wrong.
+ */
+fallen: FallenPod | null, error: AppError | null, };

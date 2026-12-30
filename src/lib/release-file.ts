@@ -162,7 +162,7 @@ export function acceptedInput({ file, old, serverId, servers, targets }: Review)
               return { ...own, serverId: server ? (servers[server] ?? null) : null };
             }
             case "deploy":
-              return { ...step, targets: step.targets.flatMap((target) => targets[sharedKey(target)] ?? []) };
+              return { ...step, watch: step.watch ?? null, targets: step.targets.flatMap((target) => targets[sharedKey(target)] ?? []) };
             default:
               return step;
           }

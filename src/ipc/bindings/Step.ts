@@ -15,4 +15,9 @@ auto: boolean,
 /**
  * Set when this step doesn't use the image of the step before.
  */
-image: StepImage | null, };
+image: StepImage | null, 
+/**
+ * How many minutes the new pods are watched. 0 turns it off, and missing leaves it to
+ * the environment.
+ */
+watch: number | null, };

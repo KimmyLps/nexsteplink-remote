@@ -108,6 +108,7 @@
     "allow-release-connect",
     "allow-release-start",
     "allow-release-proceed",
+    "allow-release-go-on",
     "allow-release-stop",
     "allow-release-retry",
     "allow-release-close",

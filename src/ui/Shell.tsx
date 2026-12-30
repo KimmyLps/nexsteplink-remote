@@ -209,10 +209,12 @@ function ReleaseStatus() {
   let text = t(`กำลังออก ${tag ?? ""}`, `releasing ${tag ?? ""}`);
   if (run.question) text = t("รอคุณตอบ", "waiting for your answer");
   else if (isWaiting) text = t("รอคุณกดไปต่อ", "waiting for you");
+  else if (state === "unwell") text = t("pod ล้ม", "a pod fell over");
+  else if (state === "watching") text = t(`เฝ้าดู ${tag ?? ""}`, `watching ${tag ?? ""}`);
   else if (state === "failed") text = t("หยุดอยู่", "stopped");
   else if (state === "goingBack") text = t("กำลังย้อนกลับ", "going back");
   return (
-    <button className={`row ${isWaiting || state === "failed" ? "y" : ""}`} onClick={() => openRelease(run.trackId)}>
+    <button className={`row ${isWaiting || state === "failed" || state === "unwell" ? "y" : ""}`} onClick={() => openRelease(run.trackId)}>
       <Ship size={14} />
       {trackLabel(app, found)}: {text}
     </button>

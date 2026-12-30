@@ -24,6 +24,7 @@ import {
   closeRelease,
   editSetup,
   findTrack,
+  goOnRelease,
   isLive,
   loadHistory,
   openRelease,
@@ -43,6 +44,7 @@ import { Empty, IconButton } from "./parts";
 import { ReleaseEditor } from "./ReleaseEditor";
 import { LoginBox, PasswordForm, TypeAnswer } from "./ReleaseLogin";
 import { ReleaseReview } from "./ReleaseReview";
+import { FallenPodBox, WatchBox } from "./ReleaseWatch";
 import { MarkTape, RolloutPods, rolloutProblem } from "./Rollout";
 
 const addSetup = () => set({ dialog: { kind: "newRelease", from: "templates" } });
@@ -124,7 +126,7 @@ function endMark(state: State, track: Track): Environment | null | undefined {
 function mainTrack(state: State, { tracks }: ReleaseApp): Track {
   const busy = tracks.find(({ id }) => {
     const run = state.releaseRuns[id];
-    return run && (isLive(run.state) || run.state === "failed");
+    return run && (isLive(run.state) || run.state === "failed" || run.state === "unwell");
   });
   const production = tracks.find((track) => {
     const mark = endMark(state, track);
@@ -148,6 +150,10 @@ function look(state: State, track: Track): { word: string; led: string; isRunnin
     case "waiting":
     case "moved":
       return at(tr("รอคุณ", "Needs you"), "ask");
+    case "watching":
+      return at(tr("เฝ้าดูอยู่", "Watching"), "busy");
+    case "unwell":
+      return at(tr("pod ล้ม", "Pod fell over"), "fail");
     case "failed":
       return at(tr("หยุดอยู่", "Stopped"), "fail");
     case "done":
@@ -270,6 +276,7 @@ function phaseOf(run: ReleaseRun | undefined, index: number): Phase {
   switch (run.state) {
     case "running":
     case "deploying":
+    case "watching":
       return "nw";
     case "waiting":
     case "moved":
@@ -508,6 +515,8 @@ function RunSummary({ track, run }: { track: Track; run: ReleaseRun }) {
     running: t(`กำลังออก ${tag}`, `Releasing ${tag}`),
     deploying: t(`กำลังเปลี่ยนเป็น ${tag}`, `Changing to ${tag}`),
     waiting: t("รอคุณกดไปต่อ", "Waiting for you"),
+    watching: t(`${tag} ขึ้นแล้ว กำลังเฝ้าดู`, `${tag} is up and being watched`),
+    unwell: t(`${tag} ขึ้นแล้ว แต่ pod ล้ม`, `${tag} is up, but a pod keeps falling over`),
     moved: t("หยุดไว้ก่อนเปลี่ยน Rancher", "Stopped before changing Rancher"),
     failed: isGoingBack ? t("ย้อนกลับไม่สำเร็จ", "Going back did not work out") : t(`หยุดอยู่ที่ ${at}`, `Stopped at: ${at}`),
     stopped: changes.length ? t("หยุดแล้ว", "Stopped") : t("หยุดแล้ว Rancher ยังไม่ถูกเปลี่ยน", "Stopped. Nothing has changed in Rancher"),
@@ -516,7 +525,7 @@ function RunSummary({ track, run }: { track: Track; run: ReleaseRun }) {
     wentBack: t(`กลับมาใช้ ${now} แล้ว`, `Back on ${now}`),
   }[state];
   const isAsking = run.question !== null;
-  const look = { running: "", deploying: "", goingBack: "", wentBack: "", stopped: "", waiting: "ask", moved: "moved", failed: "fail", done: "done" }[state];
+  const look = { running: "", deploying: "", goingBack: "", wentBack: "", stopped: "", watching: "", unwell: "fail", waiting: "ask", moved: "moved", failed: "fail", done: "done" }[state];
   const canGoBack = changes.length > 0 && !["deploying", "goingBack", "wentBack", "running"].includes(state);
   const versions = versionsOf(changes.map(({ from }) => from));
   const goBack = async () => {
@@ -527,6 +536,7 @@ function RunSummary({ track, run }: { track: Track; run: ReleaseRun }) {
   return (
     <div className={`rsum ${isAsking ? "ask" : look}`} role="status">
       <h2 className="grow">{isAsking ? t("รอคุณตอบ", "Waiting for your answer") : title}</h2>
+      {state === "done" && <WatchedNote run={run} />}
       {state === "running" && (
         <button className="btn" onClick={() => stopRelease(track.id)}>
           <Square size={14} />
@@ -539,7 +549,7 @@ function RunSummary({ track, run }: { track: Track; run: ReleaseRun }) {
         </button>
       )}
       {canGoBack && (
-        <button className={`btn ${state === "failed" ? "pri" : ""}`} disabled={isChecking} onClick={() => void goBack()}>
+        <button className={`btn ${state === "failed" || state === "unwell" ? "pri" : ""}`} disabled={isChecking} onClick={() => void goBack()}>
           {t(`กลับไป ${versions}`, `Go back to ${versions}`)}
         </button>
       )}
@@ -550,6 +560,17 @@ function RunSummary({ track, run }: { track: Track; run: ReleaseRun }) {
       )}
     </div>
   );
+}
+
+/** How the new pods did. Says nothing when nobody looked. */
+function WatchedNote({ run }: { run: ReleaseRun }) {
+  const t = useText();
+  const results = run.steps.flatMap(({ watched }) => watched ?? []);
+  const times = results.reduce((sum, result) => sum + (result.kind === "restarted" ? result.times : 0), 0);
+  if (times) return <span className="y">{t(`pod เริ่มใหม่ ${times} ครั้ง`, `Pods restarted ${times === 1 ? "once" : `${times} times`}`)}</span>;
+  if (!results.length) return null;
+  if (results.some(({ kind }) => kind === "unfinished")) return <span className="mut">{t("เฝ้าดูไม่ครบเวลา", "Not watched to the end")}</span>;
+  return <span className="mut">{t("ทุก pod ปกติ", "Every pod is healthy")}</span>;
 }
 
 function duration(ms: number): string {
@@ -674,7 +695,19 @@ function StepRow(props: StepsProps & { step: Step; index: number; isOpen: boolea
             <StopHere trackId={track.id} />
           </div>
         )}
+        {isCurrent && isDeploy && run.watch && <WatchBox run={run} watch={run.watch} />}
+        {isCurrent && isDeploy && run.state === "unwell" && (
+          <div className="col" style={{ gap: 10 }}>
+            {run.fallen && <FallenPodBox key={run.fallen.pod} run={run} pod={run.fallen} />}
+            <div className="row">
+              <button className="btn" onClick={() => goOnRelease(track.id)}>
+                {t("เฝ้าดูต่อ", "Keep watching")}
+              </button>
+            </div>
+          </div>
+        )}
         {isCurrent && run.state === "failed" && !run.isGoingBack && <Failure {...props} run={run} />}
+        {isCurrent && run.state === "failed" && !run.isGoingBack && run.fallen && <FallenPodBox key={run.fallen.pod} run={run} pod={run.fallen} />}
         {run?.isGoingBack && run.state === "failed" && index === Math.min(run.step, track.steps.length - 1) && (
           <p role="alert">{goingBackProblem(state, run)}</p>
         )}

@@ -4,17 +4,19 @@ use super::{
     ids::{ReleaseAppId, ReleaseId, RunId, ServerId, TrackId},
     image::{image_name, image_tag},
     login::{LoginQuestion, RunAs},
-    rancher::{WorkloadKey, is_resource_name},
+    rancher::{Pod, PodEnd, WorkloadKey, is_resource_name},
     required_text, text_enum,
 };
 use crate::error::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use ts_rs::TS;
 
 const MAX_TRACKS: usize = 10;
 const MAX_STEPS: usize = 40;
 const MAX_TARGETS: usize = 20;
 const MAX_COMMAND: usize = 4000;
+const MAX_WATCH: u32 = 60;
 
 text_enum!(TagRule {
     // The number after the one that runs now.
@@ -95,7 +97,16 @@ pub enum Step {
         auto: bool,
         /// Set when this step doesn't use the image of the step before.
         image: Option<StepImage>,
+        /// How many minutes the new pods are watched. 0 turns it off, and missing leaves it to
+        /// the environment.
+        #[serde(default)]
+        watch: Option<u32>,
     },
+}
+
+/// How long new pods are watched when the step doesn't say.
+pub fn usual_watch(is_production: bool) -> u32 {
+    if is_production { 5 } else { 2 }
 }
 
 /// Whose code a release is compared with after the pull.
@@ -254,7 +265,11 @@ impl Step {
                 targets,
                 auto,
                 image,
+                watch,
             } => {
+                if watch.is_some_and(|minutes| minutes > MAX_WATCH) {
+                    return Err(AppError::validation("Watch for up to 60 minutes."));
+                }
                 if targets.is_empty() || targets.len() > MAX_TARGETS {
                     return Err(AppError::validation("Choose a workload."));
                 }
@@ -290,6 +305,7 @@ impl Step {
                     targets: checked,
                     auto,
                     image,
+                    watch,
                 }
             }
         })
@@ -648,6 +664,10 @@ pub enum RunState {
     Running,
     /// Rancher is replacing pods.
     Deploying,
+    /// The new version is up, and its pods are watched for a while.
+    Watching,
+    /// A new pod kept falling over. The user decides.
+    Unwell,
     /// The user has to say yes.
     Waiting,
     /// Someone else changed a workload since the run began.
@@ -662,7 +682,7 @@ pub enum RunState {
 impl RunState {
     /// Something happens, or is about to, so the setup must not change.
     pub fn is_live(self) -> bool {
-        self.is_busy() || matches!(self, Self::Waiting | Self::Moved)
+        self.is_busy() || matches!(self, Self::Waiting | Self::Moved | Self::Watching)
     }
 
     pub fn is_busy(self) -> bool {
@@ -682,6 +702,129 @@ pub struct StepRun {
     /// How much output there is to ask for.
     #[ts(type = "number")]
     pub output_bytes: u64,
+    /// What watching the new pods found. Missing when nobody watched.
+    pub watched: Option<Watched>,
+}
+
+/// How the new pods did while they were watched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export)]
+pub enum Watched {
+    Healthy,
+    Restarted {
+        times: u32,
+    },
+    /// Rancher stopped answering, someone changed the workload, or the user had seen enough.
+    Unfinished,
+}
+
+/// One new pod while it is watched.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct WatchedPod {
+    pub workload: WorkloadKey,
+    pub name: String,
+    pub is_ready: bool,
+    /// When it was first seen, and when it fell over, in milliseconds since the watch began.
+    #[ts(type = "number")]
+    pub since: i64,
+    #[ts(type = "number[]")]
+    pub falls: Vec<i64>,
+}
+
+/// The pod that a run stopped for.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FallenPod {
+    pub workload: WorkloadKey,
+    pub pod: String,
+    pub container: String,
+    /// Whether it ran before, so that there is a log of the run that ended.
+    pub has_previous: bool,
+    pub end: Option<PodEnd>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Watch {
+    /// How long it has been going on, and how long it goes on, in milliseconds.
+    #[ts(type = "number")]
+    pub elapsed: i64,
+    #[ts(type = "number")]
+    pub total: i64,
+    pub pods: Vec<WatchedPod>,
+    /// The user has seen the trouble and wants to go on watching.
+    pub is_accepted: bool,
+}
+
+/// Falling over once may be bad luck.
+const MOST_FALLS: usize = 1;
+
+impl Watch {
+    pub fn new(total: i64) -> Self {
+        Self {
+            elapsed: 0,
+            total,
+            pods: Vec::new(),
+            is_accepted: false,
+        }
+    }
+
+    /// Takes in how the new pods of one workload are now. `before` holds the restarts that were
+    /// counted already.
+    pub fn see(&mut self, key: &WorkloadKey, pods: &[Pod], before: &mut HashMap<String, u32>) {
+        let at = self.elapsed;
+        for pod in pods.iter().filter(|pod| pod.is_new) {
+            let known = before.insert(pod.name.clone(), pod.restarts);
+            let is_same = |one: &WatchedPod| one.workload == *key && one.name == pod.name;
+            let index = self.pods.iter().position(is_same).unwrap_or_else(|| {
+                self.pods.push(WatchedPod {
+                    workload: key.clone(),
+                    name: pod.name.clone(),
+                    is_ready: pod.is_ready,
+                    since: at,
+                    falls: Vec::new(),
+                });
+                self.pods.len() - 1
+            });
+            let watched = &mut self.pods[index];
+            watched.is_ready = pod.is_ready;
+            // A pod that is new since the last look has fallen as often as it says.
+            let is_first_look = at == 0 && known.is_none();
+            let base = known.unwrap_or(if is_first_look { pod.restarts } else { 0 });
+            for _ in 0..pod.restarts.saturating_sub(base).min(20) {
+                watched.falls.push(at);
+            }
+        }
+    }
+
+    pub fn falls(&self) -> u32 {
+        self.pods.iter().map(|pod| pod.falls.len() as u32).sum()
+    }
+
+    /// A pod that needs the user to look at it.
+    pub fn trouble(&self) -> Option<&WatchedPod> {
+        if self.is_accepted {
+            return None;
+        }
+        self.pods.iter().find(|pod| pod.falls.len() > MOST_FALLS)
+    }
+
+    pub fn result(&self) -> Watched {
+        match self.falls() {
+            0 if self.pods.iter().all(|pod| pod.is_ready) => Watched::Healthy,
+            0 => Watched::Unfinished,
+            times => Watched::Restarted { times },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -706,6 +849,10 @@ pub struct ReleaseRun {
     pub is_going_back: bool,
     /// What the command that runs now waits for.
     pub question: Option<LoginQuestion>,
+    /// Set while new pods are watched, and when one of them kept falling over.
+    pub watch: Option<Watch>,
+    /// The pod that shows what went wrong.
+    pub fallen: Option<FallenPod>,
     pub error: Option<AppError>,
 }
 
@@ -814,6 +961,7 @@ pub(crate) mod tests {
             targets: vec![target("shop")],
             auto: false,
             image,
+            watch: None,
         }
     }
 
@@ -858,11 +1006,13 @@ pub(crate) mod tests {
                 targets: vec![],
                 auto: true,
                 image: None,
+                watch: None,
             }],
             vec![Step::Deploy {
                 targets: vec![target("a"), target("a")],
                 auto: true,
                 image: None,
+                watch: None,
             }],
             vec![Step::Command {
                 name: None,

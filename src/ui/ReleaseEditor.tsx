@@ -23,6 +23,8 @@ import {
   type DraftStep,
   type DraftTrack,
   type ReleaseDraft,
+  usualWatch,
+  WATCH_CHOICES,
 } from "../lib/release";
 import { clusterName, findWorkload, isProduction, markOf } from "../state/rancher";
 import { deleteSetup, exportSetup, saveDraft } from "../state/release";
@@ -445,13 +447,14 @@ function runs(state: State, target: DeployTarget): string | undefined {
 function DeployFields({ track, step, index }: { track: DraftTrack; step: DraftDeploy; index: number }) {
   const t = useText();
   const state = useStore();
-  const { targets, image, how, command, auto } = step;
+  const { targets, image, how, command, auto, watch } = step;
   const name = imageAt(track, index);
   const before = imageAt(track, index - 1);
   const isNew = changesImage(track, index);
   const odd = name ? targets.find((target) => target.container !== "" && ![undefined, name].includes(runs(state, target))) : undefined;
   const oddImage = odd && runs(state, odd);
   const asksAlways = targets.some(({ workload }) => isProduction(markOf(state, workload)));
+  const minutes = watch ?? usualWatch(asksAlways);
   const make = isNew ? imageCommands(track, index, exampleTag(track.tagRule)) : "";
   const useRunning = () => {
     if (!oddImage) return;
@@ -557,6 +560,22 @@ function DeployFields({ track, step, index }: { track: DraftTrack; step: DraftDe
           {t("ทำต่อเลยโดยไม่ต้องถาม", "Go ahead without asking")}
         </label>
       )}
+      <label className="fld" style={{ maxWidth: 420 }}>
+        {t("เฝ้าดูหลัง pod พร้อมครบ", "Keep watching once the pods are ready")}
+        <select className="inp" value={minutes} onChange={(event) => changeStep(index, { watch: Number(event.target.value) })}>
+          {[...new Set([...WATCH_CHOICES, minutes])].sort((a, b) => a - b).map((choice) => (
+            <option key={choice} value={choice}>
+              {choice === 0 ? t("ไม่เฝ้าดู", "Do not watch") : t(`${choice} นาที`, choice === 1 ? "1 minute" : `${choice} minutes`)}
+            </option>
+          ))}
+        </select>
+        <span className="mut" style={{ fontWeight: 400 }}>
+          {t(
+            "ถ้ามี pod เริ่มใหม่ตั้งแต่ 2 ครั้ง โปรแกรมจะเปิด log ให้ดู และให้คุณเลือกว่าจะกลับไปเวอร์ชันเดิมหรือไม่",
+            "If a pod restarts twice, the app shows its log and lets you choose whether to go back.",
+          )}
+        </span>
+      </label>
     </>
   );
 }

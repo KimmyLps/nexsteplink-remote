@@ -14,7 +14,7 @@ use crate::{
             library::LibraryService,
             local_files::LocalFileService,
             rancher::{Pace, RancherService},
-            releases::ReleaseService,
+            releases::{ReleaseService, WatchPace},
             sessions::SessionService,
             sync::SyncService,
             transfers::TransferService,
@@ -136,6 +136,10 @@ impl AppState {
             rancher.clone(),
             events.clone(),
             lifecycle.clone(),
+            WatchPace {
+                poll: config.watch_poll,
+                minute: config.watch_minute,
+            },
         );
         let sessions = SessionService::new(
             connections.clone(),

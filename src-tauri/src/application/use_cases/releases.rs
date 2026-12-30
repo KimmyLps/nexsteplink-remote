@@ -3,7 +3,7 @@
 use super::{
     connections::{ConnectionService, ManagedConnection, OpenRequest, lock},
     credentials::CredentialService,
-    rancher::RancherService,
+    rancher::{MAX_FAILED_READS, RancherService},
     remote_run::{self, NO_FOLDER, Order, Talk, Work, quoted},
 };
 use crate::{
@@ -16,7 +16,7 @@ use crate::{
         image::{self, ImageRef, Part, image_tag},
         login::*,
         now_ms,
-        rancher::{Rollout, RolloutKind, RolloutState},
+        rancher::{Rollout, RolloutKind, RolloutState, WorkloadKey},
         release::*,
         release_file::{MAX_FILE, SharedApp},
         secret::Secret,
@@ -34,7 +34,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    sync::{mpsc, watch},
+    sync::{Notify, mpsc, watch},
     time::Instant,
 };
 use tokio_util::sync::CancellationToken;
@@ -211,6 +211,10 @@ struct Run {
     /// Deploy steps whose own image is ready.
     prepared: HashSet<usize>,
     release: Option<Release>,
+    /// Restarts of the new pods that were counted already.
+    restarts: HashMap<String, u32>,
+    /// Ends the watching early.
+    enough: Arc<Notify>,
     /// Kept while the run goes on, so nobody has to sign in twice.
     connections: Vec<Arc<ManagedConnection>>,
     cancel: CancellationToken,
@@ -470,6 +474,12 @@ enum Next {
 /// The user's yes to one deploy, with what they saw running.
 type Seen = Vec<String>;
 
+#[derive(Clone, Copy)]
+pub struct WatchPace {
+    pub poll: Duration,
+    pub minute: Duration,
+}
+
 pub struct ReleaseService {
     repository: Arc<dyn ReleaseRepository>,
     servers: Arc<dyn ServerRepository>,
@@ -478,6 +488,9 @@ pub struct ReleaseService {
     rancher: Arc<RancherService>,
     events: Arc<dyn EventBus>,
     lifecycle: Lifecycle,
+    pace: WatchPace,
+    /// Goes up with every change to a run, for a round that waits for one.
+    turns: watch::Sender<u64>,
     /// At most one for each environment of an app.
     runs: Mutex<HashMap<TrackId, Run>>,
     /// Sign-ins made for a run that is about to start.
@@ -522,6 +535,7 @@ impl ReleaseService {
         rancher: Arc<RancherService>,
         events: Arc<dyn EventBus>,
         lifecycle: Lifecycle,
+        pace: WatchPace,
     ) -> Arc<Self> {
         Arc::new(Self {
             repository,
@@ -531,6 +545,8 @@ impl ReleaseService {
             rancher,
             events,
             lifecycle,
+            pace,
+            turns: watch::Sender::new(0),
             runs: Mutex::default(),
             held: Mutex::default(),
         })
@@ -949,6 +965,7 @@ impl ReleaseService {
     fn tell(&self, view: ReleaseRun) {
         self.events
             .publish(EventBody::ReleaseUpdated(Box::new(view)));
+        self.turns.send_modify(|turn| *turn += 1);
     }
 
     /// Two runs in one folder would build each other's code.
@@ -1024,6 +1041,8 @@ impl ReleaseService {
                 changes: Vec::new(),
                 is_going_back: false,
                 question: None,
+                watch: None,
+                fallen: None,
                 error: None,
             },
             server_id: app.server_id,
@@ -1038,6 +1057,8 @@ impl ReleaseService {
             checked: HashSet::new(),
             prepared: HashSet::new(),
             release: None,
+            restarts: HashMap::new(),
+            enough: Arc::default(),
             connections,
             cancel: self.lifecycle.child_token(),
             track,
@@ -1164,6 +1185,8 @@ impl ReleaseService {
             run.asked_for.clear();
             run.cancel = self.lifecycle.child_token();
             run.view.state = RunState::Running;
+            run.view.watch = None;
+            run.view.fallen = None;
             run.view.error = None;
             (run.cancel.clone(), run.view.clone())
         };
@@ -1273,9 +1296,21 @@ impl ReleaseService {
                     return Ok(Next::Wait);
                 }
             }
-            Step::Deploy { targets, auto, .. } => {
-                self.prepare(id, cancel, at).await?;
-                return self.deploy(id, cancel, at, targets, auto, seen).await;
+            Step::Deploy {
+                targets,
+                auto,
+                watch,
+                ..
+            } => {
+                // Already up when the user wants to go on watching.
+                if self.read(id, cancel, |run| run.view.watch.is_none())? {
+                    self.prepare(id, cancel, at).await?;
+                    let next = self.deploy(id, cancel, at, targets.clone(), auto, seen);
+                    if matches!(next.await?, Next::Wait) {
+                        return Ok(Next::Wait);
+                    }
+                }
+                return self.watch(id, cancel, at, &targets, watch).await;
             }
         }
         Ok(Next::Go)
@@ -1832,11 +1867,164 @@ impl ReleaseService {
             return Err(error);
         }
         if let Some(rollout) = failed {
+            let container = rollout.container.as_deref();
+            let fallen = self.fallen(&rollout.workload, container).await;
+            self.with(id, cancel, |run| run.view.fallen = fallen)?;
             return Err(AppError::new(
                 ErrorCode::ReleaseRolloutFailed,
                 format!("{} doesn't run the new version.", rollout.workload.name),
             ));
         }
+        Ok(())
+    }
+
+    /* Afterwards */
+
+    /// Looks after the new pods for a while. A version can start well and fall over later.
+    async fn watch(
+        &self,
+        id: TrackId,
+        cancel: &CancellationToken,
+        at: usize,
+        targets: &[DeployTarget],
+        minutes: Option<u32>,
+    ) -> AppResult<Next> {
+        let minutes = match minutes {
+            Some(minutes) => minutes,
+            None => {
+                let mut is_production = false;
+                for target in targets {
+                    let environment = self.rancher.environment(&target.workload).await?;
+                    is_production |= environment.is_none_or(|one| one == Environment::Production);
+                }
+                usual_watch(is_production)
+            }
+        };
+        if minutes == 0 {
+            return Ok(Next::Go);
+        }
+        let total = (self.pace.minute * minutes).as_millis() as i64;
+        let (enough, before) = self.with(id, cancel, |run| {
+            run.view.state = RunState::Watching;
+            run.view.fallen = None;
+            run.enough = Arc::default();
+            let watch = run.view.watch.get_or_insert_with(|| Watch::new(total));
+            (run.enough.clone(), watch.elapsed)
+        })?;
+        let started = Instant::now();
+        let (mut failed_reads, mut is_cut_short) = (0, false);
+        // The first look only counts what happened before.
+        let mut pause = Duration::ZERO;
+        loop {
+            tokio::select! {
+                () = enough.notified() => is_cut_short = true,
+                () = tokio::time::sleep(pause) => {}
+            }
+            pause = self.pace.poll;
+            if is_cut_short {
+                break;
+            }
+            let image = self.image(id, cancel, at)?;
+            let mut seen = Vec::new();
+            for target in targets {
+                let pods = self
+                    .rancher
+                    .pods(&target.workload, target.container.as_deref());
+                match pods.await {
+                    Ok((running, _)) if running != image => is_cut_short = true,
+                    Ok((_, pods)) => seen.push((&target.workload, pods)),
+                    Err(error) => {
+                        tracing::debug!(code = ?error.code, "the new pods could not be read");
+                        failed_reads += 1;
+                    }
+                }
+            }
+            if seen.len() == targets.len() {
+                failed_reads = 0;
+            }
+            if is_cut_short || failed_reads >= MAX_FAILED_READS {
+                is_cut_short = true;
+                break;
+            }
+            let trouble = self.with(id, cancel, |run| {
+                let watch = run.view.watch.as_mut()?;
+                for (key, pods) in seen {
+                    watch.see(key, &pods, &mut run.restarts);
+                }
+                watch.elapsed = (before + started.elapsed().as_millis() as i64).min(total);
+                watch.trouble().map(|pod| pod.workload.clone())
+            })?;
+            if let Some(workload) = trouble {
+                let target = targets.iter().find(|target| target.workload == workload);
+                let container = target.and_then(|target| target.container.as_deref());
+                let fallen = self.fallen(&workload, container).await;
+                self.with(id, cancel, |run| {
+                    run.view.fallen = fallen;
+                    run.view.state = RunState::Unwell;
+                })?;
+                return Ok(Next::Wait);
+            }
+            if self.read(id, cancel, |run| {
+                let watch = run.view.watch.as_ref();
+                watch.is_none_or(|watch| watch.elapsed >= total)
+            })? {
+                break;
+            }
+        }
+        self.with(id, cancel, |run| {
+            run.view.steps[at].watched = run.view.watch.take().map(|watch| match watch.result() {
+                Watched::Healthy if is_cut_short => Watched::Unfinished,
+                result => result,
+            });
+            run.restarts.clear();
+        })?;
+        Ok(Next::Go)
+    }
+
+    /// The new pod that says most about what went wrong.
+    async fn fallen(&self, key: &WorkloadKey, container: Option<&str>) -> Option<FallenPod> {
+        let (_, pods) = self.rancher.pods(key, container).await.ok()?;
+        let pod = pods
+            .into_iter()
+            .filter(|pod| pod.is_new)
+            .max_by_key(|pod| (!pod.is_ready, pod.restarts))?;
+        let first = pod.containers.first().map(|one| one.name.clone());
+        let end = pod.last_end;
+        Some(FallenPod {
+            workload: key.clone(),
+            container: end
+                .as_ref()
+                .map(|end| end.container.clone())
+                .or(container.map(str::to_owned))
+                .or(first)?,
+            pod: pod.name,
+            has_previous: pod.restarts > 0,
+            end,
+        })
+    }
+
+    /// The user has seen enough of healthy pods, or wants to go on in spite of trouble.
+    pub fn go_on(self: &Arc<Self>, id: TrackId) -> AppResult<()> {
+        let (cancel, view) = {
+            let mut runs = lock(&self.runs);
+            let run = runs.get_mut(&id).ok_or_else(not_running)?;
+            match run.view.state {
+                RunState::Watching => {
+                    run.enough.notify_one();
+                    return Ok(());
+                }
+                RunState::Unwell => {}
+                _ => return Err(not_running()),
+            }
+            if let Some(watch) = &mut run.view.watch {
+                watch.is_accepted = true;
+            }
+            run.view.state = RunState::Watching;
+            run.view.fallen = None;
+            (run.cancel.clone(), run.view.clone())
+        };
+        self.tell(view);
+        self.drive(id, cancel, None);
         Ok(())
     }
 
@@ -1992,6 +2180,8 @@ impl ReleaseService {
                             changes: Vec::new(),
                             is_going_back: true,
                             question: None,
+                            watch: None,
+                            fallen: None,
                             error: None,
                         },
                         server_id: app.server_id,
@@ -2006,6 +2196,8 @@ impl ReleaseService {
                         checked: HashSet::new(),
                         prepared: HashSet::new(),
                         release: None,
+                        restarts: HashMap::new(),
+                        enough: Arc::default(),
                         connections: Vec::new(),
                         cancel: CancellationToken::new(),
                         track,
@@ -2021,6 +2213,8 @@ impl ReleaseService {
             run.view.is_going_back = true;
             run.view.state = RunState::GoingBack;
             run.view.tag = Some(tag);
+            run.view.watch = None;
+            run.view.fallen = None;
             run.view.error = None;
             run.view.planned = changes.clone();
             (cancel, run.view.clone())
