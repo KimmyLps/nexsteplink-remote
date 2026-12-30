@@ -3,7 +3,7 @@ import type { AppEvent } from "../ipc/bindings/AppEvent";
 import type { ConnectionState } from "../ipc/bindings/ConnectionState";
 import type { SessionCloseReason } from "../ipc/bindings/SessionCloseReason";
 import { asAppError, ipc } from "../ipc/client";
-import { terminals } from "../terminal/terminals";
+import { loadTerminals, openTerminals } from "../terminal/open";
 import { loadRunning, questionAsked, signedIn, syncUpdated, tunnelUpdated } from "./automation";
 import { loadActivity, refreshCatalog } from "./data";
 import { attempt } from "./errors";
@@ -107,6 +107,7 @@ export async function connect(paneId: string, secret: string | null = null, reme
   let sessionId: string;
   let home: string | null = null;
   try {
+    const terminals = await loadTerminals();
     if (pane.serverId === null) {
       sessionId = await ipc.openLocalTerminal(terminals.size(paneId), get().settings.terminal.commandResults !== "off", terminals.output(paneId));
     } else {
@@ -128,7 +129,7 @@ export async function connect(paneId: string, secret: string | null = null, reme
     void ipc.closeTerminal(sessionId);
     return;
   }
-  if (pane.kind === "terminal") terminals.started(paneId, sessionId);
+  if (pane.kind === "terminal") openTerminals()?.started(paneId, sessionId);
   patchPane(paneId, { status: "ready", hasConnected: true, sessionId, attemptId: null, prompt: null, folder: pane.folder ?? home });
   const ended = endedEarly.get(sessionId);
   if (ended) {
@@ -181,7 +182,7 @@ export function disconnect(paneId: string): void {
 function release(pane: Pane): void {
   if (pane.attemptId) void ipc.cancelConnection(pane.attemptId);
   if (pane.sessionId) void ipc.closeTerminal(pane.sessionId);
-  terminals.dispose(pane.id);
+  openTerminals()?.dispose(pane.id);
 }
 
 /** The panel's files session would otherwise keep the connection open after the last terminal. */
@@ -335,7 +336,7 @@ function onSessionClosed(sessionId: string, reason: SessionCloseReason, exitCode
     if (endedEarly.size > 50) endedEarly.delete(endedEarly.keys().next().value!);
     return;
   }
-  if (pane.kind === "terminal") terminals.ended(pane.id);
+  if (pane.kind === "terminal") openTerminals()?.ended(pane.id);
   const error =
     reason === "connectionLost"
       ? {

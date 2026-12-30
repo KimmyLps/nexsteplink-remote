@@ -3,7 +3,6 @@ import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal, type ITheme } from "@xterm/xterm";
-import "@xterm/xterm/css/xterm.css";
 import type { TerminalSize } from "../ipc/bindings/TerminalSize";
 import { ipc } from "../ipc/client";
 import { fontsLoaded, terminalFont } from "../lib/fonts";
@@ -13,6 +12,7 @@ import { Blocks, type BlockOptions } from "./blocks";
 import { CommandLine, forgetCommands, type CommandLineOptions } from "./commandLine";
 import { isLight, promptColors, themeVariables, type Colors } from "./looks";
 import { OnConnectRunner } from "./onConnect";
+import { hooks } from "./open";
 import { bashSetup } from "./prompt";
 
 /** Rust takes 64 KiB per write, and a UTF-16 unit needs at most 3 bytes. */
@@ -51,16 +51,6 @@ interface Entry {
 }
 
 const entries = new Map<string, Entry>();
-let onFocus: (paneId: string) => void = () => {};
-let onAppKey: (event: KeyboardEvent) => boolean = () => false;
-
-/** Connects the terminals to the app: focus changes, and shortcuts the shell must not see. */
-export function configureTerminals(options: {
-  onFocus: (paneId: string) => void;
-  onAppKey: (event: KeyboardEvent) => boolean;
-}): void {
-  ({ onFocus, onAppKey } = options);
-}
 
 /** The chosen theme's colours, and the app's for everything it leaves out. */
 function themeColors(): Colors {
@@ -271,7 +261,7 @@ function create(paneId: string): Entry {
     return true;
   });
   terminal.attachCustomKeyEventHandler((event) => {
-    if (onAppKey(event)) return false;
+    if (hooks.onAppKey(event)) return false;
     if (entry.blocks.key(event)) {
       event.preventDefault();
       return false;
@@ -290,7 +280,7 @@ function create(paneId: string): Entry {
     }
     return false;
   });
-  host.addEventListener("focusin", () => onFocus(paneId));
+  host.addEventListener("focusin", () => hooks.onFocus(paneId));
   entries.set(paneId, entry);
   return entry;
 }
@@ -343,6 +333,18 @@ function acknowledge(entry: Entry): void {
   entry.drawn = 0;
 }
 
+/** The addon (0.19) forgets the timer of its blinking cursor, which then keeps the whole terminal in memory. */
+interface WebglInternals {
+  _renderer?: { _cursorBlinkStateManager?: { dispose: () => void } };
+}
+
+function dropWebgl(entry: Entry): void {
+  const { webgl } = entry;
+  entry.webgl = null;
+  (webgl as WebglInternals | null)?._renderer?._cursorBlinkStateManager?.dispose();
+  webgl?.dispose();
+}
+
 export const terminals = {
   /** Shows a pane's terminal inside `container` and keeps it fitted. Returns the cleanup. */
   attach(paneId: string, container: HTMLElement): () => void {
@@ -356,10 +358,7 @@ export const terminals = {
     entry.terminal.options.theme = theme();
     try {
       const webgl = new WebglAddon();
-      webgl.onContextLoss(() => {
-        webgl.dispose();
-        entry.webgl = null;
-      });
+      webgl.onContextLoss(() => dropWebgl(entry));
       entry.terminal.loadAddon(webgl);
       entry.webgl = webgl;
     } catch {
@@ -375,8 +374,7 @@ export const terminals = {
     return () => {
       observer.disconnect();
       // Browsers allow only a few WebGL contexts, so hidden terminals give theirs back.
-      entry.webgl?.dispose();
-      entry.webgl = null;
+      dropWebgl(entry);
       entry.host.remove();
     };
   },
@@ -439,6 +437,7 @@ export const terminals = {
     clearTimeout(entry.resizeTimer);
     entries.delete(paneId);
     entry.onConnect?.stop();
+    dropWebgl(entry);
     entry.terminal.dispose();
     entry.host.remove();
   },
