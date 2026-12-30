@@ -11,6 +11,7 @@ import { noteOpened, noteUnsent, serverDropped } from "./notify";
 import { monitorSessionClosed } from "./monitor";
 import { loadRollouts, rolloutUpdated } from "./rancher";
 import { loadReleaseRuns, releaseUpdated } from "./release";
+import { loadRound, roundUpdated } from "./round";
 import { focusedPane, get, patchPane, say, serverOf, set, tr, type Pane, type PaneStatus, type Tab } from "./store";
 
 export const MAX_PANES = 4;
@@ -389,6 +390,9 @@ export function handleEvent(event: AppEvent): void {
     case "release.updated":
       releaseUpdated(event.payload);
       return;
+    case "round.updated":
+      roundUpdated(event.payload);
+      return;
     case "note.unsent":
       noteUnsent(event.payload.id, event.payload.unsent);
       return;
@@ -404,7 +408,7 @@ export function handleEvent(event: AppEvent): void {
 
 /** Compares with Rust after events were lost. */
 async function resync(): Promise<void> {
-  const [sessions, jobs] = await Promise.all([ipc.listSessions(), ipc.listTransfers(), loadRunning(), loadRollouts(), loadReleaseRuns()]);
+  const [sessions, jobs] = await Promise.all([ipc.listSessions(), ipc.listTransfers(), loadRunning(), loadRollouts(), loadReleaseRuns(), loadRound()]);
   const live = new Set(sessions.map((session) => session.id));
   const { panes, panelSessions } = get();
   const known = [...Object.values(panes), ...Object.values(panelSessions)].flatMap(({ sessionId }) => sessionId ?? []);

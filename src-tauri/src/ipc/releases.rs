@@ -3,8 +3,12 @@ use crate::{
     application::use_cases::{
         connections::OpenRequest,
         releases::{BackPlan, BackTo, LoginAnswer, OutputPiece, RetryRequest, TagIdea},
+        rounds::RoundBack,
     },
-    domain::{ids::*, login::SavedLoginView, release::*, release_file::SharedApp, secret::Secret},
+    domain::{
+        ids::*, login::SavedLoginView, release::*, release_file::SharedApp, round::*,
+        secret::Secret,
+    },
     error::AppResult,
 };
 use tauri::{AppHandle, Runtime};
@@ -174,4 +178,47 @@ pub async fn release_import<R: Runtime>(
         Some(path) => core.releases.read_shared(&path).await.map(Some),
         None => Ok(None),
     }
+}
+
+/* Several apps in one round */
+
+#[tauri::command]
+pub fn round_get(core: Core<'_>) -> Option<Round> {
+    core.rounds.get()
+}
+
+#[tauri::command]
+pub async fn round_start(core: Core<'_>, input: RoundInput) -> AppResult<RoundId> {
+    core.rounds.start(input).await
+}
+
+/// The one yes. `seen` is what each app ran when the user said it.
+#[tauri::command]
+pub fn round_proceed(core: Core<'_>, id: RoundId, seen: Vec<RoundSeen>) -> AppResult<()> {
+    core.rounds.proceed(id, seen)
+}
+
+#[tauri::command]
+pub fn round_halt(core: Core<'_>, id: RoundId) -> AppResult<()> {
+    core.rounds.halt(id)
+}
+
+#[tauri::command]
+pub fn round_carry_on(core: Core<'_>, id: RoundId) -> AppResult<()> {
+    core.rounds.carry_on(id)
+}
+
+#[tauri::command]
+pub fn round_close(core: Core<'_>, id: RoundId) -> AppResult<()> {
+    core.rounds.close(id)
+}
+
+#[tauri::command]
+pub async fn round_plan_back(core: Core<'_>, id: RoundId) -> AppResult<Vec<RoundBack>> {
+    core.rounds.plan_back(id).await
+}
+
+#[tauri::command]
+pub async fn round_go_back(core: Core<'_>, id: RoundId, seen: Vec<RoundSeen>) -> AppResult<()> {
+    core.rounds.go_back(id, seen).await
 }

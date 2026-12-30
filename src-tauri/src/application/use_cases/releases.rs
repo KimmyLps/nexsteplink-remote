@@ -98,6 +98,20 @@ pub enum BackTo {
     },
 }
 
+/// What a run needs before a round can go on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Standing {
+    Busy,
+    /// Its next change waits for the user's yes.
+    NeedsYes,
+    /// It waits at a step of the setup that asks.
+    NeedsUser,
+    /// Every change is made. Its pods are watched.
+    Up,
+    Over,
+    Trouble,
+}
+
 /// What going back would do, for the user to confirm.
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -353,7 +367,11 @@ impl Talk for RunTalk<'_> {
                 let held = self
                     .service
                     .read(self.job.id, self.job.cancel, |run| run.held.clone());
-                let known = match held.ok().flatten().filter(|_| is_switching) {
+                let held = held
+                    .ok()
+                    .flatten()
+                    .or_else(|| self.service.shared(self.job.server, &asker));
+                let known = match held.filter(|_| is_switching) {
                     Some(held) => Some(held),
                     None => self.service.kept(self.job.server, &asker, &question).await,
                 };
@@ -413,8 +431,10 @@ impl Talk for RunTalk<'_> {
     fn switched(&mut self) {
         self.has_switched = true;
         let answer = self.switch_answer.take();
-        if answer.is_some() {
-            self.change(|run| run.held = answer);
+        if let Some(answer) = answer {
+            self.service
+                .share(self.job.server, self.asker(true), Some(&answer));
+            self.change(|run| run.held = Some(answer));
         }
     }
 }
@@ -495,6 +515,16 @@ pub struct ReleaseService {
     runs: Mutex<HashMap<TrackId, Run>>,
     /// Sign-ins made for a run that is about to start.
     held: Mutex<HashMap<ServerId, (Arc<ManagedConnection>, Instant)>>,
+    /// Shared by the apps of a round. Missing when there is none.
+    round: Mutex<Option<Shared>>,
+}
+
+/// Kept in memory until a round ends, so nobody has to sign in for each app again.
+#[derive(Default)]
+struct Shared {
+    connections: Vec<Arc<ManagedConnection>>,
+    /// Passwords that opened another account, by server and way to switch.
+    held: HashMap<(ServerId, String), Secret>,
 }
 
 fn not_running() -> AppError {
@@ -549,6 +579,7 @@ impl ReleaseService {
             turns: watch::Sender::new(0),
             runs: Mutex::default(),
             held: Mutex::default(),
+            round: Mutex::default(),
         })
     }
 
@@ -848,6 +879,7 @@ impl ReleaseService {
         let code = match code {
             Err(error) if error.code == ErrorCode::ReleaseSwitchFailed => {
                 // What was held doesn't open the account any more.
+                self.share(job.server, talk.asker(true), None);
                 talk.change(|run| run.held = None);
                 return Err(error);
             }
@@ -916,6 +948,84 @@ impl ReleaseService {
             .collect()
     }
 
+    /// Signs in to every server that the round needs, before anything is built.
+    pub(super) async fn open_round(&self, tracks: &[TrackId]) -> AppResult<()> {
+        let mut needed: Vec<ServerId> = Vec::new();
+        for id in tracks {
+            let (app, track) = self.track(*id).await?;
+            needed.extend(servers(&track, app.server_id));
+        }
+        needed.sort_unstable();
+        needed.dedup();
+        let mut shared = Shared::default();
+        for server in needed {
+            shared.connections.push(self.connection(server).await?);
+        }
+        *lock(&self.round) = Some(shared);
+        Ok(())
+    }
+
+    pub(super) fn close_round(&self) {
+        *lock(&self.round) = None;
+    }
+
+    fn shared(&self, server: ServerId, asker: &str) -> Option<Secret> {
+        let round = lock(&self.round);
+        let held = &round.as_ref()?.held;
+        held.get(&(server, asker.to_owned())).cloned()
+    }
+
+    fn share(&self, server: ServerId, asker: String, password: Option<&Secret>) {
+        if let Some(round) = lock(&self.round).as_mut() {
+            match password {
+                Some(password) => round.held.insert((server, asker), password.clone()),
+                None => round.held.remove(&(server, asker)),
+            };
+        }
+    }
+
+    /// Where a run is, for a round that waits for it. Missing when there is none.
+    pub(super) fn standing(&self, id: TrackId) -> Option<Standing> {
+        let runs = lock(&self.runs);
+        let run = runs.get(&id)?;
+        let at = run.view.step;
+        let has_later_change = run
+            .track
+            .steps
+            .iter()
+            .skip(at + 1)
+            .any(|step| matches!(step, Step::Deploy { .. }));
+        Some(match run.view.state {
+            RunState::Running | RunState::Deploying | RunState::GoingBack => Standing::Busy,
+            RunState::Watching if has_later_change => Standing::Busy,
+            RunState::Watching => Standing::Up,
+            RunState::Waiting | RunState::Moved => match run.track.steps.get(at) {
+                Some(Step::Deploy { .. }) => Standing::NeedsYes,
+                _ => Standing::NeedsUser,
+            },
+            RunState::Failed | RunState::Unwell | RunState::Stopped => Standing::Trouble,
+            RunState::Done | RunState::WentBack => Standing::Over,
+        })
+    }
+
+    /// Whether the run has changed something in Rancher that is still so.
+    pub(super) fn has_changed(&self, id: TrackId) -> bool {
+        let runs = lock(&self.runs);
+        runs.get(&id).is_some_and(|run| {
+            !run.view.changes.is_empty()
+                && !matches!(run.view.state, RunState::GoingBack | RunState::WentBack)
+        })
+    }
+
+    /// Tells of every change to a run.
+    pub(super) fn turns(&self) -> watch::Receiver<u64> {
+        self.turns.subscribe()
+    }
+
+    pub(super) fn nudge(&self) {
+        self.turns.send_modify(|turn| *turn += 1);
+    }
+
     /// Closing the app now would lose something.
     pub fn is_running(&self) -> bool {
         lock(&self.runs)
@@ -965,7 +1075,7 @@ impl ReleaseService {
     fn tell(&self, view: ReleaseRun) {
         self.events
             .publish(EventBody::ReleaseUpdated(Box::new(view)));
-        self.turns.send_modify(|turn| *turn += 1);
+        self.nudge();
     }
 
     /// Two runs in one folder would build each other's code.
@@ -1205,6 +1315,8 @@ impl ReleaseService {
             ));
         }
         runs.remove(&id);
+        drop(runs);
+        self.nudge();
         Ok(())
     }
 

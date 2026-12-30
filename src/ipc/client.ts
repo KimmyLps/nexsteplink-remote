@@ -48,6 +48,10 @@ import type { Release } from "./bindings/Release";
 import type { ReleaseApp } from "./bindings/ReleaseApp";
 import type { ReleaseAppInput } from "./bindings/ReleaseAppInput";
 import type { ReleaseRun } from "./bindings/ReleaseRun";
+import type { Round } from "./bindings/Round";
+import type { RoundBack } from "./bindings/RoundBack";
+import type { RoundInput } from "./bindings/RoundInput";
+import type { RoundSeen } from "./bindings/RoundSeen";
 import type { RemoteEntry } from "./bindings/RemoteEntry";
 import type { RetryRequest } from "./bindings/RetryRequest";
 import type { Rollout } from "./bindings/Rollout";
@@ -252,6 +256,15 @@ export const ipc = {
   /** Resolves to false when no place was chosen. */
   exportReleaseApp: (id: string) => invoke<boolean>("release_export", { id }),
   importReleaseApp: () => invoke<SharedApp | null>("release_import"),
+
+  getRound: () => invoke<Round | null>("round_get"),
+  startRound: (input: RoundInput) => invoke<string>("round_start", { input }),
+  proceedRound: (id: string, seen: RoundSeen[]) => invoke<void>("round_proceed", { id, seen }),
+  haltRound: (id: string) => invoke<void>("round_halt", { id }),
+  carryOnRound: (id: string) => invoke<void>("round_carry_on", { id }),
+  closeRound: (id: string) => invoke<void>("round_close", { id }),
+  planRoundBack: (id: string) => invoke<RoundBack[]>("round_plan_back", { id }),
+  takeRoundBack: (id: string, seen: RoundSeen[]) => invoke<void>("round_go_back", { id, seen }),
 
   loadWorkspace: () => invoke<WorkspaceTab[]>("workspace_load"),
   saveWorkspace: (tabs: WorkspaceTab[]) => invoke<void>("workspace_save", { tabs }),

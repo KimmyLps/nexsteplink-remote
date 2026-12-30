@@ -10,6 +10,7 @@ use crate::domain::{
     notify::Unsent,
     rancher::Rollout,
     release::ReleaseRun,
+    round::Round,
     session::SessionView,
     sync::SyncRun,
     transfer::TransferJob,
@@ -41,6 +42,8 @@ pub enum EventBody {
     /// Says where a run is. Its output is asked for separately.
     #[serde(rename = "release.updated")]
     ReleaseUpdated(Box<ReleaseRun>),
+    #[serde(rename = "round.updated")]
+    RoundUpdated(Box<Round>),
     /// Chats that a note didn't reach.
     #[serde(rename = "note.unsent")]
     NoteUnsent { id: NoteId, unsent: Vec<Unsent> },

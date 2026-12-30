@@ -15,6 +15,7 @@ import type { OnConnect } from "../ipc/bindings/OnConnect";
 import type { RancherView } from "../ipc/bindings/RancherView";
 import type { Release } from "../ipc/bindings/Release";
 import type { ReleaseApp } from "../ipc/bindings/ReleaseApp";
+import type { Round } from "../ipc/bindings/Round";
 import type { ReleaseRun } from "../ipc/bindings/ReleaseRun";
 import type { Rollout } from "../ipc/bindings/Rollout";
 import type { ServerGroup } from "../ipc/bindings/ServerGroup";
@@ -31,6 +32,7 @@ import type { WorkloadKey } from "../ipc/bindings/WorkloadKey";
 import { DEFAULT_FONT } from "../lib/fonts";
 import { groupPath } from "../lib/groups";
 import type { ReleaseDraft } from "../lib/release";
+import type { RoundDraft } from "./round";
 import type { Review } from "../lib/release-file";
 import type { OnConnectRun } from "../terminal/onConnect";
 
@@ -197,6 +199,10 @@ export interface State {
   releaseDraft: ReleaseDraft | null;
   /** A setup from a file, before anything of it is saved. */
   releaseReview: Review | null;
+  round: Round | null;
+  /** The release screen shows the round instead of one app. */
+  isRoundOpen: boolean;
+  roundDraft: RoundDraft;
 
   screen: Screen;
   /** What the monitor screen shows. */
@@ -285,6 +291,9 @@ const initial: State = {
   releaseTrack: null,
   releaseDraft: null,
   releaseReview: null,
+  round: null,
+  isRoundOpen: false,
+  roundDraft: { ids: [], tags: {}, stopsOnFailure: true },
   screen: "servers",
   monitorServer: null,
   monitorView: "overview",

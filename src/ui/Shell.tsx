@@ -21,6 +21,7 @@ import { trackLabel } from "../lib/release";
 import { tunnelsOn } from "../state/automation";
 import { changeSettings } from "../state/data";
 import { findTrack, openRelease, runToShow } from "../state/release";
+import { isInRound, openRound } from "../state/round";
 import { closeTab, openServer, showTab } from "../state/sessions";
 import { activeTab, environmentOf, focusedPane, isOpenTransfer, serverOf, set, useStore, useText, type Screen } from "../state/store";
 import { openUpdate } from "../state/updates";
@@ -203,8 +204,23 @@ export function StatusBar({ light }: { light: boolean }) {
 function ReleaseStatus() {
   const t = useText();
   const run = useStore(runToShow);
+  const isRound = useStore((state) => isInRound(state, run?.trackId ?? ""));
+  const round = useStore((state) => state.round);
   const found = useStore((state) => findTrack(state, run?.trackId ?? null)?.track);
   const app = useStore((state) => findTrack(state, run?.trackId ?? null)?.app);
+  if (round && (isRound || round.state === "asking" || round.state === "halted")) {
+    const isWaiting = round.state === "asking" || run?.question != null;
+    const count = round.tracks.length;
+    let text = t(`กำลังออก ${count} app`, `releasing ${count} apps`);
+    if (isWaiting) text = t("รอคุณ", "waiting for you");
+    else if (round.state === "halted") text = t("หยุดอยู่", "stopped");
+    return (
+      <button className={`row ${isWaiting || round.state === "halted" ? "y" : ""}`} onClick={openRound}>
+        <Ship size={14} />
+        {t("ออกหลาย app", "Group release")}: {text}
+      </button>
+    );
+  }
   if (!run || !found || !app) return null;
   const { state, tag } = run;
   const isWaiting = state === "waiting" || state === "moved" || run.question !== null;

@@ -10,9 +10,9 @@ mod support;
 use nex_remote_lib::{
     application::{
         config::CoreConfig,
-        use_cases::{rancher::*, releases::*},
+        use_cases::{rancher::*, releases::*, rounds::RoundService},
     },
-    domain::{ids::*, login::*, rancher::*, release::*, secret::Secret, server::*},
+    domain::{ids::*, login::*, rancher::*, release::*, round::*, secret::Secret, server::*},
     error::{ErrorCode, ErrorDetails},
 };
 use openssh_support::OpenSsh;
@@ -920,4 +920,201 @@ async fn stopping_ends_what_another_user_runs() {
         !kill.unwrap().status.success()
     })
     .await;
+}
+
+/* Several apps in one round */
+
+impl Team {
+    fn rounds(&self) -> &Arc<RoundService> {
+        &self.app.state.rounds
+    }
+
+    async fn start_round(&self, tags: &[&str], stops_on_failure: bool) -> RoundId {
+        let items = self.ids.iter().zip(tags).map(|(id, tag)| RoundItem {
+            track_id: *id,
+            tag: Some((*tag).to_owned()),
+        });
+        let input = RoundInput {
+            items: items.collect(),
+            stops_on_failure,
+        };
+        self.rounds().start(input).await.unwrap()
+    }
+
+    async fn round_is(&self, state: RoundState) -> Round {
+        eventually(&format!("the round is {state:?}"), || {
+            self.rounds()
+                .get()
+                .is_some_and(|round| round.state == state)
+        })
+        .await;
+        self.rounds().get().unwrap()
+    }
+
+    /// What the user sees on the page.
+    fn seen(&self) -> Vec<RoundSeen> {
+        let ready = self.rounds().get().unwrap().ready;
+        let runs = self.releases().runs();
+        let seen = ready.into_iter().map(|track_id| {
+            let run = runs.iter().find(|run| run.track_id == track_id).unwrap();
+            let seen = run.planned.iter().map(|change| change.from.clone());
+            RoundSeen {
+                track_id,
+                seen: seen.collect(),
+            }
+        });
+        seen.collect()
+    }
+
+    fn break_build(&self, name: &str) {
+        fs::remove_file(self.folder(name).join("app.txt")).unwrap();
+        let commit =
+            format!("cd {name} && git commit -qam 'Break it' && git push -q origin HEAD:{name}");
+        sh(self.code.path(), &commit);
+    }
+}
+
+#[tokio::test]
+async fn a_round_builds_everything_before_one_yes_changes_it() {
+    let team = Team::start(&["dev", "shop", "pay"]).await;
+    team.mark("dev", Environment::Development).await;
+    team.save().await;
+    let id = team.start_round(&["1.0.1", "2.0.0", "3.0.0"], true).await;
+    let round = team.round_is(RoundState::Asking).await;
+    // The one that needs no yes changed as it was built. The rest are built and wait.
+    assert_eq!(round.ready, team.ids[1..]);
+    assert_eq!(team.running("dev"), "1.0.1");
+    assert_eq!(
+        (team.running("shop"), team.running("pay")),
+        ("1.0.0".into(), "1.0.0".into())
+    );
+    assert!(team.images().join("registry").read_dir().unwrap().count() >= 3);
+    let second = RoundInput {
+        items: Vec::new(),
+        stops_on_failure: true,
+    };
+    assert!(team.rounds().start(second).await.is_err());
+
+    team.rounds().proceed(id, team.seen()).unwrap();
+    team.round_is(RoundState::Done).await;
+    assert_eq!(
+        (team.running("shop"), team.running("pay")),
+        ("2.0.0".into(), "3.0.0".into())
+    );
+
+    // Everything goes back, the last one first.
+    for at in 0..3 {
+        team.rest(at).await;
+    }
+    let plans = team.rounds().plan_back(id).await.unwrap();
+    let order: Vec<_> = plans.iter().map(|one| one.track_id).collect();
+    assert_eq!(order, [team.ids[2], team.ids[1], team.ids[0]]);
+    let seen = plans.into_iter().map(|one| RoundSeen {
+        track_id: one.track_id,
+        seen: one
+            .plan
+            .unwrap()
+            .changes
+            .into_iter()
+            .map(|change| change.from)
+            .collect(),
+    });
+    team.rounds().go_back(id, seen.collect()).await.unwrap();
+    for (at, name) in ["dev", "shop", "pay"].into_iter().enumerate() {
+        assert_eq!(team.rest(at).await.state, RunState::WentBack);
+        assert_eq!(team.running(name), "1.0.0");
+    }
+    assert!(team.rounds().get().unwrap().went_back);
+    assert!(team.rounds().plan_back(id).await.unwrap().is_empty());
+    team.rounds().close(id).unwrap();
+    assert!(team.rounds().get().is_none());
+}
+
+#[tokio::test]
+async fn a_failed_build_stops_the_round_before_anything_changes() {
+    let team = Team::start(&["shop", "pay", "mail"]).await;
+    team.save().await;
+    team.break_build("pay");
+    let id = team.start_round(&["2.0.0", "2.0.0", "2.0.0"], true).await;
+    let round = team.round_is(RoundState::Halted).await;
+    assert!(!round.is_halted_by_user && round.can_carry_on);
+    assert!(!round.tracks[2].has_started);
+    assert_eq!(team.run(1).state, RunState::Failed);
+    for name in ["shop", "pay", "mail"] {
+        assert_eq!(team.running(name), "1.0.0");
+    }
+    // The rest can still go out, and only those are part of the yes.
+    team.rounds().carry_on(id).unwrap();
+    let round = team.round_is(RoundState::Asking).await;
+    assert_eq!(round.ready, [team.ids[0], team.ids[2]]);
+    team.rounds().halt(id).unwrap();
+    assert!(team.round_is(RoundState::Halted).await.is_halted_by_user);
+    team.rounds().carry_on(id).unwrap();
+    team.round_is(RoundState::Asking).await;
+    team.rounds().proceed(id, team.seen()).unwrap();
+    team.round_is(RoundState::Done).await;
+    assert_eq!(
+        (team.running("shop"), team.running("mail")),
+        ("2.0.0".into(), "2.0.0".into())
+    );
+    assert_eq!(team.running("pay"), "1.0.0");
+
+    // Chosen beforehand, a failure doesn't stop the others.
+    for at in 0..3 {
+        team.rest(at).await;
+    }
+    team.start_round(&["2.1.0", "2.1.0", "2.1.0"], false).await;
+    let round = team.round_is(RoundState::Asking).await;
+    assert_eq!(round.ready, [team.ids[0], team.ids[2]]);
+}
+
+#[tokio::test]
+async fn a_round_stops_between_apps_and_asks_again_about_what_moved() {
+    let team = Team::start(&["shop", "pay"]).await;
+    team.save().await;
+    let id = team.start_round(&["2.0.0", "2.0.0"], true).await;
+    team.round_is(RoundState::Asking).await;
+    let seen = team.seen();
+    // Someone else deploys the first one after the user has looked.
+    team.rancher
+        .set(&deployment("shop"), &format!("{IMAGE}/shop:1.5.0"));
+    team.rounds().proceed(id, seen).unwrap();
+    eventually("the app asks by itself", || {
+        team.run(0).state == RunState::Moved
+    })
+    .await;
+    assert_eq!(team.running("shop"), "1.5.0");
+    assert_eq!(team.rounds().get().unwrap().state, RoundState::Changing);
+    team.rounds().halt(id).unwrap();
+    team.round_is(RoundState::Halted).await;
+    assert_eq!(team.running("pay"), "1.0.0");
+
+    // A second yes for that one, and the round goes on where it was.
+    team.go_on(0).await;
+    team.rounds().carry_on(id).unwrap();
+    team.round_is(RoundState::Done).await;
+    assert_eq!(
+        (team.running("shop"), team.running("pay")),
+        ("2.0.0".into(), "2.0.0".into())
+    );
+}
+
+#[tokio::test]
+async fn a_round_asks_for_the_password_of_the_account_once() {
+    let team = Team::start(&["shop", "pay"]).await;
+    team.save_with_sudo(SwitchWith::SudoSu).await;
+    let id = team.start_round(&["2.0.0", "2.0.0"], true).await;
+    eventually("the first run began", || !team.releases().runs().is_empty()).await;
+    team.answer(0, "password", Some(PASSWORD), false).await;
+    team.round_is(RoundState::Asking).await;
+    assert_eq!(
+        team.app.state.releases.kept_answers().await.unwrap().len(),
+        0
+    );
+    team.rounds().halt(id).unwrap();
+    team.rounds().close(id).unwrap();
+    // Outside the round, it is asked for again.
+    team.releases().stop(team.ids[1]);
+    team.begin(1, "2.0.1").await;
+    team.answer(1, "password", Some(PASSWORD), false).await;
 }
