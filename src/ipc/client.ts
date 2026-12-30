@@ -222,6 +222,7 @@ export const ipc = {
   startRelease: (trackId: string, tag: string | null) => invoke<void>("release_start", { trackId, tag }),
   /** `seen` is what each workload of the step ran when the user said yes. */
   proceedRelease: (trackId: string, seen: string[]) => invoke<void>("release_proceed", { trackId, seen }),
+  goOnRelease: (trackId: string) => invoke<void>("release_go_on", { trackId }),
   stopRelease: (trackId: string) => invoke<void>("release_stop", { trackId }),
   retryRelease: (request: RetryRequest) => invoke<void>("release_retry", { request }),
   answerRelease: (answer: LoginAnswer) => invoke<void>("release_answer", { answer }),

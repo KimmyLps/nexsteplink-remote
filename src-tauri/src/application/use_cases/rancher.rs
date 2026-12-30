@@ -29,7 +29,7 @@ use ts_rs::TS;
 
 const MAX_LOG_LINES: u32 = 2000;
 /// Rancher may be restarting, or the computer may have changed networks.
-const MAX_FAILED_READS: u32 = 15;
+pub(super) const MAX_FAILED_READS: u32 = 15;
 const MAX_PAGES: usize = 50;
 
 #[derive(Debug, Deserialize, TS)]
@@ -560,6 +560,18 @@ impl RancherService {
         let access = self.access(key.rancher_id).await?;
         let object: WorkloadObject = read(&self.ask(&access, &workload_path(key)).await?)?;
         container_of(&object, container).map(|(_, container)| container.image)
+    }
+
+    /// The pods of a workload, and the image its container is meant to run.
+    pub(super) async fn pods(
+        &self,
+        key: &WorkloadKey,
+        container: Option<&str>,
+    ) -> AppResult<(String, Vec<Pod>)> {
+        let access = self.access(key.rancher_id).await?;
+        let family = self.family(&access, key).await?;
+        let (_, running) = container_of(&family.object, container)?;
+        Ok((running.image, family.pods()))
     }
 
     /// Returns once Kubernetes has taken the change. Its way to the pods is reported as events.

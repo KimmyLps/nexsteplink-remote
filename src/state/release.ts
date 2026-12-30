@@ -67,7 +67,7 @@ export function runningVersion(state: State, track: Track): string | null {
 }
 
 export function isLive(state: RunState | undefined): boolean {
-  return state !== undefined && !["failed", "stopped", "done", "wentBack"].includes(state);
+  return state !== undefined && !["unwell", "failed", "stopped", "done", "wentBack"].includes(state);
 }
 
 /** The run that most needs to be seen from other pages. */
@@ -75,7 +75,7 @@ export function runToShow({ releaseRuns }: State): ReleaseRun | undefined {
   const runs = Object.values(releaseRuns);
   const asking = runs.find(({ question }) => question);
   if (asking) return asking;
-  const order: RunState[] = ["waiting", "moved", "failed", "goingBack", "deploying", "running"];
+  const order: RunState[] = ["waiting", "moved", "unwell", "failed", "goingBack", "deploying", "running", "watching"];
   return order.flatMap((state) => runs.filter((run) => run.state === state))[0];
 }
 
@@ -133,6 +133,11 @@ export async function readLocalImages(trackId: string, password: string | null, 
 
 export function proceedRelease(run: ReleaseRun): void {
   void attempt(() => ipc.proceedRelease(run.trackId, run.planned.map(({ from }) => from)));
+}
+
+/** Ends the watching of healthy pods, or goes on watching in spite of trouble. */
+export function goOnRelease(trackId: string): void {
+  void attempt(() => ipc.goOnRelease(trackId));
 }
 
 /** `null` turns the question down, which ends the command. */

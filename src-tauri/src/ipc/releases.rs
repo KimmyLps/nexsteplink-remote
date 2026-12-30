@@ -91,6 +91,12 @@ pub fn release_proceed(core: Core<'_>, track_id: TrackId, seen: Vec<String>) -> 
     core.releases.proceed(track_id, seen)
 }
 
+/// Ends the watching of healthy pods early, or goes on watching in spite of trouble.
+#[tauri::command]
+pub fn release_go_on(core: Core<'_>, track_id: TrackId) -> AppResult<()> {
+    core.releases.go_on(track_id)
+}
+
 #[tauri::command]
 pub fn release_stop(core: Core<'_>, track_id: TrackId) {
     core.releases.stop(track_id);

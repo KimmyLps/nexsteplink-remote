@@ -118,6 +118,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         releases::release_connect,
         releases::release_start,
         releases::release_proceed,
+        releases::release_go_on,
         releases::release_stop,
         releases::release_retry,
         releases::release_close,

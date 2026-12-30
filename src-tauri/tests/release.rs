@@ -92,6 +92,8 @@ impl Team {
         let config = CoreConfig {
             rollout_poll: Duration::from_millis(20),
             rollout_settle: Duration::from_millis(60),
+            watch_poll: Duration::from_millis(20),
+            watch_minute: Duration::from_millis(40),
             ..Default::default()
         };
         let app = TestApp::start_in(Arc::new(TempDir::new().unwrap()), config).await;
@@ -180,6 +182,7 @@ impl Team {
             targets: vec![self.target(name)],
             auto: true,
             image: None,
+            watch: None,
         }
     }
 
@@ -231,7 +234,11 @@ impl Team {
                 .find(|run| run.track_id == self.ids[at])
                 .unwrap()
         };
-        eventually("the run rests", || !run().state.is_busy()).await;
+        eventually("the run rests", || {
+            let state = run().state;
+            !state.is_busy() && state != RunState::Watching
+        })
+        .await;
         run()
     }
 
@@ -419,6 +426,89 @@ async fn production_asks_whatever_the_setup_says() {
     assert_eq!(team.running("live"), "1.0.9");
     assert_eq!(team.go_on(1).await.state, RunState::Done);
     assert_eq!(team.running("live"), "1.0.1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_pods_are_watched_after_they_started() {
+    let team = Team::start(&["dev"]).await;
+    team.mark("dev", Environment::Development).await;
+    let mut input = team.input();
+    let long = |input: &mut ReleaseAppInput, minutes| {
+        if let Some(Step::Deploy { watch, .. }) = input.tracks[0].steps.last_mut() {
+            *watch = Some(minutes);
+        }
+    };
+    long(&mut input, 60);
+    let app = team.releases().save(None, input.clone()).await.unwrap();
+
+    // Healthy so far, and the user has seen enough.
+    team.begin(0, "1.0.1").await;
+    let watching = || team.run(0).state == RunState::Watching;
+    eventually("the pods are watched", watching).await;
+    eventually("a pod was seen", || {
+        team.run(0).watch.is_some_and(|watch| !watch.pods.is_empty())
+    })
+    .await;
+    team.releases().go_on(team.ids[0]).unwrap();
+    eventually("the run ends", || team.run(0).state == RunState::Done).await;
+    assert_eq!(team.run(0).steps[3].watched, Some(Watched::Unfinished));
+
+    // Two falls are too many. Nothing goes back by itself.
+    team.begin(0, "1.0.2").await;
+    eventually("the pods are watched", watching).await;
+    eventually("a pod was seen", || {
+        team.run(0).watch.is_some_and(|watch| !watch.pods.is_empty())
+    })
+    .await;
+    let image = format!("{IMAGE}/dev:1.0.2");
+    team.rancher.fall(&image, 1);
+    eventually("one fall is noted", || {
+        team.run(0).watch.is_some_and(|watch| watch.falls() == 1)
+    })
+    .await;
+    assert_eq!(team.run(0).state, RunState::Watching);
+    team.rancher.fall(&image, 2);
+    eventually("it is unwell", || team.run(0).state == RunState::Unwell).await;
+    let fallen = team.run(0).fallen.unwrap();
+    assert!(fallen.has_previous);
+    let end = fallen.end.unwrap();
+    assert_eq!(
+        (end.reason.as_str(), end.exit_code),
+        ("OOMKilled", 137)
+    );
+    assert_eq!(team.running("dev"), "1.0.2");
+
+    // The user keeps it: no second deploy, and the falls are still told at the end.
+    team.releases().go_on(team.ids[0]).unwrap();
+    eventually("the pods are watched", watching).await;
+    let changes = team.rancher.world.lock().unwrap().deployments[&deployment("dev")].len();
+    team.releases().go_on(team.ids[0]).unwrap();
+    eventually("the run ends", || team.run(0).state == RunState::Done).await;
+    assert_eq!(
+        team.run(0).steps[3].watched,
+        Some(Watched::Restarted { times: 2 })
+    );
+    let world = team.rancher.world.lock().unwrap();
+    assert_eq!(world.deployments[&deployment("dev")].len(), changes);
+    drop(world);
+
+    // Unwell again, and this time the version before comes back.
+    team.begin(0, "1.0.3").await;
+    eventually("the pods are watched", watching).await;
+    eventually("a pod was seen", || {
+        team.run(0).watch.is_some_and(|watch| !watch.pods.is_empty())
+    })
+    .await;
+    team.rancher.fall(&format!("{IMAGE}/dev:1.0.3"), 5);
+    eventually("it is unwell", || team.run(0).state == RunState::Unwell).await;
+    let run = team.go_back(0, BackTo::BeforeRun).await;
+    assert_eq!(run.state, RunState::WentBack);
+    assert_eq!(team.running("dev"), "1.0.2");
+
+    long(&mut input, 0);
+    team.releases().save(Some(app.id), input).await.unwrap();
+    let run = team.start_run(0, "1.0.4").await;
+    assert_eq!((run.state, run.steps[3].watched), (RunState::Done, None));
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -6,4 +6,4 @@ export type SharedStep = { "kind": "pull" } | { "kind": "build", name: string | 
 /**
  * Missing for the build machine.
  */
-server: string | null, } | { "kind": "push" } | { "kind": "command", name: string | null, command: string, server: string | null, } | { "kind": "ask", message: string, } | { "kind": "deploy", targets: Array<SharedTarget>, auto: boolean, image: StepImage | null, };
+server: string | null, } | { "kind": "push" } | { "kind": "command", name: string | null, command: string, server: string | null, } | { "kind": "ask", message: string, } | { "kind": "deploy", targets: Array<SharedTarget>, auto: boolean, image: StepImage | null, watch?: number | null, };

@@ -8,6 +8,8 @@ import type { Step } from "../ipc/bindings/Step";
 import type { TagRule } from "../ipc/bindings/TagRule";
 import type { Track } from "../ipc/bindings/Track";
 import type { TrackInput } from "../ipc/bindings/TrackInput";
+import type { Watch } from "../ipc/bindings/Watch";
+import type { WatchedPod } from "../ipc/bindings/WatchedPod";
 import { isImageName, keyText } from "./images";
 
 type Text = (thai: string, english: string) => string;
@@ -21,6 +23,8 @@ export interface DraftDeploy {
   /** An empty container is one the user still has to choose. */
   targets: DeployTarget[];
   auto: boolean;
+  /** Minutes to look after the new pods. `null` depends on whether it is Production, 0 is not at all. */
+  watch: number | null;
   /** Empty for the image of the step before. */
   image: string;
   how: "copy" | "build" | null;
@@ -174,9 +178,39 @@ export function releaseServers(app: { serverId: string | null }, track: { steps:
   return [...new Set(all.filter((id) => id !== null))];
 }
 
+/* Looking after new pods */
+
+export const WATCH_CHOICES = [0, 2, 5, 15, 30];
+
+/** How long the pods are watched when a setup doesn't say, as in `usual_watch` of Rust. */
+export function usualWatch(isProduction: boolean): number {
+  return isProduction ? 5 : 2;
+}
+
+export function clock(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+export function watchFalls({ pods }: Watch): number {
+  return pods.reduce((sum, { falls }) => sum + falls.length, 0);
+}
+
+export const WATCH_CELLS = 20;
+
+/** The time of the watch in equal parts: well, fell over, or still to come. */
+export function watchCells({ since, falls }: WatchedPod, { elapsed, total }: Watch): ("o" | "x" | "")[] {
+  const cellOf = (at: number) => Math.min(WATCH_CELLS - 1, Math.floor((at / total) * WATCH_CELLS));
+  const fell = new Set(falls.map(cellOf));
+  return Array.from({ length: WATCH_CELLS }, (_, cell) => {
+    if (fell.has(cell)) return "x";
+    return cell >= cellOf(since) && elapsed > 0 && cell <= cellOf(elapsed) ? "o" : "";
+  });
+}
+
 /* Editing */
 
-const deployStep = (auto = false): DraftDeploy => ({ kind: "deploy", targets: [], auto, image: "", how: null, command: "" });
+const deployStep = (auto = false): DraftDeploy => ({ kind: "deploy", targets: [], auto, watch: null, image: "", how: null, command: "" });
 
 export function newStep(kind: StepKind): DraftStep {
   switch (kind) {
@@ -274,13 +308,14 @@ export function inputOf({ name, serverId, runAs, shareId, tracks }: ReleaseDraft
       image: track.image.trim(),
       steps: track.steps.map((step, index): Step => {
         if (step.kind !== "deploy") return step;
-        const { targets, auto, how, command } = step;
+        const { targets, auto, watch, how, command } = step;
         const image = step.image.trim();
         const isOwn = image && changesImage(track, index) && how;
         return {
           kind: "deploy",
           targets,
           auto,
+          watch,
           image: isOwn ? { name: image, ...(how === "copy" ? { how } : { how, command: command.trim() }) } : null,
         };
       }),

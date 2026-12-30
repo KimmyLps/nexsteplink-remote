@@ -91,6 +91,7 @@
     "release_connect",
     "release_start",
     "release_proceed",
+    "release_go_on",
     "release_stop",
     "release_retry",
     "release_close",

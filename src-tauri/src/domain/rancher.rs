@@ -230,6 +230,19 @@ pub struct Pod {
     /// Belongs to the newest version.
     pub is_new: bool,
     pub containers: Vec<WorkloadContainer>,
+    /// How the container that is in the most trouble ended last.
+    pub last_end: Option<PodEnd>,
+}
+
+/// How a container ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PodEnd {
+    pub container: String,
+    /// Kubernetes' word, such as `Error` or `OOMKilled`.
+    pub reason: String,
+    pub exit_code: i32,
 }
 
 /// An earlier state of a workload that can be put back.
@@ -769,9 +782,11 @@ impl RevisionObject {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct ContainerStatus {
+    name: String,
     ready: bool,
     restart_count: u32,
     state: ContainerState,
+    last_state: ContainerState,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -782,10 +797,11 @@ struct ContainerState {
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 struct Reason {
     reason: String,
     message: String,
+    exit_code: i32,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -864,6 +880,24 @@ impl PodObject {
         let template = Template {
             spec: self.spec.clone(),
         };
+        let last_end = all
+            .clone()
+            .filter_map(|container| {
+                let state = &container.state;
+                let end = state.terminated.as_ref();
+                let end = end.or(container.last_state.terminated.as_ref())?;
+                let is_fine = end.reason == "Completed" && container.restart_count == 0;
+                (!is_fine).then(|| {
+                    let end = PodEnd {
+                        container: container.name.clone(),
+                        reason: end.reason.clone(),
+                        exit_code: end.exit_code,
+                    };
+                    (container.restart_count, end)
+                })
+            })
+            .max_by_key(|(restarts, _)| *restarts)
+            .map(|(_, end)| end);
         Pod {
             name: self.metadata.name.clone(),
             is_ready: word != "Terminating"
@@ -874,6 +908,7 @@ impl PodObject {
             restarts: all.map(|container| container.restart_count).sum(),
             is_new: current.is_some_and(|revision| self.is_of(revision)),
             containers: template.containers(),
+            last_end,
         }
     }
 }

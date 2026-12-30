@@ -27,6 +27,8 @@ pub struct World {
     pub deployments: BTreeMap<String, Vec<String>>,
     /// Images whose pods never stay up.
     pub broken: HashSet<String>,
+    /// How often the pods of an image that is up have restarted.
+    pub restarts: BTreeMap<String, u32>,
     /// Requests with another token, or with none.
     pub strangers: usize,
     pub is_read_only: bool,
@@ -61,6 +63,12 @@ impl FakeRancher {
             }
         });
         Self { address, world }
+    }
+
+    /// The pod is up again, but its program ended this many times before.
+    pub fn fall(&self, image: &str, times: u32) {
+        let mut world = self.world.lock().unwrap();
+        world.restarts.insert(image.to_owned(), times);
     }
 
     pub fn running(&self, deployment: &str) -> String {
@@ -280,7 +288,11 @@ impl World {
                 "status": { "phase": "Running", "containerStatuses": [status] },
             })
         };
-        let up = json!({ "ready": true, "restartCount": 0, "state": { "running": {} } });
+        let restarts = self.restarts.get(&images[last]).copied().unwrap_or(0);
+        let mut up = json!({ "name": "app", "ready": true, "restartCount": restarts, "state": { "running": {} } });
+        if restarts > 0 {
+            up["lastState"] = json!({ "terminated": { "reason": "OOMKilled", "exitCode": 137 } });
+        }
         if !self.broken.contains(&images[last]) {
             return vec![pod(last, up)];
         }

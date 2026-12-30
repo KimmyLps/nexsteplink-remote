@@ -16,6 +16,10 @@ pub struct CoreConfig {
     pub rollout_poll: Duration,
     /// How long new pods must run before a change of version counts as done.
     pub rollout_settle: Duration,
+    /// How often the pods of a new version are looked at afterwards.
+    pub watch_poll: Duration,
+    /// What a minute of watching takes. Shorter in tests.
+    pub watch_minute: Duration,
 }
 
 impl Default for CoreConfig {
@@ -31,6 +35,8 @@ impl Default for CoreConfig {
             shutdown_timeout: Duration::from_secs(5),
             rollout_poll: Duration::from_secs(2),
             rollout_settle: Duration::from_secs(10),
+            watch_poll: Duration::from_secs(5),
+            watch_minute: Duration::from_secs(60),
         }
     }
 }

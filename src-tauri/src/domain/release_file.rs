@@ -54,6 +54,9 @@ pub enum SharedStep {
         targets: Vec<SharedTarget>,
         auto: bool,
         image: Option<StepImage>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional = nullable)]
+        watch: Option<u32>,
     },
 }
 
@@ -130,6 +133,7 @@ impl SharedApp {
                 targets,
                 auto,
                 image,
+                watch,
             } => SharedStep::Deploy {
                 targets: targets
                     .iter()
@@ -143,6 +147,7 @@ impl SharedApp {
                     .collect(),
                 auto: *auto,
                 image: image.clone(),
+                watch: *watch,
             },
         };
         let name_of = |id: TrackId| {
@@ -235,6 +240,7 @@ impl SharedApp {
                 targets,
                 auto,
                 image,
+                watch,
             } => Step::Deploy {
                 targets: targets
                     .into_iter()
@@ -253,6 +259,7 @@ impl SharedApp {
                     .collect(),
                 auto,
                 image,
+                watch,
             },
         };
         ReleaseAppInput {
@@ -309,6 +316,7 @@ mod tests {
                     targets: vec![crate::domain::release::tests::target("booking")],
                     auto: true,
                     image: None,
+                    watch: Some(10),
                 },
             ],
         };
