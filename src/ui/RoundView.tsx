@@ -300,9 +300,11 @@ function RoundProgress({ round }: { round: Round }) {
     }
     case "halted":
       title =
-        round.isHaltedByUser || !lost.length
+        round.isHaltedByUser
           ? t("หยุดทั้งรอบตามที่คุณสั่ง", "You stopped the round")
-          : t(`หยุดทั้งรอบเพราะ ${names(lost)}`, `The round stopped at ${names(lost)}`);
+          : !lost.length
+            ? t("หยุดทั้งรอบอยู่", "The round is on hold")
+            : t(`หยุดทั้งรอบเพราะ ${names(lost)}`, `The round stopped at ${names(lost)}`);
       detail = changed.length
         ? t(`เปลี่ยนไปแล้ว ${changed.length} app ที่เหลือยังใช้เวอร์ชันเดิม`, `${changed.length} already changed. The rest still run the old version.`)
         : t("ยังไม่มี app ไหนถูกเปลี่ยนใน Rancher", "Nothing has changed in Rancher yet");

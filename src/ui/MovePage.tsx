@@ -221,7 +221,7 @@ function SavedFile({ saved, onAgain }: { saved: Saved; onAgain: () => void }) {
       </div>
       <div className="fp mono">{saved.path}</div>
       <div className="col">
-        {saved.holds.map(({ section, count }) => (
+        {saved.holds.filter(({ section, count }) => count > 0 || section === "look").map(({ section, count }) => (
           <div key={section} className="kv">
             <span className="grow">{sectionText(section, t).name}</span>
             <span className="mut">{sectionCount(section, count, t)}</span>
