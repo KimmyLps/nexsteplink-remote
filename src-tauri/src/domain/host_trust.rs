@@ -2,7 +2,7 @@ use super::{
     ids::{ServerId, TrustRecordId},
     text_enum,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 text_enum!(TrustStatus {
@@ -12,14 +12,16 @@ text_enum!(TrustStatus {
 });
 
 /// A host key as the server presented it during the handshake.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PresentedKey {
     pub algorithm: String,
     pub fingerprint: String,
     pub public_key: Vec<u8>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HostTrustRecord {
     pub id: TrustRecordId,
     pub server_id: Option<ServerId>,

@@ -9,6 +9,7 @@ import { ImportPage } from "./ImportPage";
 import { LookPage } from "./LookPage";
 import { LogsPage } from "./LogsPage";
 import { MonitorPage } from "./MonitorPage";
+import { MovePage } from "./MovePage";
 import { NotifyPage } from "./NotifyPage";
 import { Palette } from "./Palette";
 import { RancherPage } from "./RancherPage";
@@ -95,6 +96,7 @@ export function App() {
           {loaded && screen === "look" && <LookPage />}
           {loaded && screen === "notify" && <NotifyPage />}
           {loaded && screen === "logs" && <LogsPage />}
+          {loaded && screen === "move" && <MovePage />}
           {loaded && screen === "monitor" && <MonitorPage />}
         </main>
       </div>

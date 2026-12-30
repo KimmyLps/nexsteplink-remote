@@ -50,7 +50,7 @@ pub struct TunnelTarget {
     pub port: u16,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Tunnel {

@@ -1,9 +1,12 @@
 use super::{Core, dialogs};
 use crate::{
+    application::use_cases::backup::{BackupHolds, Choices},
     domain::{
+        backup::{BackupPreview, BackupSection, check_passphrase},
         history::{Activity, HistoryEntry},
         ids::*,
         on_connect::OnConnect,
+        secret::Secret,
         settings::AppSettings,
         snippet::{Snippet, SnippetInput},
         workspace::WorkspaceTab,
@@ -99,6 +102,73 @@ pub async fn backup_restore<R: Runtime>(app: AppHandle<R>, core: Core<'_>) -> Ap
     };
     core.backup.restore(&path).await?;
     Ok(true)
+}
+
+/* Moving to another computer */
+
+#[tauri::command]
+pub async fn move_holds(core: Core<'_>) -> AppResult<Vec<BackupHolds>> {
+    core.backup.holds().await
+}
+
+/// Returns where the file is, or nothing when the user chose no place.
+#[tauri::command]
+pub async fn move_export<R: Runtime>(
+    app: AppHandle<R>,
+    core: Core<'_>,
+    sections: Vec<BackupSection>,
+    with_secrets: bool,
+    passphrase: Secret,
+    name: String,
+) -> AppResult<Option<String>> {
+    check_passphrase(&passphrase)?;
+    let Some(path) = dialogs::save_file(&app, &name).await? else {
+        return Ok(None);
+    };
+    core.backup
+        .export(&path, &sections, with_secrets, passphrase)
+        .await?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// Returns the name of the chosen file.
+#[tauri::command]
+pub async fn move_choose<R: Runtime>(
+    app: AppHandle<R>,
+    core: Core<'_>,
+) -> AppResult<Option<String>> {
+    let Some(path) = dialogs::open_file(&app, Some(("Nex Remote", "nexbackup"))).await? else {
+        return Ok(None);
+    };
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let name = name.into_owned();
+    core.backup.choose(path);
+    Ok(Some(name))
+}
+
+#[tauri::command]
+pub async fn move_open(core: Core<'_>, passphrase: Secret) -> AppResult<BackupPreview> {
+    core.backup.open(passphrase).await
+}
+
+#[tauri::command]
+pub async fn move_preview(core: Core<'_>, choices: Choices) -> AppResult<BackupPreview> {
+    core.backup.preview(&choices).await
+}
+
+#[tauri::command]
+pub async fn move_import(core: Core<'_>, choices: Choices) -> AppResult<()> {
+    core.backup.import(&choices).await
+}
+
+#[tauri::command]
+pub async fn move_undo(core: Core<'_>) -> AppResult<()> {
+    core.backup.undo().await
+}
+
+#[tauri::command]
+pub fn move_close(core: Core<'_>) {
+    core.backup.close();
 }
 
 /// Restarts through the normal exit, so running work is cleaned up first.

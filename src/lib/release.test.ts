@@ -97,7 +97,7 @@ describe("environments", () => {
 
   it("compares with the one before, a chosen one or none", () => {
     const { tracks } = inputOf(complete(["A", "B", "C"]));
-    const app: ReleaseApp = { id: "a", name: "booking", serverId: null, runAs: { with: "sudoSu", user: "root" }, shareId: null, tracks: tracks };
+    const app: ReleaseApp = { id: "a", name: "booking", serverId: null, runAs: { with: "sudoSu", user: "root" }, shareId: null, needsReview: false, tracks: tracks };
     const [a, b, c] = app.tracks;
     expect(comparedWith(app, a!)).toBeUndefined();
     expect(comparedWith(app, c!)).toBe(b);
@@ -126,7 +126,7 @@ describe("steps", () => {
     expect(imageAt(track!, 3)).toBe("registry.example.com/live");
     const input = inputOf(draft);
     expect(input.tracks[0]!.steps[3]).toMatchObject({ image: { name: "registry.example.com/live", how: "copy" } });
-    const saved: ReleaseApp = { id: "a", ...input, tracks: input.tracks };
+    const saved: ReleaseApp = { id: "a", ...input, needsReview: false, tracks: input.tracks };
     expect(inputOf(draftOf(saved, null))).toEqual(input);
   });
 

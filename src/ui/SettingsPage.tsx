@@ -1,4 +1,4 @@
-import { Bell, Palette, ShieldCheck } from "lucide-react";
+import { Bell, LockKeyhole, Palette, ShieldCheck } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { AppearanceSettings } from "../ipc/bindings/AppearanceSettings";
 import { ipc } from "../ipc/client";
@@ -327,10 +327,22 @@ export function SettingsPage() {
           </button>
         </Setting>
         <Setting
-          name={t("ไฟล์สำรอง", "Backup")}
+          name={t("สำรองและย้ายเครื่อง", "Back up and move")}
           detail={t(
-            "มีรายชื่อเซิร์ฟเวอร์และการตั้งค่า ไม่มีรหัสผ่าน ไฟล์นี้ไม่ได้เข้ารหัส เก็บไว้ในที่ปลอดภัย",
-            "Holds your servers and settings, never passwords. The file is not encrypted, so keep it somewhere safe.",
+            "ไฟล์เดียวที่เข้ารหัส มีเซิร์ฟเวอร์ ขั้นตอนออกเวอร์ชัน และการตั้งค่า เปิดได้ด้วยรหัสที่คุณตั้ง",
+            "One encrypted file with your servers, release setups and settings. Only your passphrase opens it.",
+          )}
+        >
+          <button className="btn" onClick={() => set({ screen: "move" })}>
+            <LockKeyhole size={16} />
+            {t("เปิด", "Open")}
+          </button>
+        </Setting>
+        <Setting
+          name={t("สำเนาฐานข้อมูล", "Copy of the database")}
+          detail={t(
+            "สำหรับกู้คืนเครื่องนี้ รวมประวัติการเชื่อมต่อ ไม่มีรหัสผ่าน และไม่ได้เข้ารหัส",
+            "To restore this computer, connection history included. It has no passwords and is not encrypted.",
           )}
         >
           <div className="row">

@@ -87,6 +87,45 @@ pub(super) async fn insert_server(
     assign_tags(tx, server).await
 }
 
+/// Leaves `credential_ref` alone.
+pub(super) async fn update_server(
+    tx: &mut Transaction<'_, Sqlite>,
+    server: &ServerProfile,
+) -> AppResult<()> {
+    let result = sqlx::query(
+        "UPDATE servers SET group_id = ?, name = ?, environment = ?, is_pinned = ?, hostname = ?, port = ?, username = ?, auth_method = ?,
+            identity_ref = ?, connect_timeout = ?, keepalive_interval = ?, terminal_type = ?, notes = ?,
+            updated_at = ?, jump_server_id = ?
+         WHERE id = ?",
+    )
+    .bind(server.group_id.map(|id| id.to_string()))
+    .bind(&server.name)
+    .bind(server.environment.as_str())
+    .bind(server.is_pinned)
+    .bind(&server.hostname)
+    .bind(server.port)
+    .bind(&server.username)
+    .bind(server.auth_method.as_str())
+    .bind(&server.identity_path)
+    .bind(server.connect_timeout)
+    .bind(server.keepalive_interval)
+    .bind(&server.terminal_type)
+    .bind(&server.notes)
+    .bind(server.updated_at)
+    .bind(server.jump_server_id.map(|id| id.to_string()))
+    .bind(server.id.to_string())
+    .execute(&mut **tx)
+    .await
+    .map_err(db_error)?;
+    require_change(&result, "server")?;
+    sqlx::query("DELETE FROM server_tag_assignments WHERE server_id = ?")
+        .bind(server.id.to_string())
+        .execute(&mut **tx)
+        .await
+        .map_err(db_error)?;
+    assign_tags(tx, server).await
+}
+
 #[async_trait]
 impl ServerRepository for SqliteServers {
     async fn list(&self) -> AppResult<Vec<ServerProfile>> {
@@ -148,38 +187,7 @@ impl ServerRepository for SqliteServers {
     /// Leaves `credential_ref` alone; only `set_credential_ref` changes it.
     async fn update(&self, server: &ServerProfile) -> AppResult<()> {
         let mut tx = self.0.begin().await.map_err(db_error)?;
-        let result = sqlx::query(
-            "UPDATE servers SET group_id = ?, name = ?, environment = ?, is_pinned = ?, hostname = ?, port = ?, username = ?, auth_method = ?,
-                identity_ref = ?, connect_timeout = ?, keepalive_interval = ?, terminal_type = ?, notes = ?,
-                updated_at = ?, jump_server_id = ?
-             WHERE id = ?",
-        )
-        .bind(server.group_id.map(|id| id.to_string()))
-        .bind(&server.name)
-        .bind(server.environment.as_str())
-        .bind(server.is_pinned)
-        .bind(&server.hostname)
-        .bind(server.port)
-        .bind(&server.username)
-        .bind(server.auth_method.as_str())
-        .bind(&server.identity_path)
-        .bind(server.connect_timeout)
-        .bind(server.keepalive_interval)
-        .bind(&server.terminal_type)
-        .bind(&server.notes)
-        .bind(server.updated_at)
-        .bind(server.jump_server_id.map(|id| id.to_string()))
-        .bind(server.id.to_string())
-        .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
-        require_change(&result, "server")?;
-        sqlx::query("DELETE FROM server_tag_assignments WHERE server_id = ?")
-            .bind(server.id.to_string())
-            .execute(&mut *tx)
-            .await
-            .map_err(db_error)?;
-        assign_tags(&mut tx, server).await?;
+        update_server(&mut tx, server).await?;
         tx.commit().await.map_err(db_error)
     }
 
@@ -384,7 +392,7 @@ impl TagRepository for SqliteTags {
     }
 }
 
-async fn write_tag(
+pub(super) async fn write_tag(
     executor: impl Executor<'_, Database = Sqlite>,
     tag: &ServerTag,
 ) -> AppResult<()> {

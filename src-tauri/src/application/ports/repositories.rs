@@ -6,12 +6,9 @@ use crate::{
         login::SavedLogin,
         monitoring::MonitoringPreference,
         on_connect::OnConnect,
-        rancher::Rancher,
+        rancher::{NamespaceMark, Rancher},
         release::{Release, ReleaseApp},
-        server::{
-            DeletedGroup, DeletedTag, Environment, ServerGroup, ServerPlace, ServerProfile,
-            ServerTag,
-        },
+        server::{DeletedGroup, DeletedTag, ServerGroup, ServerPlace, ServerProfile, ServerTag},
         settings::AppSettings,
         snippet::Snippet,
         sync::SyncPair,
@@ -152,14 +149,6 @@ pub trait WorkspaceRepository: Send + Sync {
 pub trait SettingsRepository: Send + Sync {
     async fn load(&self) -> AppResult<AppSettings>;
     async fn save(&self, settings: &AppSettings) -> AppResult<()>;
-}
-
-/// What the user calls a namespace.
-#[derive(Debug, Clone, PartialEq)]
-pub struct NamespaceMark {
-    pub cluster: String,
-    pub namespace: String,
-    pub environment: Environment,
 }
 
 #[async_trait]

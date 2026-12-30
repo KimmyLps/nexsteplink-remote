@@ -621,6 +621,19 @@ impl ReleaseService {
         Ok(())
     }
 
+    /// Forgets the runs of these setups, unless one is still at work.
+    pub(super) fn close_apps(&self, ids: impl Iterator<Item = ReleaseAppId>) -> AppResult<()> {
+        ids.into_iter().try_for_each(|id| self.close_app(id))
+    }
+
+    /// The user has read the commands of a setup that came from a backup file.
+    pub async fn accept(&self, id: ReleaseAppId) -> AppResult<ReleaseApp> {
+        let mut app = self.repository.get(id).await?;
+        app.needs_review = false;
+        self.repository.save(&app).await?;
+        Ok(app)
+    }
+
     pub async fn history(&self, id: TrackId) -> AppResult<Vec<Release>> {
         self.repository.releases(id, HISTORY).await
     }
@@ -1108,6 +1121,12 @@ impl ReleaseService {
     pub async fn start(self: &Arc<Self>, id: TrackId, tag: Option<String>) -> AppResult<()> {
         self.lifecycle.ensure_running()?;
         let (app, track) = self.track(id).await?;
+        if app.needs_review {
+            return Err(AppError::new(
+                ErrorCode::ReleaseReviewNeeded,
+                "This setup came from a backup file. Read its commands first.",
+            ));
+        }
         let tag = match tag.filter(|_| !track.tag_rule.is_late()) {
             Some(tag) => Some(image_tag(&tag)?),
             None if track.tag_rule.is_late() => None,

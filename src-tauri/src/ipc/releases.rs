@@ -27,6 +27,12 @@ pub async fn release_save(
     core.releases.save(id, input).await
 }
 
+/// The user has read the commands of a setup from a backup file.
+#[tauri::command]
+pub async fn release_accept(core: Core<'_>, id: ReleaseAppId) -> AppResult<ReleaseApp> {
+    core.releases.accept(id).await
+}
+
 #[tauri::command]
 pub async fn release_delete(core: Core<'_>, id: ReleaseAppId) -> AppResult<()> {
     core.releases.delete(id).await

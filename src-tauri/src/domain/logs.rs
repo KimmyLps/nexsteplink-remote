@@ -103,7 +103,7 @@ pub fn check_places(places: Vec<LogPlace>) -> AppResult<Vec<LogPlace>> {
 }
 
 /// Sources that are read together, by a name of the user's own.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct LogSet {

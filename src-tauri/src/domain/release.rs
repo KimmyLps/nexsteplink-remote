@@ -154,7 +154,7 @@ pub struct ReleaseAppInput {
     pub share_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Track {
@@ -168,7 +168,7 @@ pub struct Track {
     pub steps: Vec<Step>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ReleaseApp {
@@ -178,6 +178,9 @@ pub struct ReleaseApp {
     pub run_as: Option<RunAs>,
     pub tracks: Vec<Track>,
     pub share_id: Option<String>,
+    /// It came from a backup file, and nobody has read its commands on this computer yet.
+    #[serde(default)]
+    pub needs_review: bool,
 }
 
 /// Checks a branch name. What passes means nothing special to a shell or to git's options.
@@ -459,6 +462,7 @@ impl ReleaseAppInput {
         }
         let share_id = self.share_id.filter(|id| uuid::Uuid::parse_str(id).is_ok());
         Ok(ReleaseApp {
+            needs_review: false,
             id,
             name,
             server_id: self.server_id,

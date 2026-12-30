@@ -4,7 +4,7 @@ use super::{connections::lock, credentials::CredentialService};
 use crate::{
     application::{
         lifecycle::Lifecycle,
-        ports::{ApiAnswer, ApiCall, NamespaceMark, RancherAccess, RancherApi, RancherRepository},
+        ports::{ApiAnswer, ApiCall, RancherAccess, RancherApi, RancherRepository},
     },
     domain::{
         ids::RancherId,
