@@ -6,9 +6,12 @@ use crate::{
     domain::settings::Language,
     error::{AppError, AppResult},
     infrastructure::{
+        chats::HttpsChats,
         credential_vault::OsCredentialStore,
         logging,
-        platform::{self, local_shell::NativeShell, package::package_data_dir},
+        platform::{
+            self, local_shell::NativeShell, notices::SystemNotices, package::package_data_dir,
+        },
         rancher::HttpsRancher,
         ssh::RusshConnector,
     },
@@ -74,9 +77,23 @@ fn start_core(app: &App) -> AppResult<Arc<AppState>> {
         local_shell: Arc::new(NativeShell::new(&data_dir)),
         import_places: platform::imports::places(),
         rancher: Arc::new(HttpsRancher::default()),
+        chats: Arc::new(HttpsChats::default()),
+        desktop: Arc::new(notices(app)),
     };
     let core = AppState::start(&data_dir, adapters, CoreConfig::default());
     tauri::async_runtime::block_on(core).map(Arc::new)
+}
+
+fn notices(app: &App) -> SystemNotices {
+    let (looking, showing) = (app.handle().clone(), app.handle().clone());
+    SystemNotices {
+        app_id: app.config().identifier.clone(),
+        is_away: Box::new(move || {
+            let window = looking.get_webview_window("main");
+            window.is_none_or(|window| !window.is_focused().unwrap_or(false))
+        }),
+        come_forward: Arc::new(move || show_window(&showing)),
+    }
 }
 
 /// The window opens only once the core can answer it.

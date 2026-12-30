@@ -7,6 +7,12 @@ import type { AppEvent } from "./bindings/AppEvent";
 import type { AppSettings } from "./bindings/AppSettings";
 import type { BackPlan } from "./bindings/BackPlan";
 import type { BackTo } from "./bindings/BackTo";
+import type { Note } from "./bindings/Note";
+import type { NoteInput } from "./bindings/NoteInput";
+import type { Notices } from "./bindings/Notices";
+import type { ChatInput } from "./bindings/ChatInput";
+import type { ChatView } from "./bindings/ChatView";
+import type { ChatPlaces } from "./bindings/ChatPlaces";
 import type { Catalog } from "./bindings/Catalog";
 import type { Cluster } from "./bindings/Cluster";
 import type { ClusterContents } from "./bindings/ClusterContents";
@@ -222,6 +228,15 @@ export const ipc = {
   startRelease: (trackId: string, tag: string | null) => invoke<void>("release_start", { trackId, tag }),
   /** `seen` is what each workload of the step ran when the user said yes. */
   proceedRelease: (trackId: string, seen: string[]) => invoke<void>("release_proceed", { trackId, seen }),
+  loadNotes: () => invoke<Notices>("notes_load"),
+  addNote: (note: NoteInput) => invoke<Note>("note_add", { note }),
+  markNotesSeen: () => invoke<void>("notes_seen"),
+  clearNotes: () => invoke<void>("notes_clear"),
+  tryNotice: (title: string, detail: string) => invoke<void>("notice_try", { title, detail }),
+  saveChat: (id: string | null, input: ChatInput) => invoke<ChatView>("chat_save", { id, input }),
+  deleteChat: (id: string) => invoke<void>("chat_delete", { id }),
+  tryChat: (id: string | null, input: ChatInput, title: string, detail: string) => invoke<void>("chat_try", { id, input, title, detail }),
+  findChatPlaces: (id: string | null, token: string | null) => invoke<ChatPlaces>("chat_places", { id, token }),
   goOnRelease: (trackId: string) => invoke<void>("release_go_on", { trackId }),
   stopRelease: (trackId: string) => invoke<void>("release_stop", { trackId }),
   retryRelease: (request: RetryRequest) => invoke<void>("release_retry", { request }),

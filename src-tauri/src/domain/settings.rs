@@ -1,3 +1,4 @@
+use super::notify::NotifySettings;
 use crate::error::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -206,6 +207,8 @@ pub struct AppSettings {
     pub connection: ConnectionSettings,
     pub security: SecuritySettings,
     pub history: HistorySettings,
+    #[serde(default)]
+    pub notify: NotifySettings,
 }
 
 /// Whether a font name can go into a style sheet as it is.
@@ -240,6 +243,7 @@ impl AppSettings {
                 1,
                 300,
             ),
+            ("Disk limit", self.notify.disk_limit as u32, 50, 99),
             ("History retention", self.history.retention_days, 1, 3650),
         ];
         for (label, value, min, max) in in_range {

@@ -3,6 +3,7 @@ mod automation;
 mod host_trust;
 mod library;
 mod monitoring;
+mod notes;
 mod releases;
 mod servers;
 
@@ -11,6 +12,7 @@ pub use automation::{SqliteOnConnect, SqliteSyncPairs, SqliteTunnels};
 pub use host_trust::SqliteHostTrust;
 pub use library::{SqliteSettings, SqliteSnippets, SqliteWorkspace};
 pub use monitoring::SqliteMonitoring;
+pub use notes::SqliteNotes;
 pub use releases::{SqliteLogins, SqliteRanchers, SqliteReleases};
 pub use servers::{SqliteGroups, SqliteServers, SqliteTags};
 

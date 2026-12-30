@@ -7,6 +7,7 @@ import { terminals } from "../terminal/terminals";
 import { loadRunning, questionAsked, signedIn, syncUpdated, tunnelUpdated } from "./automation";
 import { loadActivity, refreshCatalog } from "./data";
 import { attempt } from "./errors";
+import { noteOpened, noteUnsent, serverDropped } from "./notify";
 import { monitorSessionClosed } from "./monitor";
 import { loadRollouts, rolloutUpdated } from "./rancher";
 import { loadReleaseRuns, releaseUpdated } from "./release";
@@ -345,6 +346,7 @@ function onSessionClosed(sessionId: string, reason: SessionCloseReason, exitCode
       : null;
   patchPane(pane.id, { status: "closed", sessionId: null, error, exitCode });
   releasePanel(pane.serverId);
+  if (reason === "connectionLost") serverDropped(pane.serverId);
 }
 
 export function handleEvent(event: AppEvent): void {
@@ -386,6 +388,12 @@ export function handleEvent(event: AppEvent): void {
       return;
     case "release.updated":
       releaseUpdated(event.payload);
+      return;
+    case "note.unsent":
+      noteUnsent(event.payload.id, event.payload.unsent);
+      return;
+    case "note.opened":
+      noteOpened(event.payload.id);
       return;
     case "events.missed":
       void resync();

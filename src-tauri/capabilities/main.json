@@ -139,6 +139,15 @@
     "allow-backup-create",
     "allow-backup-restore",
     "allow-app-restart",
+    "allow-notes-load",
+    "allow-note-add",
+    "allow-notes-seen",
+    "allow-notes-clear",
+    "allow-notice-try",
+    "allow-chat-save",
+    "allow-chat-delete",
+    "allow-chat-try",
+    "allow-chat-places",
     "allow-update-check",
     "allow-update-open"
   ]

@@ -10,6 +10,7 @@ pub mod image;
 pub mod import;
 pub mod login;
 pub mod monitoring;
+pub mod notify;
 pub mod on_connect;
 pub mod path;
 pub mod rancher;

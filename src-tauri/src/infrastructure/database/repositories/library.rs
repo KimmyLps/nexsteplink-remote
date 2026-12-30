@@ -173,6 +173,7 @@ impl SettingsRepository for SqliteSettings {
             connection: self.section("connection").await?,
             security: self.section("security").await?,
             history: self.section("history").await?,
+            notify: self.section("notify").await?,
         };
         Ok(settings.validated().unwrap_or_default())
     }
@@ -184,6 +185,7 @@ impl SettingsRepository for SqliteSettings {
         put(&mut tx, "connection", &settings.connection).await?;
         put(&mut tx, "security", &settings.security).await?;
         put(&mut tx, "history", &settings.history).await?;
+        put(&mut tx, "notify", &settings.notify).await?;
         tx.commit().await.map_err(db_error)
     }
 }

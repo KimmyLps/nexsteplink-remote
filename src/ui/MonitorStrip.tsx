@@ -1,15 +1,16 @@
 import { ArrowDown, ArrowUp, HardDrive } from "lucide-react";
-import { chartLines, formatDuration, formatPercent, formatRate, fullest, fullness, NEARLY_FULL, traffic } from "../lib/machine";
+import { chartLines, formatDuration, formatPercent, formatRate, fullest, fullness, traffic } from "../lib/machine";
 import { formatSize } from "../lib/format";
 import { openMonitor, useMonitor } from "../state/monitor";
 import { focusPane, serverName } from "../state/sessions";
-import { useText } from "../state/store";
+import { useStore, useText } from "../state/store";
 
 /** How many readings the small chart shows. */
 const POINTS = 31;
 
 /** One line under a terminal with the server's state. Opens the full page. */
 export function MonitorStrip({ server, paneId }: { server: string; paneId: string }) {
+  const diskLimit = useStore((state) => state.settings.notify.diskLimit);
   const t = useText();
   const watch = useMonitor((state) => state.watches[server]);
   // Servers that can't be watched say so on the page. Here it would only take a line away.
@@ -73,7 +74,7 @@ export function MonitorStrip({ server, paneId }: { server: string; paneId: strin
         </span>
       )}
       {mount && (
-        <span className={`mg ${full >= NEARLY_FULL ? "y" : ""}`}>
+        <span className={`mg ${full >= diskLimit ? "y" : ""}`}>
           <HardDrive size={14} />
           <b>
             {mount.path} {full}%

@@ -2,7 +2,8 @@
 import type { AppearanceSettings } from "./AppearanceSettings";
 import type { ConnectionSettings } from "./ConnectionSettings";
 import type { HistorySettings } from "./HistorySettings";
+import type { NotifySettings } from "./NotifySettings";
 import type { SecuritySettings } from "./SecuritySettings";
 import type { TerminalSettings } from "./TerminalSettings";
 
-export type AppSettings = { appearance: AppearanceSettings, terminal: TerminalSettings, connection: ConnectionSettings, security: SecuritySettings, history: HistorySettings, };
+export type AppSettings = { appearance: AppearanceSettings, terminal: TerminalSettings, connection: ConnectionSettings, security: SecuritySettings, history: HistorySettings, notify: NotifySettings, };

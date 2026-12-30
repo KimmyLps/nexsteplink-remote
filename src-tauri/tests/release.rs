@@ -446,7 +446,9 @@ async fn new_pods_are_watched_after_they_started() {
     let watching = || team.run(0).state == RunState::Watching;
     eventually("the pods are watched", watching).await;
     eventually("a pod was seen", || {
-        team.run(0).watch.is_some_and(|watch| !watch.pods.is_empty())
+        team.run(0)
+            .watch
+            .is_some_and(|watch| !watch.pods.is_empty())
     })
     .await;
     team.releases().go_on(team.ids[0]).unwrap();
@@ -457,7 +459,9 @@ async fn new_pods_are_watched_after_they_started() {
     team.begin(0, "1.0.2").await;
     eventually("the pods are watched", watching).await;
     eventually("a pod was seen", || {
-        team.run(0).watch.is_some_and(|watch| !watch.pods.is_empty())
+        team.run(0)
+            .watch
+            .is_some_and(|watch| !watch.pods.is_empty())
     })
     .await;
     let image = format!("{IMAGE}/dev:1.0.2");
@@ -472,10 +476,7 @@ async fn new_pods_are_watched_after_they_started() {
     let fallen = team.run(0).fallen.unwrap();
     assert!(fallen.has_previous);
     let end = fallen.end.unwrap();
-    assert_eq!(
-        (end.reason.as_str(), end.exit_code),
-        ("OOMKilled", 137)
-    );
+    assert_eq!((end.reason.as_str(), end.exit_code), ("OOMKilled", 137));
     assert_eq!(team.running("dev"), "1.0.2");
 
     // The user keeps it: no second deploy, and the falls are still told at the end.
@@ -496,7 +497,9 @@ async fn new_pods_are_watched_after_they_started() {
     team.begin(0, "1.0.3").await;
     eventually("the pods are watched", watching).await;
     eventually("a pod was seen", || {
-        team.run(0).watch.is_some_and(|watch| !watch.pods.is_empty())
+        team.run(0)
+            .watch
+            .is_some_and(|watch| !watch.pods.is_empty())
     })
     .await;
     team.rancher.fall(&format!("{IMAGE}/dev:1.0.3"), 5);

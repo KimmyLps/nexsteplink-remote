@@ -1,4 +1,4 @@
-import { Palette, ShieldCheck } from "lucide-react";
+import { Bell, Palette, ShieldCheck } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { AppearanceSettings } from "../ipc/bindings/AppearanceSettings";
 import { ipc } from "../ipc/client";
@@ -316,6 +316,15 @@ export function SettingsPage() {
             <ShieldCheck size={18} />
             {t("เปิดเสมอ", "Always on")}
           </span>
+        </Setting>
+        <Setting
+          name={t("การแจ้งเตือน", "Notifications")}
+          detail={t("บนเครื่องนี้ และในแชตของทีม", "On this computer, and in your team chat")}
+        >
+          <button className="btn" onClick={() => set({ screen: "notify" })}>
+            <Bell size={16} />
+            {t("ตั้งค่าแจ้งเตือน", "Set up")}
+          </button>
         </Setting>
         <Setting
           name={t("ไฟล์สำรอง", "Backup")}

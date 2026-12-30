@@ -2,6 +2,7 @@
 import type { AuthPromptEvent } from "./AuthPromptEvent";
 import type { ConnectionStateChanged } from "./ConnectionStateChanged";
 import type { EventId } from "./EventId";
+import type { NoteId } from "./NoteId";
 import type { ReleaseRun } from "./ReleaseRun";
 import type { Rollout } from "./Rollout";
 import type { SessionClosed } from "./SessionClosed";
@@ -9,5 +10,6 @@ import type { SessionView } from "./SessionView";
 import type { SyncRun } from "./SyncRun";
 import type { TransferJob } from "./TransferJob";
 import type { TunnelStatus } from "./TunnelStatus";
+import type { Unsent } from "./Unsent";
 
-export type AppEvent = { eventId: EventId, occurredAt: number, } & ({ "eventType": "connection.state_changed", "payload": ConnectionStateChanged } | { "eventType": "auth.prompt", "payload": AuthPromptEvent } | { "eventType": "session.created", "payload": SessionView } | { "eventType": "session.closed", "payload": SessionClosed } | { "eventType": "transfer.updated", "payload": TransferJob } | { "eventType": "tunnel.updated", "payload": TunnelStatus } | { "eventType": "sync.updated", "payload": SyncRun } | { "eventType": "rollout.updated", "payload": Rollout } | { "eventType": "release.updated", "payload": ReleaseRun } | { "eventType": "events.missed" });
+export type AppEvent = { eventId: EventId, occurredAt: number, } & ({ "eventType": "connection.state_changed", "payload": ConnectionStateChanged } | { "eventType": "auth.prompt", "payload": AuthPromptEvent } | { "eventType": "session.created", "payload": SessionView } | { "eventType": "session.closed", "payload": SessionClosed } | { "eventType": "transfer.updated", "payload": TransferJob } | { "eventType": "tunnel.updated", "payload": TunnelStatus } | { "eventType": "sync.updated", "payload": SyncRun } | { "eventType": "rollout.updated", "payload": Rollout } | { "eventType": "release.updated", "payload": ReleaseRun } | { "eventType": "note.unsent", "payload": { id: NoteId, unsent: Array<Unsent>, } } | { "eventType": "note.opened", "payload": { id: NoteId, } } | { "eventType": "events.missed" });

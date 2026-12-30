@@ -6,7 +6,8 @@ pub use bus::{BroadcastBus, Subscription};
 
 use crate::domain::{
     connection::ConnectionState,
-    ids::{AttemptId, EventId, PromptId, ServerId, SessionId},
+    ids::{AttemptId, EventId, NoteId, PromptId, ServerId, SessionId},
+    notify::Unsent,
     rancher::Rollout,
     release::ReleaseRun,
     session::SessionView,
@@ -40,6 +41,12 @@ pub enum EventBody {
     /// Says where a run is. Its output is asked for separately.
     #[serde(rename = "release.updated")]
     ReleaseUpdated(Box<ReleaseRun>),
+    /// Chats that a note didn't reach.
+    #[serde(rename = "note.unsent")]
+    NoteUnsent { id: NoteId, unsent: Vec<Unsent> },
+    /// The user pressed a notification of the operating system.
+    #[serde(rename = "note.opened")]
+    NoteOpened { id: NoteId },
     /// The listener fell behind and must query current state again.
     #[serde(rename = "events.missed")]
     EventsMissed,
