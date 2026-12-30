@@ -131,8 +131,8 @@ export function NotifyPage() {
           <h2 style={{ fontSize: 18 }}>{t("แชตของทีม", "Team chat")}</h2>
           <p className="mut">
             {t(
-              "ส่งชื่อ app เวอร์ชัน สภาพแวดล้อม และผล ไม่ส่ง log รหัส หรือที่อยู่เซิร์ฟเวอร์ ถ้าหลายคนเปิดโปรแกรมพร้อมกัน เรื่องดิสก์และเซิร์ฟเวอร์หลุดอาจเข้าแชตซ้ำ",
-              "Sends the app name, version, environment and result. Never logs, passwords or server addresses. If several people have the app open, disk and dropped-server messages may arrive more than once.",
+              "ส่งชื่อ app หรือชื่อเซิร์ฟเวอร์ เวอร์ชัน สภาพแวดล้อม และผล ไม่ส่ง log รหัส หรือที่อยู่เซิร์ฟเวอร์ ถ้าหลายคนเปิดโปรแกรมพร้อมกัน เรื่องดิสก์และเซิร์ฟเวอร์หลุดอาจเข้าแชตซ้ำ",
+              "Sends the name of the app or server, version, environment and result. Never logs, passwords or server addresses. If several people have the app open, disk and dropped-server messages may arrive more than once.",
             )}
           </p>
           <div className="col">
