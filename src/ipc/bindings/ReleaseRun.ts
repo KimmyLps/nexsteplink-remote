@@ -2,6 +2,7 @@
 import type { AppError } from "./AppError";
 import type { Change } from "./Change";
 import type { Code } from "./Code";
+import type { LoginQuestion } from "./LoginQuestion";
 import type { ReleaseAppId } from "./ReleaseAppId";
 import type { RunId } from "./RunId";
 import type { RunState } from "./RunState";
@@ -28,4 +29,8 @@ changes: Array<Change>,
 /**
  * Going back is all that is left to try. The steps can't carry on.
  */
-isGoingBack: boolean, error: AppError | null, };
+isGoingBack: boolean, 
+/**
+ * What the command that runs now waits for.
+ */
+question: LoginQuestion | null, error: AppError | null, };

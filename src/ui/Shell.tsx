@@ -205,9 +205,10 @@ function ReleaseStatus() {
   const app = useStore((state) => findTrack(state, run?.trackId ?? null)?.app);
   if (!run || !found || !app) return null;
   const { state, tag } = run;
-  const isWaiting = state === "waiting" || state === "moved";
+  const isWaiting = state === "waiting" || state === "moved" || run.question !== null;
   let text = t(`กำลังออก ${tag ?? ""}`, `releasing ${tag ?? ""}`);
-  if (isWaiting) text = t("รอคุณกดไปต่อ", "waiting for you");
+  if (run.question) text = t("รอคุณตอบ", "waiting for your answer");
+  else if (isWaiting) text = t("รอคุณกดไปต่อ", "waiting for you");
   else if (state === "failed") text = t("หยุดอยู่", "stopped");
   else if (state === "goingBack") text = t("กำลังย้อนกลับ", "going back");
   return (

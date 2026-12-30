@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import type { DeployTarget } from "../ipc/bindings/DeployTarget";
+import type { RunAs } from "../ipc/bindings/RunAs";
 import { keyText, containerOf, splitImage } from "../lib/images";
 import { sendsTo } from "../lib/release";
 import {
@@ -17,10 +18,21 @@ import {
 import { findWorkload, markOf } from "../state/rancher";
 import { acceptReview, isLive } from "../state/release";
 import { serverName } from "../state/sessions";
-import { set, useStore, useText } from "../state/store";
+import { set, tr, useStore, useText } from "../state/store";
 import { ServerOptions } from "./parts";
+import { runAsText } from "./ReleaseLogin";
 import { ContainerSelect, WorkloadSelect } from "./ReleaseEditor";
 import { MarkTape } from "./Rollout";
+
+/** The account that every step on the build machine runs as. */
+function runAsLine(runAs: RunAs | null | undefined): ReviewLine {
+  return {
+    kind: "runAs",
+    title: tr("ทำงานบนเครื่อง build ด้วย", "Works on the build machine as"),
+    text: runAs ? runAsText(runAs) : tr("user ที่ใช้เชื่อมต่อ", "The user that connects"),
+    isCommand: !!runAs,
+  };
+}
 
 /** A setup from a file runs only after someone here has seen every command in it. */
 export function ReleaseReview({ review }: { review: Review }) {
@@ -55,6 +67,14 @@ export function ReleaseReview({ review }: { review: Review }) {
               )}
         </p>
       </div>
+      {(file.runAs || old?.runAs) && (
+        <ol className="rvl">
+          <Line
+            now={runAsLine(file.runAs)}
+            before={old ? runAsLine(old.runAs) : runAsLine(file.runAs)}
+          />
+        </ol>
+      )}
       {tracks.map(({ track, before }) => (
         <div key={track.name} className="col" style={{ gap: 6 }}>
           {track.name && <h2>{track.name}</h2>}
@@ -114,13 +134,13 @@ export function ReleaseReview({ review }: { review: Review }) {
   );
 }
 
-function Line({ number, now, before }: { number: number; now: ReviewLine | null; before: ReviewLine | null }) {
+function Line({ number, now, before }: { number?: number; now: ReviewLine | null; before: ReviewLine | null }) {
   const t = useText();
   const isChanged = !isSameLine(now, before);
   const hosts = now ? sendsTo(now.text) : [];
   return (
     <li className={`rvs ${isChanged ? "chg" : ""}`}>
-      <span className="mut mono">{number}</span>
+      {number !== undefined && <span className="mut mono">{number}</span>}
       <div className="col" style={{ gap: 3, minWidth: 0 }}>
         <b>{now?.title ?? t("ขั้นนี้ถูกเอาออก", "This step was removed")}</b>
         {isChanged && before && (

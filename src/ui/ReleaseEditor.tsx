@@ -28,6 +28,7 @@ import { clusterName, findWorkload, isProduction, markOf } from "../state/ranche
 import { deleteSetup, exportSetup, saveDraft } from "../state/release";
 import { get, set, tr, useStore, useText, type State } from "../state/store";
 import { IconButton, ServerOptions } from "./parts";
+import { RunAsFields, SavedLogins } from "./ReleaseLogin";
 import { MarkTape } from "./Rollout";
 
 const setDraft = (releaseDraft: ReleaseDraft) => set({ releaseDraft });
@@ -107,7 +108,16 @@ export function ReleaseEditor({ draft }: { draft: ReleaseDraft }) {
             <ServerOptions />
           </select>
         </label>
+        <RunAsFields runAs={draft.runAs} onChange={(runAs) => setDraft({ ...draft, runAs, error: null })} />
       </div>
+      {draft.runAs && (
+        <p className="mut" style={{ marginTop: -8 }}>
+          {t(
+            "ทุกขั้นบนเครื่อง build ทำงานเป็น user นี้ ส่วน ~ ในโฟลเดอร์โค้ดยังหมายถึง home ของ user ที่ใช้เชื่อมต่อ",
+            "Every step on the build machine runs as this user. In the code folder, ~ still means the home of the user that connects.",
+          )}
+        </p>
+      )}
       <Environments draft={draft} />
       <div className="rfm">
         {draft.hasNames && <EnvironmentFields draft={draft} track={track} />}
@@ -142,10 +152,11 @@ export function ReleaseEditor({ draft }: { draft: ReleaseDraft }) {
       </div>
       <p className="mut" style={{ marginTop: -8 }}>
         {t(
-          "ใช้ git และ registry ที่เข้าสู่ระบบไว้แล้วในเครื่อง build โปรแกรมไม่ถามและไม่เก็บรหัสเหล่านั้น",
-          "Uses the git and registry sign-ins already on the build machine. The app never asks for or stores them.",
+          "ถ้า sudo, git, registry หรือคำสั่งไหนถามรหัสระหว่างทำ โปรแกรมจะขึ้นช่องให้ตอบแล้วทำต่อ และไม่เก็บคำตอบไว้ เว้นแต่คุณติ๊กให้จำ",
+          "When sudo, git, a registry or a command asks for a password, the app shows the question and carries on after your answer. It keeps no answer unless you tick to save it.",
         )}
       </p>
+      {draft.serverId && <SavedLogins key={draft.serverId} serverId={draft.serverId} />}
       <div className="col" style={{ gap: 8 }}>
         <h2>{t("ขั้นตอน ทำจากบนลงล่าง", "Steps, from top to bottom")}</h2>
         {steps.map((step, index) => (

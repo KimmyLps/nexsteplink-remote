@@ -1,8 +1,9 @@
 use super::{get, parse, parse_optional, require_change};
 use crate::{
-    application::ports::{NamespaceMark, RancherRepository, ReleaseRepository},
+    application::ports::{LoginRepository, NamespaceMark, RancherRepository, ReleaseRepository},
     domain::{
         ids::*,
+        login::SavedLogin,
         now_ms,
         rancher::{CertificateTrust, Rancher, RancherAddress},
         release::{Release, ReleaseApp, ReleaseOutcome, TagRule, Track},
@@ -135,6 +136,7 @@ fn app(row: &SqliteRow) -> AppResult<ReleaseApp> {
         id: parse(row, "id", |id| ReleaseAppId::parse(id).ok())?,
         name: get(row, "name")?,
         server_id: parse_optional(row, "server_id", |id| ServerId::parse(id).ok())?,
+        run_as: parse_optional(row, "run_as_json", |text| serde_json::from_str(text).ok())?,
         share_id: get(row, "share_id")?,
         tracks: Vec::new(),
     })
@@ -201,14 +203,17 @@ impl ReleaseRepository for SqliteReleases {
         let now = now_ms();
         let mut write = self.0.begin().await.map_err(db_error)?;
         sqlx::query(
-            "INSERT INTO release_apps (id, name, server_id, share_id, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?)
+            "INSERT INTO release_apps (id, name, server_id, run_as_json, share_id, created_at,
+                updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (id) DO UPDATE SET name = excluded.name, server_id = excluded.server_id,
-                share_id = excluded.share_id, updated_at = excluded.updated_at",
+                run_as_json = excluded.run_as_json, share_id = excluded.share_id,
+                updated_at = excluded.updated_at",
         )
         .bind(app.id.to_string())
         .bind(&app.name)
         .bind(app.server_id.map(|id| id.to_string()))
+        .bind(app.run_as.as_ref().map(json).transpose()?)
         .bind(&app.share_id)
         .bind(now)
         .bind(now)
@@ -299,5 +304,56 @@ impl ReleaseRepository for SqliteReleases {
         .await
         .map_err(db_error)?;
         Ok(())
+    }
+}
+
+pub struct SqliteLogins(pub SqlitePool);
+
+#[async_trait]
+impl LoginRepository for SqliteLogins {
+    async fn list(&self) -> AppResult<Vec<SavedLogin>> {
+        let rows = sqlx::query("SELECT * FROM release_logins ORDER BY question, created_at")
+            .fetch_all(&self.0)
+            .await
+            .map_err(db_error)?;
+        rows.iter()
+            .map(|row| {
+                Ok(SavedLogin {
+                    id: parse(row, "id", |id| SavedLoginId::parse(id).ok())?,
+                    server_id: parse(row, "server_id", |id| ServerId::parse(id).ok())?,
+                    asker: get(row, "asker")?,
+                    question: get(row, "question")?,
+                    secret_ref: get(row, "secret_ref")?,
+                })
+            })
+            .collect()
+    }
+
+    async fn save(&self, login: &SavedLogin) -> AppResult<()> {
+        sqlx::query(
+            "INSERT INTO release_logins (id, server_id, asker, question, secret_ref, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT (server_id, asker, question) DO UPDATE SET
+                secret_ref = excluded.secret_ref, created_at = excluded.created_at",
+        )
+        .bind(login.id.to_string())
+        .bind(login.server_id.to_string())
+        .bind(&login.asker)
+        .bind(&login.question)
+        .bind(&login.secret_ref)
+        .bind(now_ms())
+        .execute(&self.0)
+        .await
+        .map_err(db_error)?;
+        Ok(())
+    }
+
+    async fn delete(&self, id: SavedLoginId) -> AppResult<()> {
+        let result = sqlx::query("DELETE FROM release_logins WHERE id = ?")
+            .bind(id.to_string())
+            .execute(&self.0)
+            .await
+            .map_err(db_error)?;
+        require_change(&result, "saved answer")
     }
 }

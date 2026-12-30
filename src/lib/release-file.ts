@@ -55,7 +55,7 @@ export function oldTrack(old: ReleaseApp | null, index: number, name: string): T
 }
 
 export interface ReviewLine {
-  kind: StepKind;
+  kind: StepKind | "runAs";
   title: string;
   /** The command, or for a deploy what it does. */
   text: string;
@@ -140,6 +140,7 @@ export function acceptedInput({ file, old, serverId, servers, targets }: Review)
   return {
     name: file.name,
     serverId,
+    runAs: file.runAs ?? null,
     shareId: file.shareId,
     tracks: file.environments.map((track, index) => {
       const { compareWith, steps, ...rest } = track;

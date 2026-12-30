@@ -141,8 +141,10 @@ impl CatalogService {
                 format!("{} is reached through this server.", other.name),
             ));
         }
+        let mut references = self.credentials.answer_refs(id).await?;
+        references.extend(server.credential_ref);
         self.servers.delete(id).await?;
-        if let Some(reference) = server.credential_ref {
+        for reference in references {
             self.credentials.discard(&reference).await;
         }
         Ok(())

@@ -3,6 +3,7 @@
 import type { DeployTarget } from "../ipc/bindings/DeployTarget";
 import type { ReleaseApp } from "../ipc/bindings/ReleaseApp";
 import type { ReleaseAppInput } from "../ipc/bindings/ReleaseAppInput";
+import type { RunAs } from "../ipc/bindings/RunAs";
 import type { Step } from "../ipc/bindings/Step";
 import type { TagRule } from "../ipc/bindings/TagRule";
 import type { Track } from "../ipc/bindings/Track";
@@ -34,6 +35,7 @@ export interface ReleaseDraft {
   shareId: string | null;
   name: string;
   serverId: string | null;
+  runAs: RunAs | null;
   tracks: DraftTrack[];
   /** Which environment is open. */
   at: number;
@@ -227,6 +229,7 @@ export function newDraft(template: TemplateId, names: string[], serverId: string
     shareId: null,
     name: "",
     serverId,
+    runAs: null,
     tracks: names.length > 1 ? names.map(track) : [track("")],
     at: 0,
     hasNames: names.length > 1,
@@ -236,12 +239,13 @@ export function newDraft(template: TemplateId, names: string[], serverId: string
   };
 }
 
-export function draftOf({ id, shareId, name, serverId, tracks }: ReleaseApp, trackId: string | null): ReleaseDraft {
+export function draftOf({ id, shareId, name, serverId, runAs, tracks }: ReleaseApp, trackId: string | null): ReleaseDraft {
   return {
     id,
     shareId,
     name,
     serverId,
+    runAs,
     tracks: tracks.map((track) => ({
       ...track,
       steps: track.steps.map((step): DraftStep => {
@@ -258,10 +262,11 @@ export function draftOf({ id, shareId, name, serverId, tracks }: ReleaseApp, tra
   };
 }
 
-export function inputOf({ name, serverId, shareId, tracks }: ReleaseDraft): ReleaseAppInput {
+export function inputOf({ name, serverId, runAs, shareId, tracks }: ReleaseDraft): ReleaseAppInput {
   return {
     name: name.trim(),
     serverId,
+    runAs,
     shareId,
     tracks: tracks.map((track) => ({
       ...track,
@@ -370,6 +375,7 @@ function trackProblem(draft: ReleaseDraft, track: DraftTrack, t: Text): { step?:
   if (!draft.name.trim()) return { error: t("ใส่ชื่อของชุดนี้", "Enter a name") };
   if (draft.hasNames && !track.name.trim()) return { error: t("ใส่ชื่อสภาพแวดล้อม", "Enter the environment name") };
   const needsServer = steps.some((step, index) => (step.kind === "deploy" ? changesImage(track, index) : step.kind !== "ask"));
+  if (draft.runAs && !draft.runAs.user.trim()) return { error: t("ใส่ชื่อ user ที่จะใช้ทำงานบนเครื่อง build", "Enter the user that does the work on the build machine") };
   if (needsServer && !draft.serverId) return { error: t("เลือกเครื่อง build", "Choose the build machine") };
   if ((pull >= 0 || first("build") >= 0) && !/^(\/|~$|~\/)/.test(track.folder.trim())) {
     return { error: t("ใส่โฟลเดอร์โค้ดแบบเต็ม เช่น ~/shop", "Enter the full code folder, such as ~/shop") };

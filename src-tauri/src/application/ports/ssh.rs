@@ -77,7 +77,9 @@ pub trait SshTransport: Send + Sync {
     /// the shell's input, so the account's own login shell doesn't matter. Text
     /// from the UI or the server must go through `shell_quote` first.
     async fn run_script(&self, script: &str, timeout: Duration) -> AppResult<String>;
-    /// Runs a script the same way, but hands on its output as it comes, however long it takes.
+    /// Runs a script with a terminal of its own, so that programs can ask for something, and
+    /// hands on its output as it comes, however long it takes. An account that isn't given a
+    /// terminal gets an empty input instead.
     async fn start_script(&self, script: &str) -> AppResult<Shell>;
     /// Opens a connection from the server to `host`, which the server looks up.
     async fn connect_to(&self, host: &str, port: u16) -> AppResult<TunnelStream>;

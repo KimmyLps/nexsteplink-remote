@@ -30,7 +30,7 @@
 | Tunnel | `tunnel_list`, `tunnel_save`, `tunnel_delete`, `tunnel_start`, `tunnel_stop`, `tunnel_statuses` |
 | Sync | `sync_list`, `sync_save`, `sync_delete`, `sync_compare`, `sync_run`, `sync_cancel`, `sync_close`, `sync_runs` |
 | Rancher | `rancher_list`, `rancher_connect`, `rancher_delete`, `rancher_clusters`, `rancher_load`, `rancher_mark`, `workload_detail`, `workload_log`, `workload_change`, `rollout_list`, `rollout_dismiss` |
-| Release | `release_list`, `release_save`, `release_delete`, `release_history`, `release_tags`, `release_images`, `release_connect`, `release_start`, `release_proceed`, `release_stop`, `release_retry`, `release_close`, `release_runs`, `release_output`, `release_plan_back`, `release_go_back`, `release_export`, `release_import` |
+| Release | `release_list`, `release_save`, `release_delete`, `release_history`, `release_tags`, `release_images`, `release_connect`, `release_start`, `release_proceed`, `release_answer`, `release_stop`, `release_retry`, `release_close`, `release_runs`, `release_output`, `release_plan_back`, `release_go_back`, `release_export`, `release_import`, `release_logins`, `release_login_forget` |
 | Session | `session_list` |
 | Backup | `backup_create`, `backup_restore` |
 | App | `app_restart`, `update_check`, `update_open` |

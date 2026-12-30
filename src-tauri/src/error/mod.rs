@@ -65,6 +65,10 @@ pub enum ErrorCode {
     ReleaseUnchecked,
     /// Pods of the new version don't start.
     ReleaseRolloutFailed,
+    /// Changing to the account that does the work didn't succeed.
+    ReleaseSwitchFailed,
+    /// Something has to be typed first, and no run is there to ask for it.
+    ReleaseLoginNeeded,
     /// Another run works in the same folder.
     ReleaseFolderBusy,
     ImportUnreadable,
