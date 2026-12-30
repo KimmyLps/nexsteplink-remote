@@ -19,6 +19,7 @@ use crate::{
             notify::NotifyService,
             rancher::{Pace, RancherService},
             releases::{ReleaseService, WatchPace},
+            rounds::RoundService,
             sessions::SessionService,
             sync::SyncService,
             transfers::TransferService,
@@ -56,6 +57,7 @@ pub struct AppState {
     pub sync: Arc<SyncService>,
     pub rancher: Arc<RancherService>,
     pub releases: Arc<ReleaseService>,
+    pub rounds: Arc<RoundService>,
     pub notify: Arc<NotifyService>,
     database: Arc<Database>,
     lifecycle: Lifecycle,
@@ -148,6 +150,7 @@ impl AppState {
                 minute: config.watch_minute,
             },
         );
+        let rounds = RoundService::new(releases.clone(), events.clone(), lifecycle.clone());
         let notify = Arc::new(NotifyService {
             notes: Arc::new(SqliteNotes(pool.clone())),
             settings: library.settings.clone(),
@@ -182,6 +185,7 @@ impl AppState {
             sync,
             rancher,
             releases,
+            rounds,
             notify,
             database,
             lifecycle,

@@ -54,6 +54,7 @@ id_types!(
     TrackId,
     ReleaseId,
     RunId,
+    RoundId,
     QuestionId,
     SavedLoginId,
     NoteId,

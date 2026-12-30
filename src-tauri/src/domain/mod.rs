@@ -17,6 +17,7 @@ pub mod rancher;
 pub mod release;
 pub mod release_file;
 pub mod report;
+pub mod round;
 pub mod secret;
 pub mod server;
 pub mod session;

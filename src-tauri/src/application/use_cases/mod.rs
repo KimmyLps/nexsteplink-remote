@@ -11,6 +11,7 @@ pub mod notify;
 pub mod rancher;
 pub mod releases;
 mod remote_run;
+pub mod rounds;
 pub mod sessions;
 pub mod sync;
 pub mod transfers;

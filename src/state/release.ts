@@ -17,12 +17,13 @@ import { needsSignIn, signInFor } from "./automation";
 import { attempt } from "./errors";
 import { runChanged } from "./notify";
 import { clusterName, findWorkload, isProduction, loadClusters, loadPlace, markOf } from "./rancher";
+import { isInRound, loadRound } from "./round";
 import { newId } from "./sessions";
 import { ask, get, say, set, tr, type State } from "./store";
 
 export async function loadReleases(): Promise<void> {
   set({ releaseApps: await ipc.listReleaseApps() });
-  await loadReleaseRuns();
+  await Promise.all([loadReleaseRuns(), loadRound()]);
 }
 
 export async function loadReleaseRuns(): Promise<void> {
@@ -44,7 +45,13 @@ export function findTrack({ releaseApps }: State, trackId: string | null): { app
 }
 
 export function openRelease(trackId: string): void {
-  set({ screen: "release", releaseTrack: trackId, releaseDraft: null, releaseReview: null, palette: false });
+  set({ screen: "release", releaseTrack: trackId, releaseDraft: null, releaseReview: null, isRoundOpen: false, palette: false });
+}
+
+/** Today, for tags that hold the date. */
+export function dayText(): string {
+  const today = new Date();
+  return [today.getFullYear(), today.getMonth() + 1, today.getDate()].map((part) => String(part).padStart(2, "0")).join(".");
 }
 
 /* What runs now */
@@ -83,7 +90,7 @@ export function runToShow({ releaseRuns }: State): ReleaseRun | undefined {
 export function releaseUpdated(run: ReleaseRun): void {
   const before = get().releaseRuns[run.trackId];
   set(({ releaseRuns }) => ({ releaseRuns: { ...releaseRuns, [run.trackId]: run } }));
-  runChanged(before, run, false);
+  runChanged(before, run, isInRound(get(), run.trackId));
   if (before?.id === run.id && before.state === run.state) return;
   // Every change in Rancher is in the history at once, not only finished releases.
   void loadHistory(run.trackId);
@@ -254,6 +261,7 @@ export function newSetup(template: TemplateId, names: string[]): void {
     dialog: null,
     screen: "release",
     releaseReview: null,
+    isRoundOpen: false,
     releaseDraft: newDraft(template, names, serverId, tr("รันชุดทดสอบ", "Run the tests")),
   });
 }

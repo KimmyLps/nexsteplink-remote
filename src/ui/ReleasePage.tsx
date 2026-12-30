@@ -1,4 +1,4 @@
-import { Play, Plus, Settings, Square, SquareTerminal } from "lucide-react";
+import { Play, Plus, Settings, Ship, Square, SquareTerminal } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Change } from "../ipc/bindings/Change";
 import type { Code } from "../ipc/bindings/Code";
@@ -22,6 +22,7 @@ import {
   askToGoBack,
   canReturnTo,
   closeRelease,
+  dayText,
   editSetup,
   findTrack,
   goOnRelease,
@@ -38,12 +39,14 @@ import {
   stopRelease,
   targetImage,
 } from "../state/release";
+import { allTracks, isHeld, openRound } from "../state/round";
 import { openServer, serverName } from "../state/sessions";
 import { set, tr, useStore, useText, type State } from "../state/store";
 import { Empty, IconButton } from "./parts";
 import { ReleaseEditor } from "./ReleaseEditor";
 import { LoginBox, PasswordForm, TypeAnswer } from "./ReleaseLogin";
 import { ReleaseReview } from "./ReleaseReview";
+import { roundWord, RoundView } from "./RoundView";
 import { FallenPodBox, WatchBox } from "./ReleaseWatch";
 import { MarkTape, RolloutPods, rolloutProblem } from "./Rollout";
 
@@ -52,13 +55,13 @@ const addSetup = () => set({ dialog: { kind: "newRelease", from: "templates" } }
 export function ReleasePage() {
   const t = useText();
   const state = useStore();
-  const { releaseApps, releaseDraft, releaseReview, releaseTrack } = state;
+  const { releaseApps, releaseDraft, releaseReview, releaseTrack, isRoundOpen } = state;
   const first = releaseApps[0];
   const open = findTrack(state, releaseTrack) ?? (first && { app: first, track: mainTrack(state, first) });
   useClusters();
-  const isChoosing = releaseDraft !== null || releaseReview !== null;
+  const isChoosing = releaseDraft !== null || releaseReview !== null || isRoundOpen;
   const needed = releaseApps.flatMap(({ tracks }) => tracks.flatMap(trackTargets)).map(({ workload }) => placeText(workload));
-  usePlaces(isChoosing ? readyPlaces(state) : needed);
+  usePlaces(releaseDraft || releaseReview ? readyPlaces(state) : needed);
   return (
     <>
       <section className="page" style={{ flex: "0 0 236px", padding: "24px 12px 24px 16px", gap: 12 }}>
@@ -88,12 +91,21 @@ export function ReleasePage() {
             );
           })}
         </div>
+        {allTracks(state).length > 1 && (
+          <button className={`nav ${isRoundOpen ? "on" : ""}`} aria-pressed={isRoundOpen} onClick={openRound}>
+            <Ship size={16} />
+            <span className="grow">{t("ออกหลาย app", "Several apps")}</span>
+            <span className="mut">{roundWord(state.round)}</span>
+          </button>
+        )}
       </section>
       <section className="page rel" style={{ borderLeft: "1px solid var(--line)" }}>
         {releaseReview ? (
           <ReleaseReview review={releaseReview} />
         ) : releaseDraft ? (
           <ReleaseEditor draft={releaseDraft} />
+        ) : isRoundOpen ? (
+          <RoundView />
         ) : open ? (
           <AppView key={open.track.id} {...open} />
         ) : (
@@ -217,9 +229,7 @@ function useTagIdeas(trackId: string, now: string | null, same: string | null): 
   const [ideas, setIdeas] = useState<TagIdea[]>([]);
   useEffect(() => {
     let isCurrent = true;
-    const today = new Date();
-    const day = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map((part) => String(part).padStart(2, "0")).join(".");
-    ipc.suggestTags(trackId, now, same, day).then(
+    ipc.suggestTags(trackId, now, same, dayText()).then(
       (found) => isCurrent && setIdeas(found),
       () => {},
     );
@@ -934,17 +944,23 @@ function AskBox({ app, track, run, step }: { app: ReleaseApp; track: Track; run:
           )}
         </p>
       )}
-      <div className="row">
-        <button className={`btn ${isMoved ? "bad" : "pri"}`} onClick={() => proceedRelease(run)}>
-          {isMoved ? t(`แทนที่ด้วย ${tag}`, `Replace it with ${tag}`) : t(`เปลี่ยนเป็น ${tag}`, `Change to ${tag}`)}
-        </button>
+      <div className="row" style={{ flexWrap: "wrap" }}>
+        {isHeld(state, track.id) ? (
+          <button className="btn" onClick={openRound}>
+            {t("รอบออกหลาย app จะถามรวมครั้งเดียว", "The group release asks once for all of them")}
+          </button>
+        ) : (
+          <button className={`btn ${isMoved ? "bad" : "pri"}`} onClick={() => proceedRelease(run)}>
+            {isMoved ? t(`แทนที่ด้วย ${tag}`, `Replace it with ${tag}`) : t(`เปลี่ยนเป็น ${tag}`, `Change to ${tag}`)}
+          </button>
+        )}
         <StopHere trackId={track.id} />
       </div>
     </div>
   );
 }
 
-function PlannedChange({ change: { target, from, to } }: { change: Change }) {
+export function PlannedChange({ change: { target, from, to } }: { change: Change }) {
   const t = useText();
   const pods = useStore((state) => findWorkload(state, target.workload)?.desired);
   const [old, next] = [splitImage(from), splitImage(to)];
