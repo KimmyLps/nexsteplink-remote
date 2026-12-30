@@ -176,6 +176,7 @@
     "allow-chat-try",
     "allow-chat-places",
     "allow-update-check",
-    "allow-update-open"
+    "allow-update-open",
+    "allow-title-button-area"
   ]
 }

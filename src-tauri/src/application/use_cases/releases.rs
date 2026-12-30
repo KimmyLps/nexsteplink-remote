@@ -557,6 +557,7 @@ fn undo(changes: &[Change]) -> Vec<(DeployTarget, String)> {
 }
 
 impl ReleaseService {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         repository: Arc<dyn ReleaseRepository>,
         servers: Arc<dyn ServerRepository>,

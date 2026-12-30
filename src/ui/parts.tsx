@@ -172,9 +172,11 @@ export function Modal(props: { label: string; children: ReactNode; className?: s
     <div
       className="ov"
       onPointerDown={(event) => {
-        if (props.isLight && event.target === event.currentTarget) closeOverlays();
+        const isOutside = event.target instanceof Node && !box.current?.contains(event.target);
+        if (props.isLight && isOutside) closeOverlays();
       }}
     >
+      <div className="ovd" data-moves-window />
       <div
         ref={box}
         className={`dlg ${props.className ?? ""}`}
