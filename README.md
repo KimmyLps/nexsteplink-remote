@@ -81,6 +81,11 @@ lists the checksums.
 - Docker containers, images, volumes and networks, with logs and start, stop and restart
 - Releases in one run: pull the code, build and push the image, then change its version in Rancher, with a yes before Production
 - Releases can work as another user (`sudo`, `sudo su`, `su`), and the app shows any sign-in question that `sudo`, `git`, `docker` or a command asks
+- New pods watched after a deploy, with their log and a way back when one fails
+- Several apps released in one round, with one yes for all of them
+- Logs from many servers, containers and pods on one page, in order of time
+- Notifications on the desktop and in LINE, Microsoft Teams, Slack, Discord and Telegram
+- One encrypted file that moves everything to another computer
 - Any number of environments per app, each with its own folder, branch and image
 - Rancher workloads by namespace, with their version, pods and logs, and a way back to the version before
 - Snippets for the commands you use often

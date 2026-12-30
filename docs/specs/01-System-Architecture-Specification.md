@@ -448,6 +448,12 @@ These are engineering targets, not guarantees; benchmark on representative hardw
 | Terminal local processing latency | ≤ 50 ms |
 | Initial package | ≤ 40 MB |
 
+The system webview takes most of the memory. To keep the app's own share small:
+
+- Pages, dialogs and the terminal are loaded when they are first opened.
+- A closed terminal gives back its screen, scrollback and timers.
+- On Windows the webview is asked to use less memory while the window is minimised, or has been in the background for a minute.
+
 ## 20. Acceptance Criteria
 
 - [ ] Core MVP workflows work offline.

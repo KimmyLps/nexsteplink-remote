@@ -561,6 +561,49 @@ CREATE TABLE release_logins (
 - `release_logins` lists only answers the user ticked to keep. The answer is in the vault and `secret_ref` is its reference. A user name inside a URL is taken out of `question`.
 - A run in progress is not saved. `releases` holds only what changed in Rancher.
 
+### 6.14 Notifications, Log Sets and Review (v1.x)
+```sql
+-- What the user was told about, newest hundred only.
+CREATE TABLE notes (
+  id TEXT PRIMARY KEY NOT NULL,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  target_json TEXT NOT NULL CHECK (json_valid(target_json)),
+  unsent_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(unsent_json)),
+  is_seen INTEGER NOT NULL DEFAULT 0 CHECK (is_seen IN (0, 1)),
+  created_at INTEGER NOT NULL
+);
+
+-- Team chats that hear about it too.
+-- The token or link is in the operating system's vault; only its reference is here.
+CREATE TABLE chats (
+  id TEXT PRIMARY KEY NOT NULL,
+  service TEXT NOT NULL CHECK (service IN ('line', 'teams', 'slack', 'discord', 'telegram')),
+  name TEXT NOT NULL,
+  place TEXT,
+  place_name TEXT,
+  is_production_only INTEGER NOT NULL DEFAULT 0 CHECK (is_production_only IN (0, 1)),
+  kinds_json TEXT NOT NULL CHECK (json_valid(kinds_json)),
+  secret_ref TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+-- Logs that the user reads together. The lines themselves are never stored.
+CREATE TABLE log_sets (
+  id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  places_json TEXT NOT NULL CHECK (json_valid(places_json)),
+  created_at INTEGER NOT NULL
+);
+
+-- Set for a setup that came from a backup file, until the user has read its commands here.
+ALTER TABLE release_apps ADD COLUMN needs_review INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1));
+```
+
+- `notes` keeps the newest 100. `unsent_json` names the chats that a note did not reach.
+- The lines of a log are never stored. A set only says where to read.
+
 ## 7. Table Inventory and Module Ownership
 
 | Table | Owning module | Release |
@@ -586,6 +629,9 @@ CREATE TABLE release_logins (
 | `release_tracks` | Release | v1.x |
 | `releases` | Release | v1.x |
 | `release_logins` | Release | v1.x |
+| `notes` | Notifications | v1.x |
+| `chats` | Notifications | v1.x |
+| `log_sets` | Logs | v1.x |
 
 ## 8. Repository Layer
 
@@ -722,6 +768,12 @@ Rules:
 - Validate backups by opening a copy and running integrity checks.
 - Encrypt exported backups if they contain sensitive server metadata.
 - Explain that vault secrets are stored separately and may not be included in a database backup.
+
+### Moving to another computer
+- One file in a format of its own, encrypted with a key derived from the user's passphrase (Argon2id, then ChaCha20-Poly1305).
+- Holds servers, groups, tags, releases, Rancher addresses, snippets, tunnels, folder syncs, log sets, notifications, host fingerprints and the appearance.
+- Passwords and tokens only when the user ticks them. SSH keys and their passphrases never.
+- Importing shows what is new and what differs first, removes nothing, and can be undone until the app closes.
 
 ### Restore
 - Validate backup format and schema version.
