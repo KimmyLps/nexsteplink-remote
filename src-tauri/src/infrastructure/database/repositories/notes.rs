@@ -11,7 +11,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use serde::Serialize;
-use sqlx::{SqlitePool, sqlite::SqliteRow};
+use sqlx::{Executor, Sqlite, SqlitePool, sqlite::SqliteRow};
 
 /// Enough to look back over a few days.
 const MOST_NOTES: i64 = 100;
@@ -119,28 +119,7 @@ impl NoteRepository for SqliteNotes {
     }
 
     async fn save_chat(&self, chat: &Chat) -> AppResult<()> {
-        sqlx::query(
-            "INSERT INTO chats (id, service, name, place, place_name, is_production_only,
-                kinds_json, secret_ref, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (id) DO UPDATE SET service = excluded.service, name = excluded.name,
-                place = excluded.place, place_name = excluded.place_name,
-                is_production_only = excluded.is_production_only,
-                kinds_json = excluded.kinds_json, secret_ref = excluded.secret_ref",
-        )
-        .bind(chat.id.to_string())
-        .bind(chat.service.as_str())
-        .bind(&chat.name)
-        .bind(&chat.place)
-        .bind(&chat.place_name)
-        .bind(chat.is_production_only)
-        .bind(json(&chat.kinds)?)
-        .bind(&chat.secret_ref)
-        .bind(now_ms())
-        .execute(&self.0)
-        .await
-        .map_err(db_error)?;
-        Ok(())
+        write_chat(&self.0, chat).await
     }
 
     async fn delete_chat(&self, id: ChatId) -> AppResult<()> {
@@ -151,4 +130,32 @@ impl NoteRepository for SqliteNotes {
             .map_err(db_error)?;
         require_change(&result, "chat")
     }
+}
+
+pub(super) async fn write_chat(
+    executor: impl Executor<'_, Database = Sqlite>,
+    chat: &Chat,
+) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO chats (id, service, name, place, place_name, is_production_only,
+            kinds_json, secret_ref, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET service = excluded.service, name = excluded.name,
+            place = excluded.place, place_name = excluded.place_name,
+            is_production_only = excluded.is_production_only,
+            kinds_json = excluded.kinds_json, secret_ref = excluded.secret_ref",
+    )
+    .bind(chat.id.to_string())
+    .bind(chat.service.as_str())
+    .bind(&chat.name)
+    .bind(&chat.place)
+    .bind(&chat.place_name)
+    .bind(chat.is_production_only)
+    .bind(json(&chat.kinds)?)
+    .bind(&chat.secret_ref)
+    .bind(now_ms())
+    .execute(executor)
+    .await
+    .map_err(db_error)?;
+    Ok(())
 }

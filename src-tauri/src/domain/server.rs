@@ -24,7 +24,8 @@ text_enum!(
 );
 
 /// A stored server profile. `credential_ref` points into the OS vault and never leaves the core.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ServerProfile {
     pub id: ServerId,
     pub group_id: Option<GroupId>,
@@ -35,6 +36,7 @@ pub struct ServerProfile {
     pub port: u16,
     pub username: String,
     pub auth_method: AuthMethod,
+    #[serde(skip)]
     pub credential_ref: Option<String>,
     pub identity_path: Option<String>,
     /// The saved server this one is reached through.

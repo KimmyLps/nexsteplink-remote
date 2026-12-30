@@ -9,7 +9,7 @@ use crate::{
     infrastructure::database::db_error,
 };
 use async_trait::async_trait;
-use sqlx::{SqlitePool, sqlite::SqliteRow};
+use sqlx::{Executor, Sqlite, SqlitePool, sqlite::SqliteRow};
 
 pub struct SqliteHostTrust(pub SqlitePool);
 
@@ -52,28 +52,7 @@ impl HostTrustRepository for SqliteHostTrust {
     }
 
     async fn trust(&self, record: &HostTrustRecord) -> AppResult<()> {
-        // The server may have been deleted while the question was open; trust belongs to the host.
-        sqlx::query(
-            "INSERT INTO host_trust_records (id, server_id, hostname, port, algorithm, fingerprint, public_key,
-                trust_status, first_seen_at, last_verified_at)
-             VALUES (?, (SELECT id FROM servers WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (hostname, port, algorithm, fingerprint) DO UPDATE SET
-                trust_status = excluded.trust_status, last_verified_at = excluded.last_verified_at",
-        )
-        .bind(record.id.to_string())
-        .bind(record.server_id.map(|id| id.to_string()))
-        .bind(&record.hostname)
-        .bind(record.port)
-        .bind(&record.key.algorithm)
-        .bind(&record.key.fingerprint)
-        .bind(&record.key.public_key)
-        .bind(record.status.as_str())
-        .bind(record.first_seen_at)
-        .bind(record.last_verified_at)
-        .execute(&self.0)
-        .await
-        .map_err(db_error)?;
-        Ok(())
+        write_trust(&self.0, record).await
     }
 
     async fn revoke(&self, id: TrustRecordId) -> AppResult<()> {
@@ -104,4 +83,32 @@ impl HostTrustRepository for SqliteHostTrust {
             .map_err(db_error)?;
         require_change(&result, "trusted host")
     }
+}
+
+pub(super) async fn write_trust(
+    executor: impl Executor<'_, Database = Sqlite>,
+    record: &HostTrustRecord,
+) -> AppResult<()> {
+    // The server may have been deleted while the question was open; trust belongs to the host.
+    sqlx::query(
+        "INSERT INTO host_trust_records (id, server_id, hostname, port, algorithm, fingerprint, public_key,
+            trust_status, first_seen_at, last_verified_at)
+         VALUES (?, (SELECT id FROM servers WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (hostname, port, algorithm, fingerprint) DO UPDATE SET
+            trust_status = excluded.trust_status, last_verified_at = excluded.last_verified_at",
+    )
+    .bind(record.id.to_string())
+    .bind(record.server_id.map(|id| id.to_string()))
+    .bind(&record.hostname)
+    .bind(record.port)
+    .bind(&record.key.algorithm)
+    .bind(&record.key.fingerprint)
+    .bind(&record.key.public_key)
+    .bind(record.status.as_str())
+    .bind(record.first_seen_at)
+    .bind(record.last_verified_at)
+    .execute(executor)
+    .await
+    .map_err(db_error)?;
+    Ok(())
 }

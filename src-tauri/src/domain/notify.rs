@@ -119,7 +119,8 @@ impl Default for NotifySettings {
 }
 
 /// A chat as it is stored. The token or link is in the operating system's vault.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Chat {
     pub id: ChatId,
     pub service: ChatService,
@@ -129,6 +130,7 @@ pub struct Chat {
     pub place_name: Option<String>,
     pub is_production_only: bool,
     pub kinds: Vec<NoteKind>,
+    #[serde(skip)]
     pub secret_ref: String,
 }
 

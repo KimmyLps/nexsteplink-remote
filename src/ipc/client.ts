@@ -10,6 +10,10 @@ import type { BackTo } from "./bindings/BackTo";
 import type { Note } from "./bindings/Note";
 import type { NoteInput } from "./bindings/NoteInput";
 import type { Notices } from "./bindings/Notices";
+import type { BackupChoice } from "./bindings/BackupChoice";
+import type { BackupHolds } from "./bindings/BackupHolds";
+import type { BackupPreview } from "./bindings/BackupPreview";
+import type { BackupSection } from "./bindings/BackupSection";
 import type { ChatInput } from "./bindings/ChatInput";
 import type { ChatView } from "./bindings/ChatView";
 import type { ChatPlaces } from "./bindings/ChatPlaces";
@@ -292,6 +296,19 @@ export const ipc = {
   loadActivity: () => invoke<Activity[]>("history_activity"),
   clearHistory: () => invoke<void>("history_clear"),
   createBackup: () => invoke<boolean>("backup_create"),
+  /* Moving to another computer */
+  moveHolds: () => invoke<BackupHolds[]>("move_holds"),
+  /** Resolves to where the file is, or nothing when no place was chosen. */
+  exportMove: (sections: BackupSection[], withSecrets: boolean, passphrase: string, name: string) =>
+    invoke<string | null>("move_export", { sections, withSecrets, passphrase, name }),
+  chooseMove: () => invoke<string | null>("move_choose"),
+  openMove: (passphrase: string) => invoke<BackupPreview>("move_open", { passphrase }),
+  previewMove: (choices: Record<string, BackupChoice>) => invoke<BackupPreview>("move_preview", { choices }),
+  importMove: (choices: Record<string, BackupChoice>) => invoke<void>("move_import", { choices }),
+  undoMove: () => invoke<void>("move_undo"),
+  closeMove: () => invoke<void>("move_close"),
+  acceptRelease: (id: string) => invoke<ReleaseApp>("release_accept", { id }),
+
   restoreBackup: () => invoke<boolean>("backup_restore"),
   hasUpdate: () => invoke<boolean>("update_check"),
   openUpdate: () => invoke<void>("update_open"),

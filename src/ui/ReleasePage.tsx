@@ -45,7 +45,7 @@ import { set, tr, useStore, useText, type State } from "../state/store";
 import { Empty, IconButton } from "./parts";
 import { ReleaseEditor } from "./ReleaseEditor";
 import { LoginBox, PasswordForm, TypeAnswer } from "./ReleaseLogin";
-import { ReleaseReview } from "./ReleaseReview";
+import { BackupReview, ReleaseReview } from "./ReleaseReview";
 import { roundWord, RoundView } from "./RoundView";
 import { FallenPodBox, WatchBox } from "./ReleaseWatch";
 import { MarkTape, RolloutPods, rolloutProblem } from "./Rollout";
@@ -106,6 +106,8 @@ export function ReleasePage() {
           <ReleaseEditor draft={releaseDraft} />
         ) : isRoundOpen ? (
           <RoundView />
+        ) : open?.app.needsReview ? (
+          <BackupReview app={open.app} />
         ) : open ? (
           <AppView key={open.track.id} {...open} />
         ) : (

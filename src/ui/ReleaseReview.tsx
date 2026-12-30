@@ -1,6 +1,8 @@
 import { Fragment } from "react";
 import type { DeployTarget } from "../ipc/bindings/DeployTarget";
+import type { ReleaseApp } from "../ipc/bindings/ReleaseApp";
 import type { RunAs } from "../ipc/bindings/RunAs";
+import { ipc } from "../ipc/client";
 import { keyText, containerOf, splitImage } from "../lib/images";
 import { sendsTo } from "../lib/release";
 import {
@@ -12,11 +14,13 @@ import {
   sharedKey,
   sharedServers,
   sharedTargets,
+  trackLines,
   type Review,
   type ReviewLine,
 } from "../lib/release-file";
+import { attempt } from "../state/errors";
 import { findWorkload, markOf } from "../state/rancher";
-import { acceptReview, isLive } from "../state/release";
+import { acceptReview, editSetup, isLive } from "../state/release";
 import { serverName } from "../state/sessions";
 import { set, tr, useStore, useText } from "../state/store";
 import { ServerOptions } from "./parts";
@@ -129,6 +133,50 @@ export function ReleaseReview({ review }: { review: Review }) {
           {old ? t("ใช้ชุดเดิมต่อ", "Keep the old one") : t("ไม่ใช้ไฟล์นี้", "Do not use this file")}
         </button>
         {isRunning && <span className="mut">{t("รอให้รอบที่ทำอยู่จบก่อน", "Wait for the release in progress to end first")}</span>}
+      </div>
+    </>
+  );
+}
+
+/** A setup from a backup file. Everything it needs is here, so only its commands are left to read. */
+export function BackupReview({ app }: { app: ReleaseApp }) {
+  const t = useText();
+  const accept = () =>
+    void attempt(async () => {
+      const accepted = await ipc.acceptRelease(app.id);
+      set(({ releaseApps }) => ({ releaseApps: releaseApps.map((one) => (one.id === app.id ? accepted : one)) }));
+    });
+  const runAs = app.runAs && runAsLine(app.runAs);
+  return (
+    <>
+      <div className="col" style={{ gap: 6, maxWidth: 760 }}>
+        <h1>{t(`ตรวจ ${app.name} ก่อนรันครั้งแรก`, `Check ${app.name} before its first run`)}</h1>
+        <p>
+          {t(
+            `ชุดนี้มาจากไฟล์สำรอง และจะรันคำสั่งด้านล่าง${app.serverId ? `บน ${serverName(app.serverId)}` : ""} ใช้ต่อเมื่อคุณเข้าใจทุกคำสั่ง`,
+            `This setup came from a backup file and runs the commands below${app.serverId ? ` on ${serverName(app.serverId)}` : ""}. Use it only if you understand every one.`,
+          )}
+        </p>
+      </div>
+      {runAs && (
+        <ol className="rvl">
+          <Line now={runAs} before={runAs} />
+        </ol>
+      )}
+      {app.tracks.map((track) => (
+        <div key={track.id} className="col" style={{ gap: 6 }}>
+          {track.name && <h2>{track.name}</h2>}
+          <p className="mono mut" style={{ fontSize: 12.5, overflowWrap: "anywhere" }}>{track.image}</p>
+          <ol className="rvl">
+            {trackLines(track, serverName, t).map((line, index) => (
+              <Line key={index} number={index + 1} now={line} before={line} />
+            ))}
+          </ol>
+        </div>
+      ))}
+      <div className="row">
+        <button className="btn pri" onClick={accept}>{t("อนุญาตคำสั่งเหล่านี้", "Allow these commands")}</button>
+        <button className="btn" onClick={() => editSetup(app, app.tracks[0]!.id)}>{t("แก้ขั้นตอน", "Edit steps")}</button>
       </div>
     </>
   );

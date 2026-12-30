@@ -6,7 +6,7 @@ use crate::{
     infrastructure::database::db_error,
 };
 use async_trait::async_trait;
-use sqlx::SqlitePool;
+use sqlx::{Executor, Sqlite, SqlitePool};
 
 pub struct SqliteLogSets(pub SqlitePool);
 
@@ -29,16 +29,7 @@ impl LogSetRepository for SqliteLogSets {
     }
 
     async fn save(&self, set: &LogSet) -> AppResult<()> {
-        let places = serde_json::to_string(&set.places).map_err(|_| AppError::internal())?;
-        sqlx::query("INSERT INTO log_sets (id, name, places_json, created_at) VALUES (?, ?, ?, ?)")
-            .bind(set.id.to_string())
-            .bind(&set.name)
-            .bind(places)
-            .bind(now_ms())
-            .execute(&self.0)
-            .await
-            .map_err(db_error)?;
-        Ok(())
+        write_log_set(&self.0, set).await
     }
 
     async fn delete(&self, id: LogSetId) -> AppResult<()> {
@@ -49,4 +40,23 @@ impl LogSetRepository for SqliteLogSets {
             .map_err(db_error)?;
         require_change(&result, "log set")
     }
+}
+
+pub(super) async fn write_log_set(
+    executor: impl Executor<'_, Database = Sqlite>,
+    set: &LogSet,
+) -> AppResult<()> {
+    let places = serde_json::to_string(&set.places).map_err(|_| AppError::internal())?;
+    sqlx::query(
+        "INSERT INTO log_sets (id, name, places_json, created_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, places_json = excluded.places_json",
+    )
+    .bind(set.id.to_string())
+    .bind(&set.name)
+    .bind(places)
+    .bind(now_ms())
+    .execute(executor)
+    .await
+    .map_err(db_error)?;
+    Ok(())
 }

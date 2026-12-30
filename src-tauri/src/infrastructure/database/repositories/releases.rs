@@ -1,11 +1,11 @@
 use super::{get, parse, parse_optional, require_change};
 use crate::{
-    application::ports::{LoginRepository, NamespaceMark, RancherRepository, ReleaseRepository},
+    application::ports::{LoginRepository, RancherRepository, ReleaseRepository},
     domain::{
         ids::*,
         login::SavedLogin,
         now_ms,
-        rancher::{CertificateTrust, Rancher, RancherAddress},
+        rancher::{CertificateTrust, NamespaceMark, Rancher, RancherAddress},
         release::{Release, ReleaseApp, ReleaseOutcome, TagRule, Track},
         server::Environment,
     },
@@ -14,7 +14,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use serde::{Serialize, de::DeserializeOwned};
-use sqlx::{SqlitePool, sqlite::SqliteRow};
+use sqlx::{Executor, Sqlite, SqlitePool, Transaction, sqlite::SqliteRow};
 
 fn json(value: &impl Serialize) -> AppResult<String> {
     serde_json::to_string(value).map_err(|_| AppError::internal())
@@ -61,29 +61,7 @@ impl RancherRepository for SqliteRanchers {
     }
 
     async fn save(&self, rancher: &Rancher) -> AppResult<()> {
-        let now = now_ms();
-        let trust = rancher.trust.as_ref();
-        sqlx::query(
-            "INSERT INTO ranchers (id, address, token_ref, token_expires_at, trusted_fingerprint,
-                trusted_issuer, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (id) DO UPDATE SET address = excluded.address,
-                token_ref = excluded.token_ref, token_expires_at = excluded.token_expires_at,
-                trusted_fingerprint = excluded.trusted_fingerprint,
-                trusted_issuer = excluded.trusted_issuer, updated_at = excluded.updated_at",
-        )
-        .bind(rancher.id.to_string())
-        .bind(rancher.address.as_str())
-        .bind(&rancher.token_ref)
-        .bind(&rancher.token_expires_at)
-        .bind(trust.map(|trust| &trust.fingerprint))
-        .bind(trust.and_then(|trust| trust.issuer.as_ref()))
-        .bind(now)
-        .bind(now)
-        .execute(&self.0)
-        .await
-        .map_err(db_error)?;
-        Ok(())
+        write_rancher(&self.0, rancher).await
     }
 
     async fn delete(&self, id: RancherId) -> AppResult<()> {
@@ -113,19 +91,7 @@ impl RancherRepository for SqliteRanchers {
     }
 
     async fn mark(&self, id: RancherId, mark: &NamespaceMark) -> AppResult<()> {
-        sqlx::query(
-            "INSERT INTO namespace_environments (rancher_id, cluster, namespace, environment)
-             VALUES (?, ?, ?, ?)
-             ON CONFLICT DO UPDATE SET environment = excluded.environment",
-        )
-        .bind(id.to_string())
-        .bind(&mark.cluster)
-        .bind(&mark.namespace)
-        .bind(mark.environment.as_str())
-        .execute(&self.0)
-        .await
-        .map_err(db_error)?;
-        Ok(())
+        write_mark(&self.0, id, mark).await
     }
 }
 
@@ -139,6 +105,7 @@ fn app(row: &SqliteRow) -> AppResult<ReleaseApp> {
         run_as: parse_optional(row, "run_as_json", |text| serde_json::from_str(text).ok())?,
         share_id: get(row, "share_id")?,
         tracks: Vec::new(),
+        needs_review: get(row, "needs_review")?,
     })
 }
 
@@ -200,68 +167,9 @@ impl ReleaseRepository for SqliteReleases {
     }
 
     async fn save(&self, app: &ReleaseApp) -> AppResult<()> {
-        let now = now_ms();
-        let mut write = self.0.begin().await.map_err(db_error)?;
-        sqlx::query(
-            "INSERT INTO release_apps (id, name, server_id, run_as_json, share_id, created_at,
-                updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (id) DO UPDATE SET name = excluded.name, server_id = excluded.server_id,
-                run_as_json = excluded.run_as_json, share_id = excluded.share_id,
-                updated_at = excluded.updated_at",
-        )
-        .bind(app.id.to_string())
-        .bind(&app.name)
-        .bind(app.server_id.map(|id| id.to_string()))
-        .bind(app.run_as.as_ref().map(json).transpose()?)
-        .bind(&app.share_id)
-        .bind(now)
-        .bind(now)
-        .execute(&mut *write)
-        .await
-        .map_err(db_error)?;
-        let kept: Vec<_> = app
-            .tracks
-            .iter()
-            .map(|track| track.id.to_string())
-            .collect();
-        sqlx::query(
-            "DELETE FROM release_tracks
-             WHERE app_id = ? AND id NOT IN (SELECT value FROM json_each(?))",
-        )
-        .bind(app.id.to_string())
-        .bind(json(&kept)?)
-        .execute(&mut *write)
-        .await
-        .map_err(db_error)?;
-        for (position, track) in app.tracks.iter().enumerate() {
-            let result = sqlx::query(
-                "INSERT INTO release_tracks (id, app_id, position, name, folder, branch, image,
-                    tag_rule, compare_json, steps_json)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                 ON CONFLICT (id) DO UPDATE SET position = excluded.position,
-                    name = excluded.name, folder = excluded.folder, branch = excluded.branch,
-                    image = excluded.image, tag_rule = excluded.tag_rule,
-                    compare_json = excluded.compare_json,
-                    steps_json = excluded.steps_json
-                 WHERE app_id = excluded.app_id",
-            )
-            .bind(track.id.to_string())
-            .bind(app.id.to_string())
-            .bind(position as i64)
-            .bind(&track.name)
-            .bind(&track.folder)
-            .bind(&track.branch)
-            .bind(&track.image)
-            .bind(track.tag_rule.as_str())
-            .bind(json(&track.compare_with)?)
-            .bind(json(&track.steps)?)
-            .execute(&mut *write)
-            .await
-            .map_err(db_error)?;
-            require_change(&result, "environment")?;
-        }
-        write.commit().await.map_err(db_error)
+        let mut tx = self.0.begin().await.map_err(db_error)?;
+        write_app(&mut tx, app).await?;
+        tx.commit().await.map_err(db_error)
     }
 
     async fn delete(&self, id: ReleaseAppId) -> AppResult<()> {
@@ -330,22 +238,7 @@ impl LoginRepository for SqliteLogins {
     }
 
     async fn save(&self, login: &SavedLogin) -> AppResult<()> {
-        sqlx::query(
-            "INSERT INTO release_logins (id, server_id, asker, question, secret_ref, created_at)
-             VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT (server_id, asker, question) DO UPDATE SET
-                secret_ref = excluded.secret_ref, created_at = excluded.created_at",
-        )
-        .bind(login.id.to_string())
-        .bind(login.server_id.to_string())
-        .bind(&login.asker)
-        .bind(&login.question)
-        .bind(&login.secret_ref)
-        .bind(now_ms())
-        .execute(&self.0)
-        .await
-        .map_err(db_error)?;
-        Ok(())
+        write_login(&self.0, login).await
     }
 
     async fn delete(&self, id: SavedLoginId) -> AppResult<()> {
@@ -356,4 +249,140 @@ impl LoginRepository for SqliteLogins {
             .map_err(db_error)?;
         require_change(&result, "saved answer")
     }
+}
+
+pub(super) async fn write_rancher(
+    executor: impl Executor<'_, Database = Sqlite>,
+    rancher: &Rancher,
+) -> AppResult<()> {
+    let now = now_ms();
+    let trust = rancher.trust.as_ref();
+    sqlx::query(
+        "INSERT INTO ranchers (id, address, token_ref, token_expires_at, trusted_fingerprint,
+            trusted_issuer, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET address = excluded.address,
+            token_ref = excluded.token_ref, token_expires_at = excluded.token_expires_at,
+            trusted_fingerprint = excluded.trusted_fingerprint,
+            trusted_issuer = excluded.trusted_issuer, updated_at = excluded.updated_at",
+    )
+    .bind(rancher.id.to_string())
+    .bind(rancher.address.as_str())
+    .bind(&rancher.token_ref)
+    .bind(&rancher.token_expires_at)
+    .bind(trust.map(|trust| &trust.fingerprint))
+    .bind(trust.and_then(|trust| trust.issuer.as_ref()))
+    .bind(now)
+    .bind(now)
+    .execute(executor)
+    .await
+    .map_err(db_error)?;
+    Ok(())
+}
+
+pub(super) async fn write_mark(
+    executor: impl Executor<'_, Database = Sqlite>,
+    id: RancherId,
+    mark: &NamespaceMark,
+) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO namespace_environments (rancher_id, cluster, namespace, environment)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT DO UPDATE SET environment = excluded.environment",
+    )
+    .bind(id.to_string())
+    .bind(&mark.cluster)
+    .bind(&mark.namespace)
+    .bind(mark.environment.as_str())
+    .execute(executor)
+    .await
+    .map_err(db_error)?;
+    Ok(())
+}
+
+pub(super) async fn write_login(
+    executor: impl Executor<'_, Database = Sqlite>,
+    login: &SavedLogin,
+) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO release_logins (id, server_id, asker, question, secret_ref, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (server_id, asker, question) DO UPDATE SET
+            secret_ref = excluded.secret_ref, created_at = excluded.created_at",
+    )
+    .bind(login.id.to_string())
+    .bind(login.server_id.to_string())
+    .bind(&login.asker)
+    .bind(&login.question)
+    .bind(&login.secret_ref)
+    .bind(now_ms())
+    .execute(executor)
+    .await
+    .map_err(db_error)?;
+    Ok(())
+}
+
+pub(super) async fn write_app(tx: &mut Transaction<'_, Sqlite>, app: &ReleaseApp) -> AppResult<()> {
+    let now = now_ms();
+    sqlx::query(
+        "INSERT INTO release_apps (id, name, server_id, run_as_json, share_id, needs_review,
+            created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, server_id = excluded.server_id,
+            run_as_json = excluded.run_as_json, share_id = excluded.share_id,
+            needs_review = excluded.needs_review, updated_at = excluded.updated_at",
+    )
+    .bind(app.id.to_string())
+    .bind(&app.name)
+    .bind(app.server_id.map(|id| id.to_string()))
+    .bind(app.run_as.as_ref().map(json).transpose()?)
+    .bind(&app.share_id)
+    .bind(app.needs_review)
+    .bind(now)
+    .bind(now)
+    .execute(&mut **tx)
+    .await
+    .map_err(db_error)?;
+    let kept: Vec<_> = app
+        .tracks
+        .iter()
+        .map(|track| track.id.to_string())
+        .collect();
+    sqlx::query(
+        "DELETE FROM release_tracks
+         WHERE app_id = ? AND id NOT IN (SELECT value FROM json_each(?))",
+    )
+    .bind(app.id.to_string())
+    .bind(json(&kept)?)
+    .execute(&mut **tx)
+    .await
+    .map_err(db_error)?;
+    for (position, track) in app.tracks.iter().enumerate() {
+        let result = sqlx::query(
+            "INSERT INTO release_tracks (id, app_id, position, name, folder, branch, image,
+                tag_rule, compare_json, steps_json)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (id) DO UPDATE SET position = excluded.position,
+                name = excluded.name, folder = excluded.folder, branch = excluded.branch,
+                image = excluded.image, tag_rule = excluded.tag_rule,
+                compare_json = excluded.compare_json,
+                steps_json = excluded.steps_json
+             WHERE app_id = excluded.app_id",
+        )
+        .bind(track.id.to_string())
+        .bind(app.id.to_string())
+        .bind(position as i64)
+        .bind(&track.name)
+        .bind(&track.folder)
+        .bind(&track.branch)
+        .bind(&track.image)
+        .bind(track.tag_rule.as_str())
+        .bind(json(&track.compare_with)?)
+        .bind(json(&track.steps)?)
+        .execute(&mut **tx)
+        .await
+        .map_err(db_error)?;
+        require_change(&result, "environment")?;
+    }
+    Ok(())
 }

@@ -13,7 +13,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use serde::{Serialize, de::DeserializeOwned};
-use sqlx::{Sqlite, SqlitePool, Transaction};
+use sqlx::{Executor, Sqlite, SqlitePool, Transaction};
 
 pub struct SqliteSnippets(pub SqlitePool);
 
@@ -43,27 +43,7 @@ impl SnippetRepository for SqliteSnippets {
     }
 
     async fn save(&self, snippet: &Snippet) -> AppResult<()> {
-        let (now, content) = (now_ms(), &snippet.content);
-        sqlx::query(
-            "INSERT INTO command_snippets (id, name, description, command_text, category, is_favorite,
-                created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description,
-                command_text = excluded.command_text, category = excluded.category,
-                is_favorite = excluded.is_favorite, updated_at = excluded.updated_at",
-        )
-        .bind(snippet.id.to_string())
-        .bind(&content.name)
-        .bind(&content.description)
-        .bind(&content.command_text)
-        .bind(&content.category)
-        .bind(content.is_favorite)
-        .bind(now)
-        .bind(now)
-        .execute(&self.0)
-        .await
-        .map_err(db_error)?;
-        Ok(())
+        write_snippet(&self.0, snippet).await
     }
 
     async fn delete(&self, id: SnippetId) -> AppResult<()> {
@@ -150,7 +130,11 @@ impl SqliteSettings {
     }
 }
 
-async fn put(tx: &mut Transaction<'_, Sqlite>, key: &str, value: &impl Serialize) -> AppResult<()> {
+pub(super) async fn put(
+    tx: &mut Transaction<'_, Sqlite>,
+    key: &str,
+    value: &impl Serialize,
+) -> AppResult<()> {
     sqlx::query(
         "INSERT INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)
          ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
@@ -188,4 +172,31 @@ impl SettingsRepository for SqliteSettings {
         put(&mut tx, "notify", &settings.notify).await?;
         tx.commit().await.map_err(db_error)
     }
+}
+
+pub(super) async fn write_snippet(
+    executor: impl Executor<'_, Database = Sqlite>,
+    snippet: &Snippet,
+) -> AppResult<()> {
+    let (now, content) = (now_ms(), &snippet.content);
+    sqlx::query(
+        "INSERT INTO command_snippets (id, name, description, command_text, category, is_favorite,
+            created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description,
+            command_text = excluded.command_text, category = excluded.category,
+            is_favorite = excluded.is_favorite, updated_at = excluded.updated_at",
+    )
+    .bind(snippet.id.to_string())
+    .bind(&content.name)
+    .bind(&content.description)
+    .bind(&content.command_text)
+    .bind(&content.category)
+    .bind(content.is_favorite)
+    .bind(now)
+    .bind(now)
+    .execute(executor)
+    .await
+    .map_err(db_error)?;
+    Ok(())
 }

@@ -93,6 +93,19 @@ function commandLines(
   }
 }
 
+/** What an environment of a saved setup does. */
+export function trackLines(track: Track, serverNameOf: (id: string) => string, t: Text): ReviewLine[] {
+  return track.steps.map((step) =>
+    commandLines(
+      track,
+      step,
+      step.kind === "deploy" ? step.targets.map(({ workload }) => `${workload.namespace} / ${workload.name}`).join(", ") : "",
+      "serverId" in step && step.serverId ? serverNameOf(step.serverId) : null,
+      t,
+    ),
+  );
+}
+
 /** What an environment of the file does, next to what it did here before. */
 export function reviewLines(
   file: SharedTrack,
@@ -104,15 +117,7 @@ export function reviewLines(
   const now = file.steps.map((step) =>
     commandLines(file, step, step.kind === "deploy" ? names(step.targets) : "", "server" in step ? step.server : null, t),
   );
-  const before = (old?.steps ?? []).map((step) =>
-    commandLines(
-      old!,
-      step,
-      step.kind === "deploy" ? names(step.targets.map(({ workload }) => workload)) : "",
-      "serverId" in step && step.serverId ? serverNameOf(step.serverId) : null,
-      t,
-    ),
-  );
+  const before = old ? trackLines(old, serverNameOf, t) : [];
   return Array.from({ length: Math.max(now.length, before.length) }, (_, index) => ({
     now: now[index] ?? null,
     before: old ? (before[index] ?? null) : null,

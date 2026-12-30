@@ -25,7 +25,7 @@ fn json(texts: &[String]) -> AppResult<String> {
 
 pub struct SqliteOnConnect(pub SqlitePool);
 
-async fn save_on_connect(
+pub(super) async fn save_on_connect(
     executor: impl Executor<'_, Database = Sqlite>,
     value: &OnConnect,
 ) -> AppResult<()> {
@@ -95,7 +95,7 @@ fn tunnel(row: &SqliteRow) -> AppResult<Tunnel> {
     })
 }
 
-async fn save_tunnel(
+pub(super) async fn save_tunnel(
     executor: impl Executor<'_, Database = Sqlite>,
     tunnel: &Tunnel,
 ) -> AppResult<()> {
@@ -196,30 +196,7 @@ impl SyncPairRepository for SqliteSyncPairs {
     }
 
     async fn save(&self, pair: &SyncPair) -> AppResult<()> {
-        let (now, content) = (now_ms(), &pair.content);
-        sqlx::query(
-            "INSERT INTO sync_pairs (id, server_id, name, local_path, remote_path, direction,
-                excludes_json, last_synced_at, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (id) DO UPDATE SET server_id = excluded.server_id, name = excluded.name,
-                local_path = excluded.local_path, remote_path = excluded.remote_path,
-                direction = excluded.direction, excludes_json = excluded.excludes_json,
-                last_synced_at = excluded.last_synced_at, updated_at = excluded.updated_at",
-        )
-        .bind(pair.id.to_string())
-        .bind(content.server_id.to_string())
-        .bind(&content.name)
-        .bind(&pair.local_path)
-        .bind(&content.remote_path)
-        .bind(content.direction.as_str())
-        .bind(json(&content.excludes)?)
-        .bind(pair.last_synced_at)
-        .bind(now)
-        .bind(now)
-        .execute(&self.0)
-        .await
-        .map_err(db_error)?;
-        Ok(())
+        save_sync_pair(&self.0, pair).await
     }
 
     async fn mark_synced(&self, id: SyncPairId, at: i64) -> AppResult<()> {
@@ -258,4 +235,34 @@ pub(super) async fn import(pool: &SqlitePool, batch: &ImportBatch) -> AppResult<
         save_tunnel(&mut *tx, tunnel).await?;
     }
     tx.commit().await.map_err(db_error)
+}
+
+pub(super) async fn save_sync_pair(
+    executor: impl Executor<'_, Database = Sqlite>,
+    pair: &SyncPair,
+) -> AppResult<()> {
+    let (now, content) = (now_ms(), &pair.content);
+    sqlx::query(
+        "INSERT INTO sync_pairs (id, server_id, name, local_path, remote_path, direction,
+            excludes_json, last_synced_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET server_id = excluded.server_id, name = excluded.name,
+            local_path = excluded.local_path, remote_path = excluded.remote_path,
+            direction = excluded.direction, excludes_json = excluded.excludes_json,
+            last_synced_at = excluded.last_synced_at, updated_at = excluded.updated_at",
+    )
+    .bind(pair.id.to_string())
+    .bind(content.server_id.to_string())
+    .bind(&content.name)
+    .bind(&pair.local_path)
+    .bind(&content.remote_path)
+    .bind(content.direction.as_str())
+    .bind(json(&content.excludes)?)
+    .bind(pair.last_synced_at)
+    .bind(now)
+    .bind(now)
+    .execute(executor)
+    .await
+    .map_err(db_error)?;
+    Ok(())
 }

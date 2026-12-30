@@ -52,6 +52,7 @@ export type Screen =
   | "settings"
   | "look"
   | "notify"
+  | "move"
   | "monitor";
 
 export type PaneStatus =

@@ -69,6 +69,8 @@ pub enum ErrorCode {
     ReleaseSwitchFailed,
     /// Something has to be typed first, and no run is there to ask for it.
     ReleaseLoginNeeded,
+    /// The setup came from a backup file, and nobody has read its commands here.
+    ReleaseReviewNeeded,
     /// Another run works in the same folder.
     ReleaseFolderBusy,
     ImportUnreadable,
@@ -85,6 +87,8 @@ pub enum ErrorCode {
     DbBusy,
     DbFailed,
     BackupInvalid,
+    /// The passphrase is wrong, or the file was changed.
+    BackupPassphrase,
     VaultAccessDenied,
     VaultUnavailable,
 }

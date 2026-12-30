@@ -11,17 +11,20 @@ const PROJECT: &str = "field.cattle.io/projectId";
 const MAX_TOKEN: usize = 8192;
 
 /// A saved Rancher. The token lives in the OS vault, or only in memory without one.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Rancher {
     pub id: RancherId,
     pub address: RancherAddress,
+    #[serde(skip)]
     pub token_ref: Option<String>,
     pub token_expires_at: Option<String>,
     pub trust: Option<CertificateTrust>,
 }
 
 /// What makes a certificate acceptable that this computer doesn't know the issuer of.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CertificateTrust {
     /// SHA-256 of the certificate the user compared.
     pub fingerprint: String,
@@ -42,10 +45,25 @@ pub struct RancherView {
     pub token_expires_at: Option<String>,
 }
 
+/// What the user calls a namespace.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NamespaceMark {
+    pub cluster: String,
+    pub namespace: String,
+    pub environment: Environment,
+}
+
 /// `https://` and a host, perhaps with a port. Nothing else, so the token can't go elsewhere.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, TS)]
 #[ts(export, type = "string")]
 pub struct RancherAddress(String);
+
+impl<'de> Deserialize<'de> for RancherAddress {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::parse(&String::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+    }
+}
 
 impl RancherAddress {
     /// Accepts what people copy from the browser, such as `https://rancher.example.com/dashboard`.

@@ -30,7 +30,7 @@ use crate::{
     domain::ids::ServerId,
     error::AppResult,
     events::BroadcastBus,
-    infrastructure::database::*,
+    infrastructure::{backup_file::EncryptedFiles, database::*},
 };
 use std::{path::Path, sync::Arc};
 
@@ -163,7 +163,7 @@ impl AppState {
         let notify = Arc::new(NotifyService {
             notes: Arc::new(SqliteNotes(pool.clone())),
             settings: library.settings.clone(),
-            credentials,
+            credentials: credentials.clone(),
             chats: adapters.chats,
             desktop: adapters.desktop,
             events: events.clone(),
@@ -178,14 +178,21 @@ impl AppState {
         );
         let transfers =
             TransferService::new(transfer_log, events.clone(), lifecycle.clone(), &config);
+        let backup = BackupService::new(
+            database.clone(),
+            Arc::new(SqliteBelongings(pool.clone())),
+            Arc::new(EncryptedFiles),
+            credentials,
+            releases.clone(),
+            tunnels.clone(),
+            sync.clone(),
+        );
         Ok(Self {
             events,
             catalog,
             library,
             imports,
-            backup: BackupService {
-                database: database.clone(),
-            },
+            backup,
             connections,
             local_files: LocalFileService::default(),
             sessions,
@@ -216,6 +223,7 @@ impl AppState {
         if !finished {
             tracing::warn!("some work did not stop in time; remote operations may be incomplete");
         }
+        self.backup.finish().await;
         self.database.close().await;
         finished
     }

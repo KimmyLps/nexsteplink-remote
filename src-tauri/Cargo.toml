@@ -14,6 +14,7 @@ crate-type = ["rlib"]
 tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
 async-trait = "0.1"
 base64 = "0.22"
 keyring = { version = "3.6", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
@@ -21,6 +22,7 @@ regex = { version = "1", default-features = false, features = ["std", "perf", "u
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-platform-verifier = "0.7"
+ring = { version = "0.17", default-features = false }
 russh = { version = "0.67", default-features = false, features = ["ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption"] }
 russh-sftp = { version = "4.0", features = ["raw-string"] }
 portable-pty = "0.9"

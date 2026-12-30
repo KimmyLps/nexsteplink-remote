@@ -4,4 +4,8 @@ import type { RunAs } from "./RunAs";
 import type { ServerId } from "./ServerId";
 import type { Track } from "./Track";
 
-export type ReleaseApp = { id: ReleaseAppId, name: string, serverId: ServerId | null, runAs: RunAs | null, tracks: Array<Track>, shareId: string | null, };
+export type ReleaseApp = { id: ReleaseAppId, name: string, serverId: ServerId | null, runAs: RunAs | null, tracks: Array<Track>, shareId: string | null, 
+/**
+ * It came from a backup file, and nobody has read its commands on this computer yet.
+ */
+needsReview: boolean, };

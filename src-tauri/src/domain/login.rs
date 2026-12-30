@@ -80,13 +80,15 @@ pub struct LoginQuestion {
 }
 
 /// An answer that the user chose to keep. The answer itself is in the vault.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SavedLogin {
     pub id: SavedLoginId,
     pub server_id: ServerId,
     /// What asked. The same words from something else aren't the same question.
     pub asker: String,
     pub question: String,
+    #[serde(skip)]
     pub secret_ref: String,
 }
 
