@@ -8,6 +8,7 @@ mod dialogs;
 mod files;
 mod imports;
 mod monitoring;
+mod notify;
 mod rancher;
 mod releases;
 mod sync;
@@ -149,6 +150,15 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         data::backup_create,
         data::backup_restore,
         data::app_restart,
+        notify::notes_load,
+        notify::note_add,
+        notify::notes_seen,
+        notify::notes_clear,
+        notify::notice_try,
+        notify::chat_save,
+        notify::chat_delete,
+        notify::chat_try,
+        notify::chat_places,
         updates::update_check,
         updates::update_open,
     ]

@@ -3,6 +3,7 @@
 pub mod fonts;
 pub mod imports;
 pub mod local_shell;
+pub mod notices;
 pub mod package;
 
 use std::{io, path::Path};

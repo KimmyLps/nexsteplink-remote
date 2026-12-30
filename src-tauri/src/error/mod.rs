@@ -72,6 +72,16 @@ pub enum ErrorCode {
     /// Another run works in the same folder.
     ReleaseFolderBusy,
     ImportUnreadable,
+    /// The token or link of a team chat no longer works.
+    ChatRefused,
+    ChatPlaceMissing,
+    ChatLimit,
+    ChatUnreachable,
+    /// Another program already receives what is sent to the Telegram bot.
+    ChatBotBusy,
+    /// An Office 365 connector link, which Microsoft has turned off.
+    ChatLinkRetired,
+    ChatFailed,
     DbBusy,
     DbFailed,
     BackupInvalid,
@@ -89,6 +99,7 @@ impl ErrorCode {
                 | Self::SshConnectionLost
                 | Self::DbBusy
                 | Self::RancherUnreachable
+                | Self::ChatUnreachable
         )
     }
 

@@ -11,7 +11,6 @@ import {
   formatPercent,
   formatRate,
   fullness,
-  NEARLY_FULL,
   traffic,
   type Sample,
 } from "../lib/machine";
@@ -215,6 +214,7 @@ function Overview({ latest, samples: all, span, interval }: Shown) {
   const [sort, setSort] = useState<"cpu" | "memory">("cpu");
   const end = all.at(-1)!.at;
   const start = end - SPANS[span];
+  const diskLimit = useStore((state) => state.settings.notify.diskLimit);
   const samples = all.filter((sample) => sample.at >= start);
   const pickedIndex = picked === null ? -1 : samples.findIndex((sample) => sample.at === picked);
   const index = pickedIndex < 0 ? samples.length - 1 : pickedIndex;
@@ -440,7 +440,7 @@ function Overview({ latest, samples: all, span, interval }: Shown) {
               )}
               {mounts.map((mount) => {
                 const full = fullness(mount);
-                const isHot = full >= NEARLY_FULL;
+                const isHot = full >= diskLimit;
                 return (
                   <div key={mount.path} className="dsk">
                     <div className="row">

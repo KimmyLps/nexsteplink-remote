@@ -149,8 +149,11 @@ export function closeOverlays(): void {
 
 const FOCUSABLE = "button:not([tabindex='-1']):not(:disabled), input:not(:disabled), textarea, select";
 
-/** Keeps the keyboard inside, focuses `data-autofocus`, and closes on Escape. */
-export function Modal(props: { label: string; children: ReactNode; className?: string; alert?: boolean; width?: number }) {
+/**
+ * Keeps the keyboard inside, focuses `data-autofocus`, and closes on Escape. One that `isLight` holds nothing
+ * typed that could be lost, so a press outside closes it too.
+ */
+export function Modal(props: { label: string; children: ReactNode; className?: string; alert?: boolean; width?: number; isLight?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const before = document.activeElement;
@@ -166,7 +169,12 @@ export function Modal(props: { label: string; children: ReactNode; className?: s
     };
   }, []);
   return (
-    <div className="ov">
+    <div
+      className="ov"
+      onPointerDown={(event) => {
+        if (props.isLight && event.target === event.currentTarget) closeOverlays();
+      }}
+    >
       <div
         ref={box}
         className={`dlg ${props.className ?? ""}`}

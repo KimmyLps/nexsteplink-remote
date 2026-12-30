@@ -56,4 +56,6 @@ id_types!(
     RunId,
     QuestionId,
     SavedLoginId,
+    NoteId,
+    ChatId,
 );

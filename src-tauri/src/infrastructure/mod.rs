@@ -1,5 +1,6 @@
 //! Adapters for the ports in `application::ports`.
 
+pub mod chats;
 pub mod credential_vault;
 pub mod database;
 pub mod logging;

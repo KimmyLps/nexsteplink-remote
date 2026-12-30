@@ -5,7 +5,7 @@ use nex_remote_lib::{
     app::{Adapters, AppState},
     application::{
         config::CoreConfig,
-        ports::{CredentialStore, ImportPlaces, TerminalSink, TerminalSize},
+        ports::{CredentialStore, DesktopNotices, ImportPlaces, TerminalSink, TerminalSize},
         use_cases::{catalog::SecretUpdate, connections::OpenRequest},
     },
     domain::{
@@ -16,7 +16,8 @@ use nex_remote_lib::{
     error::{AppError, AppResult, ErrorCode, ErrorDetails},
     events::{AppEvent, EventBody, Subscription},
     infrastructure::{
-        platform::local_shell::NativeShell, rancher::HttpsRancher, ssh::RusshConnector,
+        chats::HttpsChats, platform::local_shell::NativeShell, rancher::HttpsRancher,
+        ssh::RusshConnector,
     },
 };
 use std::{
@@ -81,9 +82,27 @@ impl CredentialStore for FakeVault {
     }
 }
 
+/// Remembers what the operating system was asked to show.
+#[derive(Default)]
+pub struct FakeNotices {
+    pub is_here: AtomicBool,
+    pub shown: Mutex<Vec<(String, Box<dyn Fn() + Send + Sync>)>>,
+}
+
+impl DesktopNotices for FakeNotices {
+    fn is_away(&self) -> bool {
+        !self.is_here.load(Ordering::Relaxed)
+    }
+
+    fn show(&self, title: &str, _detail: &str, open: Box<dyn Fn() + Send + Sync>) {
+        self.shown.lock().unwrap().push((title.to_owned(), open));
+    }
+}
+
 pub struct TestApp {
     pub state: Arc<AppState>,
     pub vault: Arc<FakeVault>,
+    pub notices: Arc<FakeNotices>,
     pub events: Subscription,
     pub dir: Arc<TempDir>,
 }
@@ -94,7 +113,13 @@ impl TestApp {
     }
 
     pub async fn start_in(dir: Arc<TempDir>, config: CoreConfig) -> Self {
+        // Nothing answers there.
+        Self::start_with_chats(dir, config, "127.0.0.1:1".into()).await
+    }
+
+    pub async fn start_with_chats(dir: Arc<TempDir>, config: CoreConfig, chats: String) -> Self {
         let vault = Arc::new(FakeVault::default());
+        let notices = Arc::new(FakeNotices::default());
         let adapters = Adapters {
             vault: vault.clone(),
             connector: Arc::new(RusshConnector),
@@ -106,6 +131,8 @@ impl TestApp {
                 decode: |bytes| String::from_utf8_lossy(bytes).into_owned(),
             },
             rancher: Arc::new(HttpsRancher::default()),
+            chats: Arc::new(HttpsChats::with_stand_in(&chats)),
+            desktop: notices.clone(),
         };
         let state = Arc::new(
             AppState::start(&dir.path().join("data"), adapters, config)
@@ -116,6 +143,7 @@ impl TestApp {
             events: state.events.subscribe(),
             state,
             vault,
+            notices,
             dir,
         }
     }

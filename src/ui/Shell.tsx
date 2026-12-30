@@ -24,6 +24,7 @@ import { findTrack, openRelease, runToShow } from "../state/release";
 import { closeTab, openServer, showTab } from "../state/sessions";
 import { activeTab, environmentOf, focusedPane, isOpenTransfer, serverOf, set, useStore, useText, type Screen } from "../state/store";
 import { openUpdate } from "../state/updates";
+import { BellButton } from "./Bell";
 import { IconButton, Led, overallStatus, serverStatus, Tape } from "./parts";
 
 export const PALETTE_KEY = navigator.userAgent.includes("Mac") ? "⌘K" : "Ctrl Shift K";
@@ -85,6 +86,7 @@ export function TopBar() {
           <span>{t("มีอัปเดต", "Update")}</span>
         </button>
       )}
+      <BellButton />
       <button className="find" onClick={openPalette}>
         <Search size={15} />
         <span className="grow cut">{t("ไปที่ หรือสั่งงาน", "Go to or run")}</span>
@@ -107,7 +109,7 @@ export function Sidebar() {
     ["credentials", t("รหัสและคีย์", "Credentials"), KeyRound],
     ["settings", t("ตั้งค่า", "Settings"), Settings],
   ];
-  const parents: Partial<Record<Screen, Screen>> = { look: "settings", import: "servers" };
+  const parents: Partial<Record<Screen, Screen>> = { look: "settings", notify: "settings", import: "servers" };
   const current = parents[state.screen] ?? state.screen;
   const pinned = state.servers.filter((server) => server.isPinned);
   return (

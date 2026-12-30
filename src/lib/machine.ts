@@ -41,8 +41,6 @@ export function fullness(mount: MountUsage): number {
   return usable === 0 ? 0 : Math.ceil((mount.used / usable) * 100);
 }
 
-export const NEARLY_FULL = 85;
-
 export function fullest(mounts: MountUsage[]): MountUsage | undefined {
   return mounts.reduce<MountUsage | undefined>(
     (most, mount) => (!most || fullness(mount) > fullness(most) ? mount : most),

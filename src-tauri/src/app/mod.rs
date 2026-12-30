@@ -4,7 +4,10 @@ use crate::{
     application::{
         config::CoreConfig,
         lifecycle::Lifecycle,
-        ports::{CredentialStore, ImportPlaces, LocalShell, RancherApi, SshConnector},
+        ports::{
+            ChatApi, CredentialStore, DesktopNotices, ImportPlaces, LocalShell, RancherApi,
+            SshConnector,
+        },
         use_cases::{
             backup::BackupService,
             catalog::CatalogService,
@@ -13,6 +16,7 @@ use crate::{
             imports::ImportService,
             library::LibraryService,
             local_files::LocalFileService,
+            notify::NotifyService,
             rancher::{Pace, RancherService},
             releases::{ReleaseService, WatchPace},
             sessions::SessionService,
@@ -34,6 +38,8 @@ pub struct Adapters {
     pub local_shell: Arc<dyn LocalShell>,
     pub import_places: ImportPlaces,
     pub rancher: Arc<dyn RancherApi>,
+    pub chats: Arc<dyn ChatApi>,
+    pub desktop: Arc<dyn DesktopNotices>,
 }
 
 pub struct AppState {
@@ -50,6 +56,7 @@ pub struct AppState {
     pub sync: Arc<SyncService>,
     pub rancher: Arc<RancherService>,
     pub releases: Arc<ReleaseService>,
+    pub notify: Arc<NotifyService>,
     database: Arc<Database>,
     lifecycle: Lifecycle,
     config: CoreConfig,
@@ -131,7 +138,7 @@ impl AppState {
         let releases = ReleaseService::new(
             Arc::new(SqliteReleases(pool.clone())),
             servers,
-            credentials,
+            credentials.clone(),
             connections.clone(),
             rancher.clone(),
             events.clone(),
@@ -141,6 +148,15 @@ impl AppState {
                 minute: config.watch_minute,
             },
         );
+        let notify = Arc::new(NotifyService {
+            notes: Arc::new(SqliteNotes(pool.clone())),
+            settings: library.settings.clone(),
+            credentials,
+            chats: adapters.chats,
+            desktop: adapters.desktop,
+            events: events.clone(),
+            lifecycle: lifecycle.clone(),
+        });
         let sessions = SessionService::new(
             connections.clone(),
             adapters.local_shell,
@@ -166,6 +182,7 @@ impl AppState {
             sync,
             rancher,
             releases,
+            notify,
             database,
             lifecycle,
             config,

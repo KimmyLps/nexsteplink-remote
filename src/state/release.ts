@@ -15,6 +15,7 @@ import { draftOf, findProblem, inputOf, lastTargets, newDraft, releaseServers, t
 import { acceptedInput, oldTrack, sharedKey, sharedServers, sharedTargets, type Review } from "../lib/release-file";
 import { needsSignIn, signInFor } from "./automation";
 import { attempt } from "./errors";
+import { runChanged } from "./notify";
 import { clusterName, findWorkload, isProduction, loadClusters, loadPlace, markOf } from "./rancher";
 import { newId } from "./sessions";
 import { ask, get, say, set, tr, type State } from "./store";
@@ -82,6 +83,7 @@ export function runToShow({ releaseRuns }: State): ReleaseRun | undefined {
 export function releaseUpdated(run: ReleaseRun): void {
   const before = get().releaseRuns[run.trackId];
   set(({ releaseRuns }) => ({ releaseRuns: { ...releaseRuns, [run.trackId]: run } }));
+  runChanged(before, run, false);
   if (before?.id === run.id && before.state === run.state) return;
   // Every change in Rancher is in the history at once, not only finished releases.
   void loadHistory(run.trackId);

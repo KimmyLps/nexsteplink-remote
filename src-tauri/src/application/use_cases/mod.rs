@@ -7,6 +7,7 @@ pub mod imports;
 pub mod library;
 pub mod local_files;
 pub mod monitoring;
+pub mod notify;
 pub mod rancher;
 pub mod releases;
 mod remote_run;

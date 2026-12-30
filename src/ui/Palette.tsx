@@ -239,7 +239,7 @@ function OpenPalette({ light }: { light: boolean }) {
   const choose = (item: Item | undefined, beside: boolean) => (beside && item?.beside ? item.beside() : item?.run());
   const title = t("ไปที่ หรือสั่งงาน", "Go to or run");
   return (
-    <Modal label={title}>
+    <Modal label={title} isLight>
       <div className="row" style={{ padding: "6px 10px 6px 18px", borderBottom: "1px solid var(--line)" }}>
         <Search size={18} />
         <input

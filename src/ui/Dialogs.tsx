@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { asAppError } from "../ipc/client";
 import { errorText } from "../state/errors";
 import { useStore, useText, type Dialog, type Question } from "../state/store";
+import { ChatDialog } from "./ChatDialog";
 import { GroupDialog } from "./GroupDialog";
 import { OnConnectDialog } from "./OnConnectDialog";
 import { closeOverlays, Modal } from "./parts";
@@ -44,6 +45,8 @@ export function Dialogs() {
       return <NewStepDialog />;
     case "name":
       return <NameDialog dialog={dialog} />;
+    case "chat":
+      return <ChatDialog service={dialog.service} chat={dialog.chat} />;
     case "question":
       return <QuestionDialog question={dialog.question} />;
     default:
@@ -55,7 +58,7 @@ function QuestionDialog({ question }: { question: Question }) {
   const t = useText();
   const { title, detail, command, confirm, cancel, dangerous, onConfirm } = question;
   return (
-    <Modal label={title} alert width={460}>
+    <Modal label={title} alert width={460} isLight>
       <div className="col" style={{ padding: "22px 24px", gap: 14 }}>
         <h1>{title}</h1>
         <p>{detail}</p>

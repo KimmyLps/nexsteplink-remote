@@ -12,6 +12,7 @@ import type { MonitoringPreference } from "../ipc/bindings/MonitoringPreference"
 import { asAppError, ipc } from "../ipc/client";
 import { addSample, isRunning, type Sample } from "../lib/machine";
 import { errorText } from "./errors";
+import { checkDisks } from "./notify";
 import { newId, serverName, showTab } from "./sessions";
 import { ask, get, say, serverOf, set, tr, useStore } from "./store";
 
@@ -132,6 +133,7 @@ function startWatching(serverId: string): void {
       const latest = await ipc.readMonitor(await sessionFor(serverId));
       if (task.stopped) return;
       const { samples } = useMonitor.getState().watches[serverId]!;
+      checkDisks(serverId, latest);
       putWatch(serverId, { latest, samples: addSample(samples, latest, Date.now()), error: null });
       if (!latest.cpu) wait = SECOND_READING_MS;
     } catch (reason) {

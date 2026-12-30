@@ -2,6 +2,9 @@ import { create } from "zustand";
 import type { Activity } from "../ipc/bindings/Activity";
 import type { AppError } from "../ipc/bindings/AppError";
 import type { AppSettings } from "../ipc/bindings/AppSettings";
+import type { ChatService } from "../ipc/bindings/ChatService";
+import type { ChatView } from "../ipc/bindings/ChatView";
+import type { Note } from "../ipc/bindings/Note";
 import type { AuthPromptEvent } from "../ipc/bindings/AuthPromptEvent";
 import type { Cluster } from "../ipc/bindings/Cluster";
 import type { ClusterContents } from "../ipc/bindings/ClusterContents";
@@ -43,6 +46,7 @@ export type Screen =
   | "credentials"
   | "settings"
   | "look"
+  | "notify"
   | "monitor";
 
 export type PaneStatus =
@@ -143,6 +147,7 @@ export type Dialog =
   | { kind: "newRelease"; from: "templates" | "environments" }
   | { kind: "newStep" }
   | { kind: "name"; title: string; label: string; value: string; confirm: string; onSubmit: (name: string) => Promise<void> }
+  | { kind: "chat"; service: ChatService; chat: ChatView | null }
   | { kind: "question"; question: Question };
 
 export interface State {
@@ -219,6 +224,12 @@ export interface State {
   dialog: Dialog | null;
   /** The Microsoft Store has a newer version. */
   hasUpdate: boolean;
+  /** Newest first. */
+  notes: Note[];
+  chats: ChatView[];
+  /** Whether the card under the bell is open, and what was new when it opened. */
+  bell: boolean;
+  bellNew: Set<string>;
   toast: { text: string; undo?: () => void } | null;
 }
 
@@ -246,6 +257,7 @@ const initial: State = {
     connection: { defaultPort: 22, connectTimeout: 15 },
     security: { verifyHostKey: true, rememberCredentials: true },
     history: { retentionDays: 30 },
+    notify: { desktop: [], isAlways: false, diskLimit: 85 },
   },
   snippets: [],
   activity: [],
@@ -294,6 +306,10 @@ const initial: State = {
   palette: false,
   dialog: null,
   hasUpdate: false,
+  notes: [],
+  chats: [],
+  bell: false,
+  bellNew: new Set(),
   toast: null,
 };
 
