@@ -1,27 +1,31 @@
-import { useEffect, useLayoutEffect, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useState, type ComponentType, type CSSProperties } from "react";
 import { codeFont } from "../lib/fonts";
 import { focusPane, showTab } from "../state/sessions";
-import { get, set, useStore, useText } from "../state/store";
-import { configureTerminals, terminals } from "../terminal/terminals";
-import { CredentialsPage } from "./CredentialsPage";
-import { Dialogs } from "./Dialogs";
-import { ImportPage } from "./ImportPage";
-import { LookPage } from "./LookPage";
-import { LogsPage } from "./LogsPage";
-import { MonitorPage } from "./MonitorPage";
-import { MovePage } from "./MovePage";
-import { NotifyPage } from "./NotifyPage";
+import { get, set, useStore, useText, type Screen } from "../state/store";
+import { hooks, openTerminals } from "../terminal/open";
 import { Palette } from "./Palette";
-import { RancherPage } from "./RancherPage";
-import { ReleasePage } from "./ReleasePage";
-import { ServersPage } from "./ServersPage";
-import { SettingsPage } from "./SettingsPage";
 import { Sidebar, StatusBar, TopBar } from "./Shell";
-import { SnippetsPage } from "./SnippetsPage";
-import { SyncPage } from "./SyncPage";
-import { TunnelsPage } from "./TunnelsPage";
 import { WINDOW_CLASS, WindowButtons } from "./WindowButtons";
-import { Workspace } from "./Workspace";
+
+/** Each page is loaded when it is first opened, so the ones nobody opens take no memory. */
+const PAGES: Record<Screen, ComponentType> = {
+  servers: lazy(() => import("./ServersPage").then(({ ServersPage }) => ({ default: ServersPage }))),
+  tabs: lazy(() => import("./Workspace").then(({ Workspace }) => ({ default: Workspace }))),
+  snippets: lazy(() => import("./SnippetsPage").then(({ SnippetsPage }) => ({ default: SnippetsPage }))),
+  import: lazy(() => import("./ImportPage").then(({ ImportPage }) => ({ default: ImportPage }))),
+  tunnels: lazy(() => import("./TunnelsPage").then(({ TunnelsPage }) => ({ default: TunnelsPage }))),
+  sync: lazy(() => import("./SyncPage").then(({ SyncPage }) => ({ default: SyncPage }))),
+  release: lazy(() => import("./ReleasePage").then(({ ReleasePage }) => ({ default: ReleasePage }))),
+  rancher: lazy(() => import("./RancherPage").then(({ RancherPage }) => ({ default: RancherPage }))),
+  credentials: lazy(() => import("./CredentialsPage").then(({ CredentialsPage }) => ({ default: CredentialsPage }))),
+  settings: lazy(() => import("./SettingsPage").then(({ SettingsPage }) => ({ default: SettingsPage }))),
+  look: lazy(() => import("./LookPage").then(({ LookPage }) => ({ default: LookPage }))),
+  notify: lazy(() => import("./NotifyPage").then(({ NotifyPage }) => ({ default: NotifyPage }))),
+  logs: lazy(() => import("./LogsPage").then(({ LogsPage }) => ({ default: LogsPage }))),
+  move: lazy(() => import("./MovePage").then(({ MovePage }) => ({ default: MovePage }))),
+  monitor: lazy(() => import("./MonitorPage").then(({ MonitorPage }) => ({ default: MonitorPage }))),
+};
+const Dialogs = lazy(() => import("./Dialogs").then(({ Dialogs }) => ({ default: Dialogs })));
 
 /** Handles the shortcuts that work everywhere, terminals included. */
 function onAppKey(event: KeyboardEvent): boolean {
@@ -53,7 +57,8 @@ function useSystemIsLight(): boolean {
 export function App() {
   const t = useText();
   const loaded = useStore((state) => state.loaded);
-  const screen = useStore((state) => state.screen);
+  const Page = PAGES[useStore((state) => state.screen)];
+  const hasDialog = useStore((state) => state.dialog !== null);
   const toast = useStore((state) => state.toast);
   const { appearance, terminal } = useStore((state) => state.settings);
   const servers = useStore((state) => state.servers);
@@ -61,7 +66,7 @@ export function App() {
   const light = appearance.theme === "light" || (appearance.theme === "system" && systemIsLight);
 
   useEffect(() => {
-    configureTerminals({ onFocus: focusPane, onAppKey });
+    Object.assign(hooks, { onFocus: focusPane, onAppKey });
     const listener = (event: KeyboardEvent) => void onAppKey(event);
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
@@ -69,7 +74,7 @@ export function App() {
   // After the class changes, because terminals read their colours from the page. They also show the server's
   // environment and a few words.
   useLayoutEffect(() => {
-    terminals.refresh();
+    openTerminals()?.refresh();
   }, [light, terminal, appearance.language, servers]);
   useEffect(() => {
     document.documentElement.lang = appearance.language;
@@ -84,26 +89,12 @@ export function App() {
       <div className="body">
         <Sidebar />
         <main className="main">
-          {loaded && screen === "servers" && <ServersPage />}
-          {loaded && screen === "tabs" && <Workspace />}
-          {loaded && screen === "snippets" && <SnippetsPage />}
-          {loaded && screen === "import" && <ImportPage />}
-          {loaded && screen === "tunnels" && <TunnelsPage />}
-          {loaded && screen === "sync" && <SyncPage />}
-          {loaded && screen === "release" && <ReleasePage />}
-          {loaded && screen === "rancher" && <RancherPage />}
-          {loaded && screen === "credentials" && <CredentialsPage />}
-          {loaded && screen === "settings" && <SettingsPage />}
-          {loaded && screen === "look" && <LookPage />}
-          {loaded && screen === "notify" && <NotifyPage />}
-          {loaded && screen === "logs" && <LogsPage />}
-          {loaded && screen === "move" && <MovePage />}
-          {loaded && screen === "monitor" && <MonitorPage />}
+          <Suspense>{loaded && <Page />}</Suspense>
         </main>
       </div>
       <StatusBar light={light} />
       <Palette light={light} />
-      <Dialogs />
+      <Suspense>{hasDialog && <Dialogs />}</Suspense>
       <WindowButtons />
       {toast && (
         <div className="toast row" role="status">

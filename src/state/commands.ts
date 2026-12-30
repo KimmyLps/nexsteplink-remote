@@ -1,6 +1,6 @@
 // Sending saved and broadcast commands. Anything that reaches Production asks first.
 import { ENVIRONMENTS } from "../lib/format";
-import { terminals } from "../terminal/terminals";
+import { openTerminals } from "../terminal/open";
 import { serverName, showTab, snippetTarget } from "./sessions";
 import { ask, get, say, serverOf, tr, type Pane } from "./store";
 
@@ -14,7 +14,7 @@ function readyTarget(): Pane | undefined {
 function show(pane: Pane): void {
   const tab = get().tabs.find((tab) => tab.panes.includes(pane.id));
   if (tab) showTab(tab.id, pane.id);
-  terminals.focus(pane.id);
+  openTerminals()?.focus(pane.id);
 }
 
 /** Puts the command at the prompt and leaves Enter to the user. */
@@ -23,9 +23,9 @@ export function insertCommand(command: string): void {
   if (!pane) return;
   const insert = () => {
     show(pane);
-    terminals.insert(pane.id, command);
+    openTerminals()?.insert(pane.id, command);
   };
-  if (!terminals.runsPastedLines(pane.id, command)) return insert();
+  if (!openTerminals()?.runsPastedLines(pane.id, command)) return insert();
   ask({
     title: tr("คำสั่งหลายบรรทัดจะทำงานทันที", "These lines will run right away"),
     detail: tr(
@@ -43,7 +43,7 @@ export function runCommand(command: string): void {
   if (!pane) return;
   const run = () => {
     show(pane);
-    terminals.run(pane.id, command);
+    openTerminals()?.run(pane.id, command);
   };
   if (serverOf(get(), pane.serverId)?.environment !== "production") return run();
   const name = serverName(pane.serverId);
