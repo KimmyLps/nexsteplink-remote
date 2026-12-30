@@ -11,7 +11,7 @@ pub use automation::{SqliteOnConnect, SqliteSyncPairs, SqliteTunnels};
 pub use host_trust::SqliteHostTrust;
 pub use library::{SqliteSettings, SqliteSnippets, SqliteWorkspace};
 pub use monitoring::SqliteMonitoring;
-pub use releases::{SqliteRanchers, SqliteReleases};
+pub use releases::{SqliteLogins, SqliteRanchers, SqliteReleases};
 pub use servers::{SqliteGroups, SqliteServers, SqliteTags};
 
 use super::db_error;

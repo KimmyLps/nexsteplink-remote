@@ -12,7 +12,7 @@ use nex_remote_lib::{
         config::CoreConfig,
         use_cases::{rancher::*, releases::*},
     },
-    domain::{ids::*, rancher::*, release::*, secret::Secret, server::*},
+    domain::{ids::*, login::*, rancher::*, release::*, secret::Secret, server::*},
     error::{ErrorCode, ErrorDetails},
 };
 use openssh_support::OpenSsh;
@@ -29,6 +29,8 @@ use support::*;
 use tempfile::TempDir;
 
 const IMAGE: &str = "registry.example.com:5555/group/project/booking";
+
+const PASSWORD: &str = "Correct horse 1";
 
 fn sh(dir: &Path, script: &str) {
     let result = Command::new("sh")
@@ -205,6 +207,7 @@ impl Team {
         ReleaseAppInput {
             name: "booking".into(),
             server_id: Some(self.server),
+            run_as: None,
             share_id: None,
             tracks: self.ids.iter().zip(&self.names).map(track).collect(),
         }
@@ -230,6 +233,65 @@ impl Team {
         };
         eventually("the run rests", || !run().state.is_busy()).await;
         run()
+    }
+
+    /// Does the work as root, which takes a password.
+    async fn save_with_sudo(&self, with: SwitchWith) -> ReleaseApp {
+        let dir = self.ssh.dir.path();
+        for name in ["sudo", "su"] {
+            let path = dir.join("bin").join(name);
+            fs::write(&path, include_str!("support/sudo.sh")).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        fs::write(dir.join("password"), PASSWORD).unwrap();
+        let mut input = self.input();
+        input.run_as = Some(RunAs {
+            with,
+            user: "root".into(),
+        });
+        self.releases().save(None, input).await.unwrap()
+    }
+
+    fn run(&self, at: usize) -> ReleaseRun {
+        let runs = self.releases().runs();
+        runs.into_iter()
+            .find(|run| run.track_id == self.ids[at])
+            .unwrap()
+    }
+
+    async fn begin(&self, at: usize, tag: &str) {
+        let start = self.releases().start(self.ids[at], Some(tag.into()));
+        start.await.unwrap();
+    }
+
+    /// Waits for a question that has these words and answers it.
+    async fn answer(
+        &self,
+        at: usize,
+        words: &str,
+        answer: Option<&str>,
+        remember: bool,
+    ) -> LoginQuestion {
+        eventually(words, || {
+            let run = self.run(at);
+            assert!(run.state.is_busy(), "{words}: {:?}", run.error);
+            run.question.is_some_and(|asked| asked.text.contains(words))
+        })
+        .await;
+        let question = self.run(at).question.unwrap();
+        let answer = LoginAnswer {
+            track_id: self.ids[at],
+            question_id: Some(question.id),
+            answer: answer.map(|answer| Secret::new(answer.to_owned())),
+            remember,
+        };
+        self.releases().answer(answer).unwrap();
+        question
+    }
+
+    fn switches(&self) -> usize {
+        let switches = fs::read_to_string(self.ssh.dir.path().join("switches"));
+        switches.map_or(0, |lines| lines.lines().count())
     }
 
     async fn go_on(&self, at: usize) -> ReleaseRun {
@@ -587,4 +649,182 @@ async fn rancher_shows_and_changes_what_the_account_may() {
     rancher.world.lock().unwrap().is_read_only = true;
     let refused = service.change(change("1.0.2", "1.0.1", true)).await;
     assert_eq!(refused.unwrap_err().code, ErrorCode::RancherForbidden);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_release_runs_as_another_user_after_asking_once() {
+    let team = Team::start(&["dev"]).await;
+    team.mark("dev", Environment::Development).await;
+    for (with, tag) in [
+        (SwitchWith::Sudo, "1.0.1"),
+        (SwitchWith::SudoSu, "1.0.2"),
+        (SwitchWith::Su, "1.0.3"),
+    ] {
+        let app = team.save_with_sudo(with).await;
+        let before = team.switches();
+        team.begin(0, tag).await;
+        let first = team.answer(0, "assword", Some("wrong"), false).await;
+        assert!(first.is_secret && !first.is_again);
+        let user = LoginFor::Account {
+            user: "root".into(),
+        };
+        assert_eq!(first.login, user);
+        let again = team.answer(0, "assword", Some(PASSWORD), false).await;
+        assert!(again.is_again);
+        let run = team.rest(0).await;
+        assert_eq!(run.state, RunState::Done, "{with:?} {:?}", run.error);
+        assert!(run.question.is_none());
+        // Every step signed in, and nobody had to type it again.
+        assert!(team.switches() - before > 3);
+        for step in 0..3 {
+            let output = team.output(&run, step);
+            assert!(
+                !output.contains(PASSWORD) && !output.contains("@@nex"),
+                "{output}"
+            );
+        }
+        assert!(team.output(&run, 1).contains("building"));
+        assert!(team.releases().kept_answers().await.unwrap().is_empty());
+        team.releases().close(team.ids[0]).unwrap();
+        team.releases().delete(app.id).await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_password_is_kept_only_when_asked_to_and_only_when_right() {
+    let team = Team::start(&["dev"]).await;
+    team.mark("dev", Environment::Development).await;
+    team.save_with_sudo(SwitchWith::Sudo).await;
+    let (id, releases) = (team.ids[0], team.releases());
+
+    // Turned down, and then wrong until sudo gives up.
+    team.begin(0, "1.0.1").await;
+    team.answer(0, "assword", None, true).await;
+    let run = team.rest(0).await;
+    assert_eq!(code_of(&run), ErrorCode::ReleaseSwitchFailed);
+    let request = RetryRequest {
+        track_id: id,
+        tag: None,
+        unchecked: false,
+        use_existing: false,
+    };
+    releases.retry(request).await.unwrap();
+    for _ in 0..3 {
+        team.answer(0, "assword", Some("wrong"), true).await;
+    }
+    let run = team.rest(0).await;
+    assert_eq!(code_of(&run), ErrorCode::ReleaseSwitchFailed);
+    let error = run.error.unwrap();
+    assert_eq!(error.message, "sudo: 3 incorrect password attempts");
+    assert!(releases.kept_answers().await.unwrap().is_empty());
+
+    // Outside a run there is nobody to ask.
+    let error = releases.local_images(id, None).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::ReleaseLoginNeeded);
+    let password = Some(Secret::new(PASSWORD.into()));
+    assert_eq!(releases.local_images(id, password).await.unwrap().len(), 1);
+
+    releases.close(id).unwrap();
+    team.begin(0, "1.0.1").await;
+    team.answer(0, "assword", Some(PASSWORD), true).await;
+    assert_eq!(team.rest(0).await.state, RunState::Done);
+    let kept = releases.kept_answers().await.unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].question, "[sudo] password for dev:");
+    // Nobody is asked now.
+    let run = team.start_run(0, "1.0.2").await;
+    assert_eq!(run.state, RunState::Done, "{:?}", run.error);
+    assert_eq!(releases.local_images(id, None).await.unwrap().len(), 1);
+
+    // It was changed on the server, so the kept one doesn't open anything any more.
+    fs::write(team.ssh.dir.path().join("password"), "Other horse 2").unwrap();
+    team.begin(0, "1.0.3").await;
+    let asked = team
+        .answer(0, "assword", Some("Other horse 2"), false)
+        .await;
+    assert!(asked.is_again);
+    assert_eq!(team.rest(0).await.state, RunState::Done);
+    releases.forget_answer(kept[0].id).await.unwrap();
+    assert!(releases.kept_answers().await.unwrap().is_empty());
+    assert!(!team.app.vault.secrets().contains(&PASSWORD.to_owned()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_registry_and_any_command_can_ask() {
+    let team = Team::start(&["dev"]).await;
+    team.mark("dev", Environment::Development).await;
+    let mut input = team.input();
+    let ask = "printf 'Deploy key PIN: '; read pin; printf 'Region? '; read region; echo \"$pin-$region\" > said";
+    input.tracks[0].steps.insert(
+        1,
+        Step::Command {
+            name: None,
+            command: ask.into(),
+            server_id: None,
+        },
+    );
+    team.releases().save(None, input).await.unwrap();
+    fs::create_dir_all(team.images()).unwrap();
+    fs::write(team.images().join("locked"), PASSWORD).unwrap();
+
+    team.begin(0, "1.0.1").await;
+    let pin = team.answer(0, "PIN", Some("0042"), false).await;
+    assert!(pin.is_secret);
+    assert_eq!(pin.login, LoginFor::Command);
+    let region = team.answer(0, "Region", Some("bkk"), false).await;
+    assert!(!region.is_secret);
+    // The registry is asked about the tag before the build, and wants to know who asks.
+    let name = team.answer(0, "Username", Some("dev"), true).await;
+    let registry = "registry.example.com:5555".to_owned();
+    assert_eq!(name.login, LoginFor::Registry { registry });
+    team.answer(0, "Password", Some("wrong"), true).await;
+    // The name wasn't kept yet, because the sign-in failed.
+    let name = team.answer(0, "Username", Some("dev"), true).await;
+    assert!(name.is_again);
+    team.answer(0, "Password", Some(PASSWORD), true).await;
+    let run = team.rest(0).await;
+    assert_eq!(run.state, RunState::Done, "{:?}", run.error);
+    assert_eq!(
+        fs::read_to_string(team.folder("dev").join("said")).unwrap(),
+        "0042-bkk\n"
+    );
+    assert_eq!(team.releases().kept_answers().await.unwrap().len(), 2);
+
+    // Signed out again. This time nobody has to be asked.
+    fs::write(team.images().join("locked"), PASSWORD).unwrap();
+    team.begin(0, "1.0.2").await;
+    team.answer(0, "PIN", Some("1"), false).await;
+    team.answer(0, "Region", Some("2"), false).await;
+    let run = team.rest(0).await;
+    assert_eq!(run.state, RunState::Done, "{:?}", run.error);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_ends_what_another_user_runs() {
+    let team = Team::start(&["dev"]).await;
+    let mut app = team.save_with_sudo(SwitchWith::Sudo).await;
+    let mut input = team.input();
+    input.run_as = app.run_as.take();
+    // Deaf to Ctrl+C, so only the end of the terminal is left.
+    let command = "trap '' INT; echo $$ > pid; sleep 600";
+    input.tracks[0].steps[1] = Step::Command {
+        name: None,
+        command: command.into(),
+        server_id: None,
+    };
+    team.releases().save(Some(app.id), input).await.unwrap();
+    team.begin(0, "1.0.1").await;
+    team.answer(0, "assword", Some(PASSWORD), false).await;
+    let pid = team.folder("dev").join("pid");
+    eventually("the command runs", || {
+        fs::read_to_string(&pid).is_ok_and(|id| id.ends_with('\n'))
+    })
+    .await;
+    team.releases().stop(team.ids[0]);
+    let id = fs::read_to_string(&pid).unwrap();
+    eventually("the command ends", || {
+        let kill = Command::new("kill").args(["-0", id.trim()]).output();
+        !kill.unwrap().status.success()
+    })
+    .await;
 }

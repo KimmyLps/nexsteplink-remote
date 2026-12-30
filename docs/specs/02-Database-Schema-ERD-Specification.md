@@ -504,6 +504,8 @@ CREATE TABLE release_apps (
   share_id TEXT UNIQUE,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
+  -- Another account that does the work: {"with","user"}.
+  run_as_json TEXT CHECK (run_as_json IS NULL OR json_valid(run_as_json)),
   FOREIGN KEY (server_id) REFERENCES servers(id) ON DELETE SET NULL
 );
 CREATE INDEX idx_release_apps_server ON release_apps(server_id);
@@ -539,11 +541,24 @@ CREATE TABLE releases (
   CHECK (json_valid(changes_json))
 );
 CREATE INDEX idx_releases_track ON releases(track_id, released_at);
+
+-- Answers to sign-in questions that the user chose to keep.
+CREATE TABLE release_logins (
+  id TEXT PRIMARY KEY NOT NULL,
+  server_id TEXT NOT NULL,
+  asker TEXT NOT NULL,
+  question TEXT NOT NULL,
+  secret_ref TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE (server_id, asker, question),
+  FOREIGN KEY (server_id) REFERENCES servers(id) ON DELETE CASCADE
+);
 ```
 
 - The Rancher token is in the operating system's vault. `ranchers.token_ref` is only its reference.
 - A namespace without a row in `namespace_environments` counts as Production, so a new namespace always asks before a change.
 - An app has any number of environments (`release_tracks`), in the team's own order and with names of their own. The name and the order never decide whether the app asks.
+- `release_logins` lists only answers the user ticked to keep. The answer is in the vault and `secret_ref` is its reference. A user name inside a URL is taken out of `question`.
 - A run in progress is not saved. `releases` holds only what changed in Rancher.
 
 ## 7. Table Inventory and Module Ownership
@@ -570,6 +585,7 @@ CREATE INDEX idx_releases_track ON releases(track_id, released_at);
 | `release_apps` | Release | v1.x |
 | `release_tracks` | Release | v1.x |
 | `releases` | Release | v1.x |
+| `release_logins` | Release | v1.x |
 
 ## 8. Repository Layer
 

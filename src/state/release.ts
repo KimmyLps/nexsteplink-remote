@@ -72,8 +72,10 @@ export function isLive(state: RunState | undefined): boolean {
 
 /** The run that most needs to be seen from other pages. */
 export function runToShow({ releaseRuns }: State): ReleaseRun | undefined {
-  const order: RunState[] = ["waiting", "moved", "failed", "goingBack", "deploying", "running"];
   const runs = Object.values(releaseRuns);
+  const asking = runs.find(({ question }) => question);
+  if (asking) return asking;
+  const order: RunState[] = ["waiting", "moved", "failed", "goingBack", "deploying", "running"];
   return order.flatMap((state) => runs.filter((run) => run.state === state))[0];
 }
 
@@ -125,12 +127,17 @@ export async function retryRelease(trackId: string, change: Partial<RetryRequest
 }
 
 /** Resolves once the build machine can be asked for its images, or never when the user has to sign in. */
-export async function readLocalImages(trackId: string, receive: (images: Awaited<ReturnType<typeof ipc.listLocalImages>>) => void): Promise<void> {
-  await withServers(trackId, async () => receive(await ipc.listLocalImages(trackId)));
+export async function readLocalImages(trackId: string, password: string | null, receive: (images: Awaited<ReturnType<typeof ipc.listLocalImages>>) => void): Promise<void> {
+  await withServers(trackId, async () => receive(await ipc.listLocalImages(trackId, password)));
 }
 
 export function proceedRelease(run: ReleaseRun): void {
   void attempt(() => ipc.proceedRelease(run.trackId, run.planned.map(({ from }) => from)));
+}
+
+/** `null` turns the question down, which ends the command. */
+export async function answerRelease(run: ReleaseRun, answer: string | null, remember = false): Promise<void> {
+  await attempt(() => ipc.answerRelease({ trackId: run.trackId, questionId: run.question?.id ?? null, answer, remember }));
 }
 
 export function stopRelease(trackId: string): void {

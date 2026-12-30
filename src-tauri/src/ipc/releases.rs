@@ -2,9 +2,9 @@ use super::{Core, dialogs};
 use crate::{
     application::use_cases::{
         connections::OpenRequest,
-        releases::{BackPlan, BackTo, OutputPiece, RetryRequest, TagIdea},
+        releases::{BackPlan, BackTo, LoginAnswer, OutputPiece, RetryRequest, TagIdea},
     },
-    domain::{ids::*, release::*, release_file::SharedApp},
+    domain::{ids::*, login::SavedLoginView, release::*, release_file::SharedApp, secret::Secret},
     error::AppResult,
 };
 use tauri::{AppHandle, Runtime};
@@ -47,8 +47,29 @@ pub async fn release_tags(
 }
 
 #[tauri::command]
-pub async fn release_images(core: Core<'_>, track_id: TrackId) -> AppResult<Vec<LocalImage>> {
-    core.releases.local_images(track_id).await
+pub async fn release_images(
+    core: Core<'_>,
+    track_id: TrackId,
+    password: Option<Secret>,
+) -> AppResult<Vec<LocalImage>> {
+    core.releases.local_images(track_id, password).await
+}
+
+/// Never logged: the answer may be a password.
+#[tauri::command]
+pub fn release_answer(core: Core<'_>, answer: LoginAnswer) -> AppResult<()> {
+    core.releases.answer(answer)
+}
+
+/// The questions whose answers are in the vault. The answers stay there.
+#[tauri::command]
+pub async fn release_logins(core: Core<'_>) -> AppResult<Vec<SavedLoginView>> {
+    core.releases.kept_answers().await
+}
+
+#[tauri::command]
+pub async fn release_login_forget(core: Core<'_>, id: SavedLoginId) -> AppResult<()> {
+    core.releases.forget_answer(id).await
 }
 
 #[tauri::command]

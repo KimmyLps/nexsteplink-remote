@@ -1,20 +1,33 @@
 //! Keeps the vault and the database consistent, since no transaction covers both.
 
 use crate::{
-    application::ports::{CredentialStore, ServerRepository},
-    domain::{ids::ServerId, secret::Secret},
-    error::AppResult,
+    application::ports::{CredentialStore, LoginRepository, ServerRepository},
+    domain::{
+        ids::{SavedLoginId, ServerId},
+        login::{SavedLogin, SavedLoginView},
+        secret::Secret,
+    },
+    error::{AppError, AppResult},
 };
 use std::sync::Arc;
 
 pub struct CredentialService {
     vault: Arc<dyn CredentialStore>,
     servers: Arc<dyn ServerRepository>,
+    logins: Arc<dyn LoginRepository>,
 }
 
 impl CredentialService {
-    pub fn new(vault: Arc<dyn CredentialStore>, servers: Arc<dyn ServerRepository>) -> Self {
-        Self { vault, servers }
+    pub fn new(
+        vault: Arc<dyn CredentialStore>,
+        servers: Arc<dyn ServerRepository>,
+        logins: Arc<dyn LoginRepository>,
+    ) -> Self {
+        Self {
+            vault,
+            servers,
+            logins,
+        }
     }
 
     /// Stores a new secret under a fresh reference, then retires the old one. The old secret
@@ -52,6 +65,81 @@ impl CredentialService {
             Some(reference) => self.vault.get(reference).await,
             None => Ok(None),
         }
+    }
+
+    /* Answers that the user chose to keep */
+
+    pub async fn answer(
+        &self,
+        server_id: ServerId,
+        asker: &str,
+        question: &str,
+    ) -> AppResult<Option<Secret>> {
+        let logins = self.logins.list().await?;
+        let login = logins.iter().find(|login| {
+            login.server_id == server_id && login.asker == asker && login.question == question
+        });
+        self.read(login.map(|login| login.secret_ref.as_str()))
+            .await
+    }
+
+    pub async fn keep_answer(
+        &self,
+        server_id: ServerId,
+        asker: &str,
+        question: &str,
+        answer: &Secret,
+    ) -> AppResult<()> {
+        let logins = self.logins.list().await?;
+        let old = logins.into_iter().find(|login| {
+            login.server_id == server_id && login.asker == asker && login.question == question
+        });
+        let secret_ref = self.keep(&format!("release/{server_id}"), answer).await?;
+        let login = SavedLogin {
+            id: old.as_ref().map_or_else(SavedLoginId::new, |old| old.id),
+            server_id,
+            asker: asker.to_owned(),
+            question: question.to_owned(),
+            secret_ref,
+        };
+        if let Err(error) = self.logins.save(&login).await {
+            self.discard(&login.secret_ref).await;
+            return Err(error);
+        }
+        if let Some(old) = old {
+            self.discard(&old.secret_ref).await;
+        }
+        Ok(())
+    }
+
+    pub async fn answers(&self) -> AppResult<Vec<SavedLoginView>> {
+        let view = |login: SavedLogin| SavedLoginView {
+            id: login.id,
+            server_id: login.server_id,
+            asker: login.asker,
+            question: login.question,
+        };
+        Ok(self.logins.list().await?.into_iter().map(view).collect())
+    }
+
+    pub async fn forget_answer(&self, id: SavedLoginId) -> AppResult<()> {
+        let logins = self.logins.list().await?;
+        let login = logins
+            .into_iter()
+            .find(|login| login.id == id)
+            .ok_or_else(|| AppError::not_found("saved answer"))?;
+        self.logins.delete(id).await?;
+        self.discard(&login.secret_ref).await;
+        Ok(())
+    }
+
+    /// Where the answers kept for a server are, to discard them once it is gone.
+    pub async fn answer_refs(&self, id: ServerId) -> AppResult<Vec<String>> {
+        let logins = self.logins.list().await?.into_iter();
+        Ok(logins
+            .filter(|login| login.server_id == id)
+            .map(|login| login.secret_ref)
+            .collect())
     }
 
     /// Reads an entry that never exists, so nothing secret is touched.

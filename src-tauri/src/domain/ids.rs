@@ -54,4 +54,6 @@ id_types!(
     TrackId,
     ReleaseId,
     RunId,
+    QuestionId,
+    SavedLoginId,
 );

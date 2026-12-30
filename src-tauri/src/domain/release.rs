@@ -3,6 +3,7 @@
 use super::{
     ids::{ReleaseAppId, ReleaseId, RunId, ServerId, TrackId},
     image::{image_name, image_tag},
+    login::{LoginQuestion, RunAs},
     rancher::{WorkloadKey, is_resource_name},
     required_text, text_enum,
 };
@@ -135,6 +136,8 @@ pub struct ReleaseAppInput {
     pub name: String,
     /// The build machine.
     pub server_id: Option<ServerId>,
+    /// The account that does the work on the build machine, when it isn't the one signed in.
+    pub run_as: Option<RunAs>,
     pub tracks: Vec<TrackInput>,
     /// The same for everyone who uses the same shared file.
     pub share_id: Option<String>,
@@ -161,6 +164,7 @@ pub struct ReleaseApp {
     pub id: ReleaseAppId,
     pub name: String,
     pub server_id: Option<ServerId>,
+    pub run_as: Option<RunAs>,
     pub tracks: Vec<Track>,
     pub share_id: Option<String>,
 }
@@ -442,6 +446,7 @@ impl ReleaseAppInput {
             id,
             name,
             server_id: self.server_id,
+            run_as: self.run_as.map(RunAs::validated).transpose()?,
             tracks,
             share_id,
         })
@@ -699,6 +704,8 @@ pub struct ReleaseRun {
     pub changes: Vec<Change>,
     /// Going back is all that is left to try. The steps can't carry on.
     pub is_going_back: bool,
+    /// What the command that runs now waits for.
+    pub question: Option<LoginQuestion>,
     pub error: Option<AppError>,
 }
 
@@ -814,6 +821,7 @@ pub(crate) mod tests {
         ReleaseAppInput {
             name: "shop".into(),
             server_id: Some(ServerId::new()),
+            run_as: None,
             tracks: vec![TrackInput {
                 id: TrackId::new(),
                 name: String::new(),

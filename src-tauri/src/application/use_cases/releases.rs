@@ -2,8 +2,9 @@
 
 use super::{
     connections::{ConnectionService, ManagedConnection, OpenRequest, lock},
+    credentials::CredentialService,
     rancher::RancherService,
-    remote_run::{self, NO_FOLDER, Work, quoted},
+    remote_run::{self, NO_FOLDER, Order, Talk, Work, quoted},
 };
 use crate::{
     application::{
@@ -13,15 +14,18 @@ use crate::{
     domain::{
         ids::*,
         image::{self, ImageRef, Part, image_tag},
+        login::*,
         now_ms,
         rancher::{Rollout, RolloutKind, RolloutState},
         release::*,
         release_file::{MAX_FILE, SharedApp},
+        secret::Secret,
         server::Environment,
     },
     error::{AppError, AppResult, ErrorCode, ErrorDetails},
     events::{EventBody, EventBus},
 };
+use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
@@ -29,7 +33,10 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::{sync::watch, time::Instant};
+use tokio::{
+    sync::{mpsc, watch},
+    time::Instant,
+};
 use tokio_util::sync::CancellationToken;
 use ts_rs::TS;
 
@@ -40,7 +47,12 @@ const QUICK: Duration = Duration::from_secs(60);
 const HOLD: Duration = Duration::from_secs(180);
 const HISTORY: u32 = 100;
 const MAX_OUTPUT: usize = 4 * 1024 * 1024;
+/// Where a failure says why.
+const MAX_TAIL: usize = 16 * 1024;
 const MAX_PIECE: usize = 256 * 1024;
+const MAX_CAPTURE: usize = 1024 * 1024;
+/// How often a registry that says no is asked again in one go.
+const SIGN_IN_TRIES: usize = 3;
 /// Output arrives in many small pieces, and the window needs to hear of it only now and then.
 const TELL_EVERY: Duration = Duration::from_millis(250);
 
@@ -55,6 +67,20 @@ pub struct RetryRequest {
     pub unchecked: bool,
     /// Uses the image that is in the registry already instead of making it.
     pub use_existing: bool,
+}
+
+/// What the user types for the command that runs now.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LoginAnswer {
+    pub track_id: TrackId,
+    /// Missing when the command didn't seem to ask anything.
+    pub question_id: Option<QuestionId>,
+    /// Missing to turn the question down, which ends the command.
+    pub answer: Option<Secret>,
+    /// Keeps the answer in the vault once it has turned out to be right.
+    pub remember: bool,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, TS)]
@@ -136,6 +162,13 @@ impl Output {
         }
     }
 
+    /// The end of what came since `from`.
+    fn last(&self, from: u64) -> String {
+        let from = from.clamp(self.dropped, self.end()) - self.dropped;
+        let rest = &self.kept[from as usize..];
+        String::from_utf8_lossy(&rest[rest.len().saturating_sub(MAX_TAIL)..]).into_owned()
+    }
+
     fn piece(&self, from: u64) -> OutputPiece {
         let from = from.clamp(self.dropped, self.end());
         let rest = &self.kept[(from - self.dropped) as usize..];
@@ -160,6 +193,14 @@ struct Run {
     track: Track,
     /// The build machine.
     server_id: Option<ServerId>,
+    run_as: Option<RunAs>,
+    /// The answer that let the run into the other account. Every step has to sign in anew, and
+    /// the user is asked once. Never written anywhere.
+    held: Option<Secret>,
+    /// Takes answers to the command that runs now.
+    input: Option<mpsc::Sender<Typed>>,
+    /// Registries that were signed in to, or where the user didn't want to.
+    asked_for: HashSet<Option<String>>,
     compared_with: Option<Track>,
     /// What the workloads ran when the run began, or what the user has seen since.
     baseline: HashMap<DeployTarget, String>,
@@ -178,8 +219,245 @@ struct Run {
 impl Run {
     fn end(&mut self, state: RunState) {
         self.view.state = state;
+        self.view.question = None;
+        self.input = None;
         self.connections.clear();
+        // A failed run may go on once the cause is fixed.
+        if state != RunState::Failed {
+            self.held = None;
+        }
     }
+
+    /// The account that does the work, on the server where there is one.
+    fn run_as_on(&self, server: ServerId) -> Option<RunAs> {
+        self.run_as
+            .clone()
+            .filter(|_| self.server_id == Some(server))
+    }
+}
+
+struct Typed {
+    answer: Option<Secret>,
+    remember: bool,
+}
+
+/// Work for one command of a run.
+struct Job<'a> {
+    id: TrackId,
+    cancel: &'a CancellationToken,
+    at: usize,
+    server: ServerId,
+    folder: Option<&'a str>,
+    work: &'a Work,
+    login: LoginFor,
+    /// Tells apart what may ask with the same words.
+    asker: String,
+    /// The same has just failed, so whatever it asks is asked again.
+    is_retry: bool,
+}
+
+/// Where the output of a job goes.
+enum Sink {
+    /// The step it belongs to.
+    Step,
+    /// The app reads it.
+    Read(Vec<u8>),
+}
+
+/// Speaks for the user while a run is on the screen.
+struct RunTalk<'a> {
+    service: &'a ReleaseService,
+    job: &'a Job<'a>,
+    run_as: Option<RunAs>,
+    sink: Sink,
+    typed: mpsc::Receiver<Typed>,
+    /// The question on the screen.
+    shown: Option<Asked>,
+    /// Questions that got an answer already.
+    answered: HashSet<String>,
+    /// Kept once the command has accepted them.
+    to_keep: Vec<(String, String, Secret)>,
+    /// The last answer to the question of the other account.
+    switch_answer: Option<Secret>,
+    has_switched: bool,
+}
+
+impl RunTalk<'_> {
+    fn asker(&self, is_switching: bool) -> String {
+        match &self.run_as {
+            Some(run_as) if is_switching => switch_asker(run_as),
+            _ => self.job.asker.clone(),
+        }
+    }
+
+    fn change(&self, change: impl FnOnce(&mut Run)) {
+        let _ = self.service.with(self.job.id, self.job.cancel, change);
+    }
+
+    /// Keeps what turned out to be right.
+    async fn keep_answers(&mut self, has_succeeded: bool) {
+        let switch = self.run_as.as_ref().map(switch_asker);
+        for (asker, question, answer) in self.to_keep.drain(..) {
+            let is_right = has_succeeded || (self.has_switched && Some(&asker) == switch.as_ref());
+            if !is_right {
+                continue;
+            }
+            let kept =
+                self.service
+                    .credentials
+                    .keep_answer(self.job.server, &asker, &question, &answer);
+            if let Err(error) = kept.await {
+                tracing::warn!(code = ?error.code, "an answer could not be kept");
+            }
+        }
+    }
+}
+
+fn switch_asker(run_as: &RunAs) -> String {
+    format!("{} {}", run_as.with.as_str(), run_as.user)
+}
+
+#[async_trait]
+impl Talk for RunTalk<'_> {
+    fn output(&mut self, data: &[u8]) {
+        match &mut self.sink {
+            Sink::Read(text) => {
+                if text.len() < MAX_CAPTURE {
+                    text.extend_from_slice(data);
+                }
+            }
+            Sink::Step => {
+                let mut runs = lock(&self.service.runs);
+                let run = runs.get_mut(&self.job.id);
+                if let Some(run) = run.filter(|_| !self.job.cancel.is_cancelled()) {
+                    run.outputs[self.job.at].push(data);
+                    run.view.steps[self.job.at].output_bytes = run.outputs[self.job.at].end();
+                }
+            }
+        }
+    }
+
+    async fn answer(&mut self, asked: Option<&Asked>, is_switching: bool) -> Option<Secret> {
+        let asker = self.asker(is_switching);
+        if let Some(asked) = asked
+            && self.shown.is_none()
+        {
+            let question = question_key(&asked.text);
+            let is_again =
+                self.answered.contains(&question) || (self.job.is_retry && !is_switching);
+            if !is_again {
+                let held = self
+                    .service
+                    .read(self.job.id, self.job.cancel, |run| run.held.clone());
+                let known = match held.ok().flatten().filter(|_| is_switching) {
+                    Some(held) => Some(held),
+                    None => self.service.kept(self.job.server, &asker, &question).await,
+                };
+                if let Some(known) = known {
+                    self.answered.insert(question);
+                    if is_switching {
+                        self.switch_answer = Some(known.clone());
+                    }
+                    return Some(known);
+                }
+            }
+            self.shown = Some(asked.clone());
+            let login = match &self.run_as {
+                Some(run_as) if is_switching => LoginFor::Account {
+                    user: run_as.user.clone(),
+                },
+                _ => self.job.login.clone(),
+            };
+            let question = LoginQuestion {
+                id: QuestionId::new(),
+                server_id: self.job.server,
+                login,
+                text: asked.text.clone(),
+                is_secret: asked.is_secret,
+                is_again,
+            };
+            self.change(|run| run.view.question = Some(question));
+        }
+        let Some(Typed { answer, remember }) = self.typed.recv().await else {
+            // The run is over, and so is this.
+            return std::future::pending().await;
+        };
+        if let Some(asked) = self.shown.take() {
+            let question = question_key(&asked.text);
+            self.to_keep
+                .retain(|(one, other, _)| (one, other) != (&asker, &question));
+            if let Some(answer) = answer.clone().filter(|_| remember) {
+                self.to_keep.push((asker, question.clone(), answer));
+            }
+            self.answered.insert(question);
+            if is_switching {
+                self.switch_answer.clone_from(&answer);
+            } else if !asked.is_secret {
+                // What was typed isn't shown, but the next line should begin where one does.
+                self.output(b"\n");
+            }
+        }
+        answer
+    }
+
+    fn withdraw(&mut self) {
+        if self.shown.take().is_some() {
+            self.change(|run| run.view.question = None);
+        }
+    }
+
+    fn switched(&mut self) {
+        self.has_switched = true;
+        let answer = self.switch_answer.take();
+        if answer.is_some() {
+            self.change(|run| run.held = answer);
+        }
+    }
+}
+
+/// Speaks for the user where nobody can be asked.
+struct QuietTalk<'a> {
+    service: &'a ReleaseService,
+    server: ServerId,
+    run_as: Option<&'a RunAs>,
+    /// Typed or kept for the other account.
+    password: Option<Secret>,
+    was_asked: bool,
+    has_answered: bool,
+    text: Vec<u8>,
+}
+
+#[async_trait]
+impl Talk for QuietTalk<'_> {
+    fn output(&mut self, data: &[u8]) {
+        if self.text.len() < MAX_CAPTURE {
+            self.text.extend_from_slice(data);
+        }
+    }
+
+    async fn answer(&mut self, asked: Option<&Asked>, _: bool) -> Option<Secret> {
+        let Some(asked) = asked else {
+            return std::future::pending().await;
+        };
+        if !std::mem::replace(&mut self.has_answered, true) {
+            if self.password.is_some() {
+                return self.password.take();
+            }
+            if let Some(run_as) = self.run_as {
+                let (asker, question) = (switch_asker(run_as), question_key(&asked.text));
+                let kept = self.service.kept(self.server, &asker, &question).await;
+                if kept.is_some() {
+                    return kept;
+                }
+            }
+        }
+        self.was_asked = true;
+        None
+    }
+
+    fn withdraw(&mut self) {}
+
+    fn switched(&mut self) {}
 }
 
 /// What `step` has left for the run.
@@ -195,6 +473,7 @@ type Seen = Vec<String>;
 pub struct ReleaseService {
     repository: Arc<dyn ReleaseRepository>,
     servers: Arc<dyn ServerRepository>,
+    credentials: Arc<CredentialService>,
     connections: Arc<ConnectionService>,
     rancher: Arc<RancherService>,
     events: Arc<dyn EventBus>,
@@ -238,6 +517,7 @@ impl ReleaseService {
     pub fn new(
         repository: Arc<dyn ReleaseRepository>,
         servers: Arc<dyn ServerRepository>,
+        credentials: Arc<CredentialService>,
         connections: Arc<ConnectionService>,
         rancher: Arc<RancherService>,
         events: Arc<dyn EventBus>,
@@ -246,6 +526,7 @@ impl ReleaseService {
         Arc::new(Self {
             repository,
             servers,
+            credentials,
             connections,
             rancher,
             events,
@@ -437,34 +718,177 @@ impl ReleaseService {
         self.connections.acquire_quietly(id).await
     }
 
-    /// Runs something short and returns what it prints.
+    /// An answer from the vault. Without the vault, the user is asked.
+    async fn kept(&self, server: ServerId, asker: &str, question: &str) -> Option<Secret> {
+        let kept = self.credentials.answer(server, asker, question).await;
+        kept.unwrap_or_else(|error| {
+            tracing::warn!(code = ?error.code, "a kept answer could not be read");
+            None
+        })
+    }
+
+    /// Runs something short while no run is there to ask the user for a sign-in.
     async fn ask(
         &self,
+        server: ServerId,
+        run_as: Option<&RunAs>,
+        password: Option<Secret>,
+        work: &Work,
+    ) -> AppResult<(String, Option<u32>)> {
+        let connection = self.connection(server).await?;
+        let mut talk = QuietTalk {
+            service: self,
+            server,
+            run_as,
+            password,
+            was_asked: false,
+            has_answered: false,
+            text: Vec::new(),
+        };
+        let order = Order {
+            folder: None,
+            work,
+            run_as,
+            limit: Some(QUICK),
+        };
+        let ended = remote_run::run(&connection, &self.lifecycle, &order, &mut talk).await;
+        match ended {
+            Err(error) if error.code == ErrorCode::ReleaseSwitchFailed && talk.was_asked => {
+                Err(AppError::new(
+                    ErrorCode::ReleaseLoginNeeded,
+                    "The password of the build machine is needed first.",
+                ))
+            }
+            ended => Ok((String::from_utf8_lossy(&talk.text).into_owned(), ended?)),
+        }
+    }
+
+    /// Runs something short for a run, and returns what it prints.
+    async fn quick(
+        &self,
+        id: TrackId,
+        cancel: &CancellationToken,
+        at: usize,
         server: ServerId,
         folder: Option<&str>,
         work: &Work,
     ) -> AppResult<(String, Option<u32>)> {
-        let connection = self.connection(server).await?;
-        remote_run::capture(&connection, &self.lifecycle, folder, work, QUICK).await
+        let job = Job {
+            id,
+            cancel,
+            at,
+            server,
+            folder,
+            work,
+            login: LoginFor::Command,
+            asker: String::new(),
+            is_retry: false,
+        };
+        let (code, sink) = self.converse(&job, Sink::Read(Vec::new())).await?;
+        let text = match sink {
+            Sink::Read(text) => String::from_utf8_lossy(&text).into_owned(),
+            Sink::Step => String::new(),
+        };
+        Ok((text, code))
+    }
+
+    /// Runs a command and passes its questions on to the user.
+    async fn converse(&self, job: &Job<'_>, sink: Sink) -> AppResult<(Option<u32>, Sink)> {
+        let connection = self.connection(job.server).await?;
+        let (sender, typed) = mpsc::channel(1);
+        let run_as = {
+            let mut runs = lock(&self.runs);
+            let run = runs
+                .get_mut(&job.id)
+                .filter(|_| !job.cancel.is_cancelled())
+                .ok_or_else(AppError::cancelled)?;
+            run.input = Some(sender);
+            run.run_as_on(job.server)
+        };
+        let order = Order {
+            folder: job.folder,
+            work: job.work,
+            run_as: run_as.as_ref(),
+            limit: matches!(sink, Sink::Read(_)).then_some(QUICK),
+        };
+        let mut talk = RunTalk {
+            service: self,
+            job,
+            run_as: run_as.clone(),
+            sink,
+            typed,
+            shown: None,
+            answered: HashSet::new(),
+            to_keep: Vec::new(),
+            switch_answer: None,
+            has_switched: false,
+        };
+        let code = remote_run::run(&connection, &self.lifecycle, &order, &mut talk).await;
+        talk.change(|run| {
+            run.view.question = None;
+            run.input = None;
+        });
+        talk.keep_answers(matches!(code, Ok(Some(0)))).await;
+        let code = match code {
+            Err(error) if error.code == ErrorCode::ReleaseSwitchFailed => {
+                // What was held doesn't open the account any more.
+                talk.change(|run| run.held = None);
+                return Err(error);
+            }
+            code => code?,
+        };
+        Ok((code, talk.sink))
+    }
+
+    /// What the user typed for the command that runs now.
+    pub fn answer(&self, answer: LoginAnswer) -> AppResult<()> {
+        let view = {
+            let mut runs = lock(&self.runs);
+            let run = runs.get_mut(&answer.track_id).ok_or_else(not_running)?;
+            let asked = run.view.question.as_ref().map(|question| question.id);
+            // Another question may have come up while this one was being answered.
+            if asked != answer.question_id {
+                return Err(not_running());
+            }
+            let input = run.input.as_ref().ok_or_else(not_running)?;
+            let typed = Typed {
+                answer: answer.answer,
+                remember: answer.remember,
+            };
+            input.try_send(typed).map_err(|_| not_running())?;
+            run.view.question = None;
+            run.view.clone()
+        };
+        self.tell(view);
+        Ok(())
+    }
+
+    pub async fn kept_answers(&self) -> AppResult<Vec<SavedLoginView>> {
+        self.credentials.answers().await
+    }
+
+    pub async fn forget_answer(&self, id: SavedLoginId) -> AppResult<()> {
+        self.credentials.forget_answer(id).await
     }
 
     /// The images of this environment that are on the build machine, newest first.
-    pub async fn local_images(&self, id: TrackId) -> AppResult<Vec<LocalImage>> {
+    pub async fn local_images(
+        &self,
+        id: TrackId,
+        password: Option<Secret>,
+    ) -> AppResult<Vec<LocalImage>> {
         let (app, track) = self.track(id).await?;
         let server = app
             .server_id
             .ok_or_else(|| AppError::validation("Choose the build machine."))?;
         let images = call("images", &[&track.image]);
-        let (text, code) = self.ask(server, None, &images).await?;
+        let (text, code) = self
+            .ask(server, app.run_as.as_ref(), password, &images)
+            .await?;
         match code {
             Some(0) => Ok(read_local_images(&text)),
             code => Err(failure(text.trim(), code)),
         }
-    }
-
-    async fn registry(&self, server: ServerId, image: &str) -> AppResult<RegistryAnswer> {
-        let (text, code) = self.ask(server, None, &call("check", &[image])).await?;
-        Ok(registry_answer(&text, code == Some(0)))
     }
 
     /* Runs */
@@ -599,9 +1023,14 @@ impl ReleaseService {
                 planned: Vec::new(),
                 changes: Vec::new(),
                 is_going_back: false,
+                question: None,
                 error: None,
             },
             server_id: app.server_id,
+            run_as: app.run_as.clone(),
+            held: None,
+            input: None,
+            asked_for: HashSet::new(),
             compared_with: app.compared_with(id).cloned(),
             baseline,
             commit: None,
@@ -732,6 +1161,7 @@ impl ReleaseService {
                 run.view.steps[index] = StepRun::default();
             }
             run.connections = connections;
+            run.asked_for.clear();
             run.cancel = self.lifecycle.child_token();
             run.view.state = RunState::Running;
             run.view.error = None;
@@ -835,9 +1265,7 @@ impl ReleaseService {
                         .flatten()
                 })?;
                 self.check_tag(id, cancel, at, server_id).await?;
-                let image = self.image(id, cancel, at)?;
-                let push = call("push", &[&image]);
-                self.execute(id, cancel, at, server_id, None, &push).await?;
+                self.push(id, cancel, at, server_id).await?;
             }
             Step::Ask { .. } => {
                 if seen.is_none() {
@@ -886,57 +1314,89 @@ impl ReleaseService {
             let folder = Some(run.track.folder.clone()).filter(|folder| !folder.is_empty());
             (values.fill(command), folder.filter(|_| is_here))
         })?;
-        self.execute(
+        let job = Job {
             id,
             cancel,
             at,
-            server_id,
-            folder.as_deref(),
-            &Work::Typed(text),
-        )
-        .await
+            server: self.server(id, cancel, server_id)?,
+            folder: folder.as_deref(),
+            work: &Work::Typed(text),
+            login: LoginFor::Command,
+            asker: command.to_owned(),
+            is_retry: false,
+        };
+        self.with_registry(&job, &self.image(id, cancel, at)?).await
     }
 
-    /// Runs something and shows its output. Fails when it does.
-    async fn execute(
+    async fn push(
         &self,
         id: TrackId,
         cancel: &CancellationToken,
         at: usize,
         server_id: Option<ServerId>,
-        folder: Option<&str>,
-        work: &Work,
     ) -> AppResult<()> {
+        let image = self.image(id, cancel, at)?;
+        let work = call("push", &[&image]);
+        self.send(id, cancel, at, server_id, &work, &image).await
+    }
+
+    /// Runs a built-in step that sends `image` to its registry.
+    async fn send(
+        &self,
+        id: TrackId,
+        cancel: &CancellationToken,
+        at: usize,
+        server_id: Option<ServerId>,
+        work: &Work,
+        image: &str,
+    ) -> AppResult<()> {
+        let job = Job {
+            id,
+            cancel,
+            at,
+            server: self.server(id, cancel, server_id)?,
+            folder: None,
+            work,
+            login: LoginFor::Command,
+            asker: "push".to_owned(),
+            is_retry: false,
+        };
+        self.with_registry(&job, image).await
+    }
+
+    /// Where a step runs that names no server or this one.
+    fn server(
+        &self,
+        id: TrackId,
+        cancel: &CancellationToken,
+        server_id: Option<ServerId>,
+    ) -> AppResult<ServerId> {
         let own = self.read(id, cancel, |run| run.server_id)?;
-        let server = server_id
+        server_id
             .or(own)
-            .ok_or_else(|| AppError::validation("Choose the build machine."))?;
-        let connection = self.connection(server).await?;
-        let work = remote_run::run(&connection, &self.lifecycle, folder, work, |data| {
-            let mut runs = lock(&self.runs);
-            let Some(run) = runs.get_mut(&id).filter(|_| !cancel.is_cancelled()) else {
-                return;
-            };
-            run.outputs[at].push(data);
-            run.view.steps[at].output_bytes = run.outputs[at].end();
-        });
+            .ok_or_else(|| AppError::validation("Choose the build machine."))
+    }
+
+    /// Runs a job of the current step and shows its output. Fails when the command does.
+    async fn execute(&self, job: &Job<'_>) -> AppResult<()> {
+        let work = self.converse(job, Sink::Step);
         tokio::pin!(work);
         let mut sent = 0;
         // The end of the step tells of the last piece.
-        let code = loop {
+        let (code, _) = loop {
             tokio::select! {
-                code = &mut work => break code?,
+                ended = &mut work => break ended?,
                 () = tokio::time::sleep(TELL_EVERY) => {}
             }
             let view = {
                 let runs = lock(&self.runs);
-                let run = runs.get(&id).filter(|_| !cancel.is_cancelled());
+                let run = runs.get(&job.id).filter(|_| !job.cancel.is_cancelled());
                 run.map(|run| run.view.clone())
             };
             if let Some(view) = view
-                && view.steps[at].output_bytes != sent
+                && view.steps[job.at].output_bytes != sent
             {
-                sent = view.steps[at].output_bytes;
+                sent = view.steps[job.at].output_bytes;
                 self.tell(view);
             }
         };
@@ -953,15 +1413,125 @@ impl ReleaseService {
         }
     }
 
+    /// Runs something that may need a registry. When that turns it away, the user can sign in
+    /// and the same command runs once more.
+    async fn with_registry(&self, job: &Job<'_>, image: &str) -> AppResult<()> {
+        let start = self.read(job.id, job.cancel, |run| run.outputs[job.at].end())?;
+        let error = match self.execute(job).await {
+            Err(error) if error.code == ErrorCode::ReleaseCommandFailed => error,
+            ended => return ended,
+        };
+        let said = self.read(job.id, job.cancel, |run| run.outputs[job.at].last(start))?;
+        let Some(named) = wants_registry_login(&said) else {
+            return Err(error);
+        };
+        let registry = named.or_else(|| registry_of(image).map(str::to_owned));
+        if self
+            .sign_in(job.id, job.cancel, job.at, job.server, registry)
+            .await?
+        {
+            return self.execute(job).await;
+        }
+        Err(error)
+    }
+
+    /// Lets the user sign in to a registry. Asks once in a run, and returns whether it worked.
+    async fn sign_in(
+        &self,
+        id: TrackId,
+        cancel: &CancellationToken,
+        at: usize,
+        server: ServerId,
+        registry: Option<String>,
+    ) -> AppResult<bool> {
+        let is_first = self.with(id, cancel, |run| run.asked_for.insert(registry.clone()))?;
+        if !is_first {
+            return Ok(false);
+        }
+        let name = registry.clone().unwrap_or_else(|| "Docker Hub".to_owned());
+        let work = call(
+            "login",
+            &registry.as_deref().map_or(vec![], |one| vec![one]),
+        );
+        let mut job = Job {
+            id,
+            cancel,
+            at,
+            server,
+            folder: None,
+            work: &work,
+            asker: format!("login {name}"),
+            is_retry: false,
+            login: LoginFor::Registry { registry: name },
+        };
+        for _ in 0..SIGN_IN_TRIES {
+            match self.execute(&job).await {
+                Ok(()) => return Ok(true),
+                // Turned down by the user, or by the registry.
+                Err(error) if error.code == ErrorCode::ReleaseCommandFailed => {
+                    let is_wrong = matches!(
+                        error.details.as_deref(),
+                        Some(ErrorDetails::ExitCode { code: Some(1) })
+                    );
+                    if !is_wrong {
+                        return Ok(false);
+                    }
+                    job.is_retry = true;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(false)
+    }
+
+    async fn registry(
+        &self,
+        id: TrackId,
+        cancel: &CancellationToken,
+        at: usize,
+        server: ServerId,
+        image: &str,
+    ) -> AppResult<RegistryAnswer> {
+        let check = call("check", &[image]);
+        let mut can_sign_in = true;
+        loop {
+            let (text, code) = self.quick(id, cancel, at, server, None, &check).await?;
+            let answer = registry_answer(&text, code == Some(0));
+            if answer != RegistryAnswer::Unknown || !std::mem::take(&mut can_sign_in) {
+                return Ok(answer);
+            }
+            let Some(named) = wants_registry_login(&text) else {
+                return Ok(answer);
+            };
+            let registry = named.or_else(|| registry_of(image).map(str::to_owned));
+            if !self.sign_in(id, cancel, at, server, registry).await? {
+                return Ok(answer);
+            }
+        }
+    }
+
     async fn pull(&self, id: TrackId, cancel: &CancellationToken, at: usize) -> AppResult<()> {
         let (track, server, other) = self.read(id, cancel, |run| {
             (run.track.clone(), run.server_id, run.compared_with.clone())
         })?;
         let server = server.ok_or_else(|| AppError::validation("Choose the build machine."))?;
         let folder = Some(track.folder.as_str());
-        let (before, _) = self.ask(server, folder, &call("head", &[])).await?;
+        let (before, _) = self
+            .quick(id, cancel, at, server, folder, &call("head", &[]))
+            .await?;
         let pull = call("pull", &[&track.branch]);
-        self.execute(id, cancel, at, None, folder, &pull)
+        let job = Job {
+            id,
+            cancel,
+            at,
+            server,
+            folder,
+            work: &pull,
+            login: LoginFor::Code,
+            asker: "git pull".to_owned(),
+            is_retry: false,
+        };
+        self.execute(&job)
             .await
             .map_err(|error| match error.details.as_deref() {
                 Some(ErrorDetails::ExitCode { code: Some(90) }) => AppError::new(
@@ -977,7 +1547,7 @@ impl ReleaseService {
             .and_then(|release| release.commit.as_deref())
             .unwrap_or("-");
         let code = call("code", &[released, before.trim()]);
-        let (text, _) = self.ask(server, folder, &code).await?;
+        let (text, _) = self.quick(id, cancel, at, server, folder, &code).await?;
         let value = |name: &str| {
             text.lines()
                 .filter_map(|line| line.split_once('\t'))
@@ -1004,7 +1574,7 @@ impl ReleaseService {
         };
         let commits = section(&text, "new");
         let comparison = match other {
-            Some(other) => Some(self.compare(server, &track, &other).await),
+            Some(other) => Some(self.compare(id, cancel, at, &track, &other).await),
             None => None,
         };
         self.with(id, cancel, |run| {
@@ -1021,7 +1591,14 @@ impl ReleaseService {
     }
 
     /// Informs only, so whatever goes wrong here just means that nothing is known.
-    async fn compare(&self, server: ServerId, track: &Track, other: &Track) -> Comparison {
+    async fn compare(
+        &self,
+        id: TrackId,
+        cancel: &CancellationToken,
+        at: usize,
+        track: &Track,
+        other: &Track,
+    ) -> Comparison {
         let mut comparison = Comparison {
             with: other.name.clone(),
             version: None,
@@ -1050,7 +1627,11 @@ impl ReleaseService {
         };
         let compare = call("compare", &[&commit, &other.branch]);
         let folder = Some(track.folder.as_str());
-        let Ok((text, Some(0))) = self.ask(server, folder, &compare).await else {
+        let Ok(server) = self.server(id, cancel, None) else {
+            return comparison;
+        };
+        let compared = self.quick(id, cancel, at, server, folder, &compare);
+        let Ok((text, Some(0))) = compared.await else {
             return comparison;
         };
         comparison.result = match text.lines().next() {
@@ -1078,7 +1659,7 @@ impl ReleaseService {
         let Some(server) = server_id.or(own).filter(|_| !is_checked) else {
             return Ok(());
         };
-        match self.registry(server, &image).await? {
+        match self.registry(id, cancel, at, server, &image).await? {
             RegistryAnswer::Missing => self.with(id, cancel, |run| {
                 run.checked.insert(image);
             }),
@@ -1109,12 +1690,11 @@ impl ReleaseService {
                     ImageSource::Copy => {
                         let from = self.image(id, cancel, at.saturating_sub(1))?;
                         let copy = call("copy", &[&from, &image]);
-                        self.execute(id, cancel, at, None, None, &copy).await?;
+                        self.send(id, cancel, at, None, &copy, &image).await?;
                     }
                     ImageSource::Build { command } => {
                         self.typed(id, cancel, at, command, None).await?;
-                        let push = call("push", &[&image]);
-                        self.execute(id, cancel, at, None, None, &push).await?;
+                        self.push(id, cancel, at, None).await?;
                     }
                 }
             }
@@ -1122,7 +1702,8 @@ impl ReleaseService {
             // Made elsewhere. Without this the pods would find out.
             None => {
                 if let Some(server) = server
-                    && let Ok(RegistryAnswer::Missing) = self.registry(server, &image).await
+                    && let Ok(RegistryAnswer::Missing) =
+                        self.registry(id, cancel, at, server, &image).await
                 {
                     return Err(AppError::new(
                         ErrorCode::ReleaseImageMissing,
@@ -1319,6 +1900,7 @@ impl ReleaseService {
     /// Says what going back would do, after asking the registry whether the old image is there.
     pub async fn plan_back(&self, id: TrackId, to: BackTo) -> AppResult<BackPlan> {
         let (app, _, changes, _) = self.way_back(id, to).await?;
+        let held = lock(&self.runs).get(&id).and_then(|run| run.held.clone());
         let mut plan = BackPlan {
             registry: RegistryAnswer::Present,
             missing: None,
@@ -1328,10 +1910,17 @@ impl ReleaseService {
         images.dedup();
         for image in images {
             let answer = match app.server_id {
-                Some(server) => self.registry(server, image).await.unwrap_or_else(|error| {
-                    tracing::debug!(code = ?error.code, "the registry could not be asked");
-                    RegistryAnswer::Unknown
-                }),
+                Some(server) => {
+                    let check = call("check", &[image]);
+                    let asked = self.ask(server, app.run_as.as_ref(), held.clone(), &check);
+                    match asked.await {
+                        Ok((text, code)) => registry_answer(&text, code == Some(0)),
+                        Err(error) => {
+                            tracing::debug!(code = ?error.code, "the registry could not be asked");
+                            RegistryAnswer::Unknown
+                        }
+                    }
+                }
                 None => RegistryAnswer::Unknown,
             };
             match answer {
@@ -1402,9 +1991,14 @@ impl ReleaseService {
                             planned: Vec::new(),
                             changes: Vec::new(),
                             is_going_back: true,
+                            question: None,
                             error: None,
                         },
                         server_id: app.server_id,
+                        run_as: None,
+                        held: None,
+                        input: None,
+                        asked_for: HashSet::new(),
                         compared_with: None,
                         baseline: HashMap::new(),
                         commit: None,

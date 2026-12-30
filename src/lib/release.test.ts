@@ -97,7 +97,7 @@ describe("environments", () => {
 
   it("compares with the one before, a chosen one or none", () => {
     const { tracks } = inputOf(complete(["A", "B", "C"]));
-    const app: ReleaseApp = { id: "a", name: "booking", serverId: null, shareId: null, tracks: tracks };
+    const app: ReleaseApp = { id: "a", name: "booking", serverId: null, runAs: { with: "sudoSu", user: "root" }, shareId: null, tracks: tracks };
     const [a, b, c] = app.tracks;
     expect(comparedWith(app, a!)).toBeUndefined();
     expect(comparedWith(app, c!)).toBe(b);
@@ -172,6 +172,7 @@ describe("a file from the team", () => {
     expect(sharedServers(file)).toEqual(["tests"]);
     expect(isReviewComplete(review)).toBe(false);
     const done = { ...review, serverId: "build", servers: { tests: "t" }, targets: { [sharedKey(shared)]: target("dev") } };
+    expect(acceptedInput({ ...done, file: { ...file, runAs: { with: "su", user: "root" } } }).runAs).toEqual({ with: "su", user: "root" });
     expect(isReviewComplete(done)).toBe(true);
     const { tracks } = acceptedInput(done);
     expect(tracks[1]!.steps[1]).toMatchObject({ serverId: "t" });

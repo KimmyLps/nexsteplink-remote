@@ -3,6 +3,7 @@
 
 use super::{
     ids::{RancherId, ReleaseAppId, ServerId, TrackId},
+    login::RunAs,
     rancher::{WorkloadKey, WorkloadKind},
     release::*,
 };
@@ -80,6 +81,10 @@ pub struct SharedApp {
     pub share_id: String,
     pub name: String,
     pub server: Option<String>,
+    /// Never with a password.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub run_as: Option<RunAs>,
     pub environments: Vec<SharedTrack>,
 }
 
@@ -150,6 +155,7 @@ impl SharedApp {
             share_id,
             name: app.name.clone(),
             server: app.server_id.and_then(&server),
+            run_as: app.run_as.clone(),
             environments: app
                 .tracks
                 .iter()
@@ -193,6 +199,7 @@ impl SharedApp {
         let checked = app.stand_in().validated(ReleaseAppId::new())?;
         let mut app = app;
         app.name = checked.name;
+        app.run_as = checked.run_as;
         for (shared, checked) in app.environments.iter_mut().zip(checked.tracks) {
             shared.name = checked.name;
             shared.folder = checked.folder;
@@ -251,6 +258,7 @@ impl SharedApp {
         ReleaseAppInput {
             name: self.name.clone(),
             server_id: server,
+            run_as: self.run_as.clone(),
             tracks: self
                 .environments
                 .iter()
@@ -309,6 +317,10 @@ mod tests {
         let input = ReleaseAppInput {
             name: "booking".into(),
             server_id: Some(ServerId::new()),
+            run_as: Some(RunAs {
+                with: crate::domain::login::SwitchWith::SudoSu,
+                user: "root".into(),
+            }),
             tracks: vec![uat, production],
             share_id: None,
         };

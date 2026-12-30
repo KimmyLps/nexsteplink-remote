@@ -80,6 +80,7 @@ lists the checksums.
 - Live CPU, memory, disk, network and process charts for Linux servers
 - Docker containers, images, volumes and networks, with logs and start, stop and restart
 - Releases in one run: pull the code, build and push the image, then change its version in Rancher, with a yes before Production
+- Releases can work as another user (`sudo`, `sudo su`, `su`), and the app shows any sign-in question that `sudo`, `git`, `docker` or a command asks
 - Any number of environments per app, each with its own folder, branch and image
 - Rancher workloads by namespace, with their version, pods and logs, and a way back to the version before
 - Snippets for the commands you use often

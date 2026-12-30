@@ -66,7 +66,11 @@ impl AppState {
         let trust = Arc::new(SqliteHostTrust(pool.clone()));
         let history = Arc::new(SqliteHistory(pool.clone()));
         let transfer_log = Arc::new(SqliteTransfers(pool.clone()));
-        let credentials = Arc::new(CredentialService::new(adapters.vault, servers.clone()));
+        let credentials = Arc::new(CredentialService::new(
+            adapters.vault,
+            servers.clone(),
+            Arc::new(SqliteLogins(pool.clone())),
+        ));
 
         let catalog = CatalogService {
             servers: servers.clone(),
@@ -116,7 +120,7 @@ impl AppState {
         let rancher = RancherService::new(
             adapters.rancher,
             Arc::new(SqliteRanchers(pool.clone())),
-            credentials,
+            credentials.clone(),
             events.clone(),
             lifecycle.clone(),
             Pace {
@@ -127,6 +131,7 @@ impl AppState {
         let releases = ReleaseService::new(
             Arc::new(SqliteReleases(pool.clone())),
             servers,
+            credentials,
             connections.clone(),
             rancher.clone(),
             events.clone(),

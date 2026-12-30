@@ -8,6 +8,7 @@ pub mod host_trust;
 pub mod ids;
 pub mod image;
 pub mod import;
+pub mod login;
 pub mod monitoring;
 pub mod on_connect;
 pub mod path;

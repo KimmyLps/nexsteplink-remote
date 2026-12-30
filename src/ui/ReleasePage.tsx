@@ -41,6 +41,7 @@ import { openServer, serverName } from "../state/sessions";
 import { set, tr, useStore, useText, type State } from "../state/store";
 import { Empty, IconButton } from "./parts";
 import { ReleaseEditor } from "./ReleaseEditor";
+import { LoginBox, PasswordForm, TypeAnswer } from "./ReleaseLogin";
 import { ReleaseReview } from "./ReleaseReview";
 import { MarkTape, RolloutPods, rolloutProblem } from "./Rollout";
 
@@ -136,6 +137,7 @@ function look(state: State, track: Track): { word: string; led: string; isRunnin
   const running = runningVersion(state, track) ?? "";
   const run = state.releaseRuns[track.id];
   const at = (word: string, led: string) => ({ word, led, isRunning: true });
+  if (run?.question) return at(tr("รอคุณ", "Needs you"), "ask");
   switch (run?.state) {
     case "running":
       return at(tr("กำลังทำ", "Running"), "busy");
@@ -264,6 +266,7 @@ function phaseOf(run: ReleaseRun | undefined, index: number): Phase {
   if (!run) return "wt";
   if (run.state === "done" || run.steps[index]?.tookMs != null) return "dn";
   if (index !== run.step) return "wt";
+  if (run.question) return "st";
   switch (run.state) {
     case "running":
     case "deploying":
@@ -358,6 +361,7 @@ function StartBox(props: {
   const [error, setError] = useState("");
   const [isStarting, setStarting] = useState(false);
   const [isReading, setReading] = useState(false);
+  const [needsPassword, setNeedsPassword] = useState(false);
   const now = runningVersion(state, track);
   const target = lastTargets(track).at(-1);
   const problem = target && (state.rancherErrors[placeText(target.workload)] ?? state.rancherErrors[target.workload.rancherId]);
@@ -386,9 +390,17 @@ function StartBox(props: {
       setStarting(false);
     }
   };
-  const readImages = async () => {
+  const readImages = async (password: string | null = null) => {
     setReading(true);
-    await attempt(() => readLocalImages(track.id, props.onImages));
+    setNeedsPassword(false);
+    await attempt(async () => {
+      try {
+        await readLocalImages(track.id, password, props.onImages);
+      } catch (reason) {
+        if (asAppError(reason).code !== "RELEASE_LOGIN_NEEDED") throw reason;
+        setNeedsPassword(true);
+      }
+    });
     setReading(false);
   };
   const where = track.name;
@@ -442,6 +454,12 @@ function StartBox(props: {
                 </button>
               )}
             </div>
+            {needsPassword && (
+              <PasswordForm
+                label={t(`รหัสสำหรับทำงานเป็น ${app.runAs?.user ?? ""} บน ${serverName(app.serverId)}`, `Password to work as ${app.runAs?.user ?? ""} on ${serverName(app.serverId)}`)}
+                onPassword={(password) => void readImages(password)}
+              />
+            )}
             {images?.length === 0 && (
               <p className="mut">{t(`ไม่มี image ชื่อ ${track.image} ในเครื่อง build`, `The build machine has no image named ${track.image}`)}</p>
             )}
@@ -497,6 +515,7 @@ function RunSummary({ track, run }: { track: Track; run: ReleaseRun }) {
     goingBack: t("กำลังย้อนกลับ", "Going back"),
     wentBack: t(`กลับมาใช้ ${now} แล้ว`, `Back on ${now}`),
   }[state];
+  const isAsking = run.question !== null;
   const look = { running: "", deploying: "", goingBack: "", wentBack: "", stopped: "", waiting: "ask", moved: "moved", failed: "fail", done: "done" }[state];
   const canGoBack = changes.length > 0 && !["deploying", "goingBack", "wentBack", "running"].includes(state);
   const versions = versionsOf(changes.map(({ from }) => from));
@@ -506,8 +525,8 @@ function RunSummary({ track, run }: { track: Track; run: ReleaseRun }) {
     setChecking(false);
   };
   return (
-    <div className={`rsum ${look}`} role="status">
-      <h2 className="grow">{title}</h2>
+    <div className={`rsum ${isAsking ? "ask" : look}`} role="status">
+      <h2 className="grow">{isAsking ? t("รอคุณตอบ", "Waiting for your answer") : title}</h2>
       {state === "running" && (
         <button className="btn" onClick={() => stopRelease(track.id)}>
           <Square size={14} />
@@ -588,7 +607,8 @@ function StepRow(props: StepsProps & { step: Step; index: number; isOpen: boolea
   if (isDeploy) detail = step.targets.map(targetName).join(", ");
   else if (step.kind === "ask") detail = step.message;
   let when = result?.tookMs != null ? duration(result.tookMs) : "";
-  if (isCurrent && (run.state === "running" || run.state === "deploying")) when = t("กำลังทำ", "Running");
+  if (isCurrent && run.question) when = t("รอคุณ", "Needs you");
+  else if (isCurrent && (run.state === "running" || run.state === "deploying")) when = t("กำลังทำ", "Running");
   else if (isCurrent && isStopped) when = t("หยุดไว้", "Stopped");
   const own = imageAt(track, index);
   const code = step.kind === "pull" ? run?.code : null;
@@ -596,7 +616,7 @@ function StepRow(props: StepsProps & { step: Step; index: number; isOpen: boolea
   // A question or a failure further down would go unnoticed.
   useEffect(() => {
     if (isCurrent) row.current?.scrollIntoView({ block: "nearest" });
-  }, [isCurrent, run?.state, rollouts.length]);
+  }, [isCurrent, run?.state, run?.question?.id, rollouts.length]);
   return (
     <li ref={row} className={`rs ${phase}`} aria-current={isCurrent ? "step" : undefined}>
       <i className={`led ${isStopped && isCurrent ? "" : LEDS[phase]}`} />
@@ -629,6 +649,14 @@ function StepRow(props: StepsProps & { step: Step; index: number; isOpen: boolea
         {isShown && hasOutput && run && result && (
           <Output key={result.startedAt} runId={run.id} step={index} bytes={result.outputBytes} />
         )}
+        {isCurrent &&
+          run.state === "running" &&
+          (run.question ? (
+            <LoginBox key={run.question.id} run={run} question={run.question} />
+          ) : (
+            // The output beside it has the same time in its key.
+            <TypeAnswer key={`type ${result?.startedAt}`} run={run} />
+          ))}
         {rollouts.map((rollout) => (
           <div key={keyText(rollout.workload)} className="rrl">
             <span className="mut">
@@ -955,6 +983,10 @@ function Failure(props: StepsProps & { run: ReleaseRun; step: Step }) {
         `คำสั่งจบด้วยข้อผิดพลาด${how} แก้แล้วเริ่มต่อจากขั้นนี้ได้`,
         `The command failed${how}. Fix it and carry on from this step.`,
       ) + untouched;
+  } else if (code === "RELEASE_SWITCH_FAILED") {
+    const user = app.runAs?.user ?? "";
+    text =
+      t(`เข้าเป็น ${user} บน ${server} ไม่ได้`, `Could not become ${user} on ${server}.`) + (run.error?.message ? ` (${run.error.message})` : "") + untouched;
   } else if (code === "RELEASE_ROLLOUT_FAILED" && rollout) text = rolloutProblem(rollout);
   const isTaken = code === "RELEASE_TAG_EXISTS";
   const canUseExisting = isTaken && (step.kind === "push" || step.kind === "deploy");
@@ -980,7 +1012,7 @@ function Failure(props: StepsProps & { run: ReleaseRun; step: Step }) {
             {t("ลองอีกครั้งจากขั้นนี้", "Try again from here")}
           </button>
         )}
-        {(code === "RELEASE_DIRTY" || exit !== null) && serverId && (
+        {(code === "RELEASE_DIRTY" || code === "RELEASE_SWITCH_FAILED" || exit !== null) && serverId && (
           <button className="btn" onClick={() => openServer(serverId)}>
             <SquareTerminal size={15} />
             {t(`เปิดเทอร์มินัลที่ ${server}`, `Open a terminal on ${server}`)}

@@ -3,6 +3,7 @@ use crate::{
         history::{Activity, HistoryEntry, HistoryStatus},
         host_trust::HostTrustRecord,
         ids::*,
+        login::SavedLogin,
         monitoring::MonitoringPreference,
         on_connect::OnConnect,
         rancher::Rancher,
@@ -181,4 +182,12 @@ pub trait ReleaseRepository: Send + Sync {
     /// Newest first.
     async fn releases(&self, id: TrackId, limit: u32) -> AppResult<Vec<Release>>;
     async fn save_release(&self, release: &Release) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait LoginRepository: Send + Sync {
+    async fn list(&self) -> AppResult<Vec<SavedLogin>>;
+    /// Takes the place of an earlier answer to the same question.
+    async fn save(&self, login: &SavedLogin) -> AppResult<()>;
+    async fn delete(&self, id: SavedLoginId) -> AppResult<()>;
 }

@@ -1,5 +1,4 @@
-# The built-in steps of a release. Uses the git and registry sign-ins the account already has.
-export GIT_TERMINAL_PROMPT=0
+# The built-in steps of a release. What git or a registry asks on the terminal, the app shows.
 
 engine() {
   for one in docker podman; do
@@ -29,6 +28,9 @@ pull() {
     else
       git checkout -b "$1" FETCH_HEAD || exit 1
     fi
+    # Pulling now would ask for the same sign-in again.
+    git merge --ff-only FETCH_HEAD
+    return
   fi
   git pull --ff-only origin "$1"
 }
@@ -96,4 +98,10 @@ copy() {
   fi
   "$tool" image inspect "$1" >/dev/null 2>&1 || "$tool" pull "$1" || exit 1
   "$tool" tag "$1" "$2" && "$tool" push "$2"
+}
+
+# login [REGISTRY]. Docker Hub has no name.
+login() {
+  tool=$(engine) || exit 127
+  "$tool" login "$@"
 }

@@ -11,6 +11,7 @@ use crate::{
     error::{AppError, AppResult, ErrorCode},
 };
 use async_trait::async_trait;
+use base64::{Engine, prelude::BASE64_STANDARD as BASE64};
 use russh::{
     Channel, ChannelMsg, ChannelOpenFailure, ChannelReadHalf, ChannelWriteHalf, Disconnect,
     client::{Handle, Msg},
@@ -75,13 +76,7 @@ impl RusshTransport {
     async fn open_script(&self) -> AppResult<Channel<Msg>> {
         let mut channel = self.within(self.handle.channel_open_session()).await?;
         self.within(channel.exec(true, "/bin/sh")).await?;
-        let refused = || {
-            AppError::new(
-                ErrorCode::SshProtocol,
-                "This account isn't allowed to run commands.",
-            )
-        };
-        self.accepted(&mut channel, refused).await?;
+        self.accepted(&mut channel, commands_refused).await?;
         Ok(channel)
     }
 
@@ -105,6 +100,13 @@ impl RusshTransport {
             .await
             .map_err(|_| timed_out())?
     }
+}
+
+fn commands_refused() -> AppError {
+    AppError::new(
+        ErrorCode::SshProtocol,
+        "This account isn't allowed to run commands.",
+    )
 }
 
 fn shell(reader: ChannelReadHalf, writer: ChannelWriteHalf<Msg>) -> Shell {
@@ -189,13 +191,26 @@ impl SshTransport for RusshTransport {
     }
 
     async fn start_script(&self, script: &str) -> AppResult<Shell> {
-        let channel = self.open_script().await?;
+        let mut channel = self.within(self.handle.channel_open_session()).await?;
+        // "dumb" keeps colours and cursor movements out of the output.
+        self.within(channel.request_pty(true, "dumb", 200, 50, 0, 0, &[]))
+            .await?;
+        let no_terminal = || AppError::new(ErrorCode::SshProtocol, "There is no terminal.");
+        let has_terminal = match self.accepted(&mut channel, no_terminal).await {
+            Ok(()) => true,
+            Err(error) if error.code == ErrorCode::SshProtocol => false,
+            Err(error) => return Err(error),
+        };
+        // The terminal is for the programs, so the script can't be typed into it. Whatever the
+        // account's shell is, it finds nothing in here that it would change.
+        let script = BASE64.encode(script);
+        let command = format!("/bin/sh -c 'eval \"$(printf %s {script} | base64 -d)\"'");
+        self.within(channel.exec(true, command)).await?;
+        self.accepted(&mut channel, commands_refused).await?;
         let (reader, writer) = channel.split();
-        // A server without `sh` closes the channel before reading any of this.
-        let _ = self
-            .within(writer.data_bytes(script.as_bytes().to_vec()))
-            .await;
-        let _ = self.within(writer.eof()).await;
+        if !has_terminal {
+            let _ = self.within(writer.eof()).await;
+        }
         Ok(shell(reader, writer))
     }
 

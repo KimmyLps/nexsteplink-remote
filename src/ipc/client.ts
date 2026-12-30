@@ -36,6 +36,8 @@ import type { OpenRequest } from "./bindings/OpenRequest";
 import type { OutputPiece } from "./bindings/OutputPiece";
 import type { RancherConnect } from "./bindings/RancherConnect";
 import type { RancherView } from "./bindings/RancherView";
+import type { LoginAnswer } from "./bindings/LoginAnswer";
+import type { SavedLoginView } from "./bindings/SavedLoginView";
 import type { Release } from "./bindings/Release";
 import type { ReleaseApp } from "./bindings/ReleaseApp";
 import type { ReleaseAppInput } from "./bindings/ReleaseAppInput";
@@ -213,7 +215,8 @@ export const ipc = {
   /** `now` and `same` are versions that run now: here, and where this environment is compared with. */
   suggestTags: (trackId: string, now: string | null, same: string | null, day: string) =>
     invoke<TagIdea[]>("release_tags", { trackId, now, same, day }),
-  listLocalImages: (trackId: string) => invoke<LocalImage[]>("release_images", { trackId }),
+  /** The password is only needed when another account does the work and asks for one. */
+  listLocalImages: (trackId: string, password: string | null) => invoke<LocalImage[]>("release_images", { trackId, password }),
   /** Signs in to a server that a release is about to need. */
   connectForRelease: (request: OpenRequest) => invoke<void>("release_connect", { request }),
   startRelease: (trackId: string, tag: string | null) => invoke<void>("release_start", { trackId, tag }),
@@ -221,6 +224,9 @@ export const ipc = {
   proceedRelease: (trackId: string, seen: string[]) => invoke<void>("release_proceed", { trackId, seen }),
   stopRelease: (trackId: string) => invoke<void>("release_stop", { trackId }),
   retryRelease: (request: RetryRequest) => invoke<void>("release_retry", { request }),
+  answerRelease: (answer: LoginAnswer) => invoke<void>("release_answer", { answer }),
+  listReleaseLogins: () => invoke<SavedLoginView[]>("release_logins"),
+  forgetReleaseLogin: (id: string) => invoke<void>("release_login_forget", { id }),
   closeRelease: (trackId: string) => invoke<void>("release_close", { trackId }),
   releaseRuns: () => invoke<ReleaseRun[]>("release_runs"),
   releaseOutput: (runId: string, step: number, from: number) =>

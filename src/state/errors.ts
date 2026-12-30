@@ -51,6 +51,8 @@ const THAI: Record<ErrorCode, string> = {
   RELEASE_IMAGE_MISSING: "ไม่พบ image นี้ใน registry",
   RELEASE_UNCHECKED: "ถาม registry ไม่ได้ว่ามี tag นี้อยู่แล้วหรือไม่",
   RELEASE_ROLLOUT_FAILED: "เวอร์ชันใหม่เปิดไม่ขึ้น",
+  RELEASE_SWITCH_FAILED: "เข้าเป็น user ที่ใช้ทำงานไม่ได้",
+  RELEASE_LOGIN_NEEDED: "ใส่รหัสผ่านของเครื่อง build ก่อน",
   RELEASE_FOLDER_BUSY: "มีการออกเวอร์ชันอื่นกำลังใช้โฟลเดอร์นี้อยู่ รอให้รอบนั้นจบก่อน",
   IMPORT_UNREADABLE: "โปรแกรมอ่านไฟล์นี้ไม่ได้ เพราะไม่ใช่ไฟล์ชนิดที่รองรับ",
   DB_BUSY: "ฐานข้อมูลกำลังถูกใช้อยู่ ลองอีกครั้ง",
