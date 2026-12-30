@@ -44,6 +44,9 @@ pub enum EventBody {
     ReleaseUpdated(Box<ReleaseRun>),
     #[serde(rename = "round.updated")]
     RoundUpdated(Box<Round>),
+    /// There are new lines, or a source changed. The page asks for what it shows.
+    #[serde(rename = "logs.updated")]
+    LogsUpdated,
     /// Chats that a note didn't reach.
     #[serde(rename = "note.unsent")]
     NoteUnsent { id: NoteId, unsent: Vec<Unsent> },

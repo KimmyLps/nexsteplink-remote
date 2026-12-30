@@ -32,6 +32,8 @@ pub struct World {
     /// Requests with another token, or with none.
     pub strangers: usize,
     pub is_read_only: bool,
+    /// What every pod has written.
+    pub log: String,
 }
 
 pub struct FakeRancher {
@@ -136,7 +138,10 @@ async fn answer(stream: impl AsyncRead + AsyncWrite + Unpin, world: &Mutex<World
             (401, json!({ "message": "must authenticate" }))
         }
     };
-    let text = json.to_string();
+    let text = match json {
+        Value::String(text) => text,
+        json => json.to_string(),
+    };
     let answer = format!(
         "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
          Connection: close\r\n\r\n{text}",
@@ -206,6 +211,7 @@ impl World {
             ["api", "v1", "namespaces", namespace, "pods"] => {
                 (200, json!({ "items": self.of(namespace, Self::pods) }))
             }
+            ["api", "v1", "namespaces", _, "pods", _, "log"] => (200, json!(self.log)),
             ["api", "v1", "namespaces", _, "events"] => (403, json!({ "message": "forbidden" })),
             _ => (404, json!({ "message": "not found" })),
         }

@@ -7,6 +7,7 @@ import { CredentialsPage } from "./CredentialsPage";
 import { Dialogs } from "./Dialogs";
 import { ImportPage } from "./ImportPage";
 import { LookPage } from "./LookPage";
+import { LogsPage } from "./LogsPage";
 import { MonitorPage } from "./MonitorPage";
 import { NotifyPage } from "./NotifyPage";
 import { Palette } from "./Palette";
@@ -93,6 +94,7 @@ export function App() {
           {loaded && screen === "settings" && <SettingsPage />}
           {loaded && screen === "look" && <LookPage />}
           {loaded && screen === "notify" && <NotifyPage />}
+          {loaded && screen === "logs" && <LogsPage />}
           {loaded && screen === "monitor" && <MonitorPage />}
         </main>
       </div>

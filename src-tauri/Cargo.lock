@@ -3199,6 +3199,7 @@ dependencies = [
  "portable-pty",
  "proptest",
  "rcgen",
+ "regex",
  "reqwest",
  "russh",
  "russh-sftp",

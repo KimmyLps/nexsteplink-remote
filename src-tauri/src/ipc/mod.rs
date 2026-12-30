@@ -7,6 +7,7 @@ mod data;
 mod dialogs;
 mod files;
 mod imports;
+mod logs;
 mod monitoring;
 mod notify;
 mod rancher;
@@ -132,6 +133,16 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         releases::release_go_back,
         releases::release_export,
         releases::release_import,
+        logs::logs_sets,
+        logs::logs_set_save,
+        logs::logs_set_delete,
+        logs::logs_show,
+        logs::logs_close,
+        logs::logs_retry,
+        logs::logs_answer,
+        logs::logs_query,
+        logs::logs_around,
+        logs::logs_export,
         releases::round_get,
         releases::round_start,
         releases::round_proceed,

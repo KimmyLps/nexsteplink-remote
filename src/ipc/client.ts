@@ -47,6 +47,11 @@ import type { SavedLoginView } from "./bindings/SavedLoginView";
 import type { Release } from "./bindings/Release";
 import type { ReleaseApp } from "./bindings/ReleaseApp";
 import type { ReleaseAppInput } from "./bindings/ReleaseAppInput";
+import type { LogLine } from "./bindings/LogLine";
+import type { LogPage } from "./bindings/LogPage";
+import type { LogPlace } from "./bindings/LogPlace";
+import type { LogQuery } from "./bindings/LogQuery";
+import type { LogSet } from "./bindings/LogSet";
 import type { ReleaseRun } from "./bindings/ReleaseRun";
 import type { Round } from "./bindings/Round";
 import type { RoundBack } from "./bindings/RoundBack";
@@ -256,6 +261,19 @@ export const ipc = {
   /** Resolves to false when no place was chosen. */
   exportReleaseApp: (id: string) => invoke<boolean>("release_export", { id }),
   importReleaseApp: () => invoke<SharedApp | null>("release_import"),
+
+  listLogSets: () => invoke<LogSet[]>("logs_sets"),
+  saveLogSet: (name: string, places: LogPlace[]) => invoke<LogSet>("logs_set_save", { name, places }),
+  deleteLogSet: (id: string) => invoke<void>("logs_set_delete", { id }),
+  /** Reads exactly these from now on. */
+  showLogs: (places: LogPlace[], minutes: number) => invoke<void>("logs_show", { places, minutes }),
+  closeLogs: () => invoke<void>("logs_close"),
+  retryLog: (id: string, asRoot: boolean) => invoke<void>("logs_retry", { id, asRoot }),
+  answerLog: (id: string, password: string | null) => invoke<void>("logs_answer", { id, password }),
+  queryLogs: (query: LogQuery) => invoke<LogPage>("logs_query", { query }),
+  logsAround: (id: number) => invoke<LogLine[]>("logs_around", { id }),
+  /** Resolves to the number of lines, or nothing when no place was chosen. */
+  exportLogs: (query: LogQuery) => invoke<number | null>("logs_export", { query }),
 
   getRound: () => invoke<Round | null>("round_get"),
   startRound: (input: RoundInput) => invoke<string>("round_start", { input }),

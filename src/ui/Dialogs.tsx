@@ -4,6 +4,7 @@ import { errorText } from "../state/errors";
 import { useStore, useText, type Dialog, type Question } from "../state/store";
 import { ChatDialog } from "./ChatDialog";
 import { GroupDialog } from "./GroupDialog";
+import { LogSourcesDialog } from "./LogSourcesDialog";
 import { OnConnectDialog } from "./OnConnectDialog";
 import { closeOverlays, Modal } from "./parts";
 import { NamespacesDialog, RancherDialog, WorkloadChangeDialog } from "./RancherDialogs";
@@ -45,6 +46,8 @@ export function Dialogs() {
       return <NewStepDialog />;
     case "name":
       return <NameDialog dialog={dialog} />;
+    case "logSources":
+      return <LogSourcesDialog />;
     case "chat":
       return <ChatDialog service={dialog.service} chat={dialog.chat} />;
     case "question":

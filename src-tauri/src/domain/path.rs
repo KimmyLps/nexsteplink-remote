@@ -33,6 +33,15 @@ pub fn shell_quote(text: &str) -> AppResult<String> {
     Ok(format!("'{}'", text.replace('\'', r"'\''")))
 }
 
+/// A whole path, or one that begins in the home of the account. Its characters are left alone,
+/// because the name of a file may hold nearly anything.
+pub fn is_absolute_or_home(path: &str) -> bool {
+    let rest = path.strip_prefix("~/").or_else(|| path.strip_prefix('/'));
+    rest.is_some_and(|rest| !rest.is_empty() && !rest.ends_with('/'))
+        && path.len() <= 1000
+        && !path.contains(char::is_control)
+}
+
 /// Checks a single file or folder name.
 pub fn remote_name(input: &str) -> AppResult<&str> {
     let bad = input.is_empty()

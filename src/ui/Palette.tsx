@@ -9,6 +9,7 @@ import { fillVariables, isMissingValues } from "../lib/snippets";
 import { parseSshCommand } from "../lib/ssh-command";
 import { isTunnelOn, openPair, toggleTunnel, tunnelLook } from "../state/automation";
 import { insertCommand } from "../state/commands";
+import { showPlaces } from "../state/logs";
 import { openMonitor } from "../state/monitor";
 import { showWorkload } from "../state/rancher";
 import { openRelease } from "../state/release";
@@ -100,6 +101,18 @@ function useItems(query: string, light: boolean): Item[] {
       "import mobaxterm นำเข้า",
       () => set({ palette: false, screen: "import" }),
     ],
+    [
+      "logs",
+      t("เพิ่มแหล่ง log", "Add log sources"),
+      "log journal tail container pod",
+      () => set({ palette: false, screen: "logs", dialog: { kind: "logSources" } }),
+    ],
+    ...state.logSets.map(({ id, name, places }): (typeof actions)[number] => [
+      `logs ${id}`,
+      t(`ดู log ชุด ${name}`, `Read the logs of ${name}`),
+      "log",
+      () => showPlaces(places, id),
+    ]),
     ["tunnel", t("สร้าง tunnel", "New tunnel"), "port forward tunnel socks", () => newTunnel()],
     ...state.tunnels.map(({ id, name }): (typeof actions)[number] => {
       const on = isTunnelOn(tunnelLook(state, id).look);
