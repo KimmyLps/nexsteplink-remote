@@ -117,6 +117,8 @@ async fn many_logs_are_read_as_one_in_the_order_of_time() {
         "#!/bin/sh\ncase \"$*\" in *' -f '*) ;; *) exit 0;; esac\necho '{}.000000 web php[1]: before all'\nexec sleep 60\n",
         now() / 1000 - 40,
     ));
+    // The real one knows that there is no such service here.
+    page.program("systemctl", "#!/bin/sh\necho LoadState=loaded\n");
     let service = LogPlace::Service {
         server_id: page.server,
         name: "php-fpm".into(),
