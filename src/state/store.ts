@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import type { KeepCheck } from "../ipc/bindings/KeepCheck";
+import type { Keeping } from "../ipc/bindings/Keeping";
 import type { Activity } from "../ipc/bindings/Activity";
 import type { AppError } from "../ipc/bindings/AppError";
 import type { AppSettings } from "../ipc/bindings/AppSettings";
@@ -103,6 +105,28 @@ export interface Pane {
   hasConnected: boolean;
   /** The server's saved commands, while or after they are typed. */
   onConnect: OnConnectRun | null;
+  /** The terminal at the server that goes on without a connection. */
+  kept: string | null;
+  /** How it was opened, for as long as that is worth telling. */
+  keeping: Keeping | null;
+  /** The connection dropped and the app is trying to come back. `at` is when it dropped. */
+  away: { at: number; tries: number; nextAt: number | null } | null;
+  /** What to tell after coming back: to the same work, from the list, or that it is gone. */
+  returned: "same" | "here" | "gone" | null;
+  /** What ran when the connection dropped, or when the user left it running. */
+  work: string | null;
+  /** The user disconnected and let the work go on. */
+  isLeft: boolean;
+}
+
+/** Work on a server that no pane shows. */
+export interface LeftItem {
+  serverId: string;
+  id: string;
+  command: string | null;
+  folder: string;
+  isRunning: boolean;
+  startedAt: number | null;
 }
 
 /** A file of a server that is open in a tab. */
@@ -159,6 +183,8 @@ export interface Question {
   /** The dialog to return to after either answer. */
   back?: Dialog;
   onConfirm?: () => void;
+  /** A third way out, between the other two. */
+  other?: { label: string; run: () => void };
 }
 
 /** A change to a workload that the user is about to make. */
@@ -178,6 +204,7 @@ export type Dialog =
   | { kind: "manageTags" }
   | { kind: "snippet"; snippet: Snippet | null }
   | { kind: "onConnect"; serverId: string }
+  | { kind: "needsTmux"; serverId: string; check: KeepCheck }
   | { kind: "tunnel"; tunnel: Tunnel | null; serverId?: string }
   | { kind: "syncPair"; pair: SyncPair | null }
   | { kind: "rancher"; rancher: RancherView | null }
@@ -266,6 +293,12 @@ export interface State {
   panes: Record<string, Pane>;
   /** By pane. */
   edits: Record<string, Edit>;
+  /** Work left on servers. */
+  left: LeftItem[];
+  /** What is known of each server's tmux. */
+  keepChecks: Record<string, KeepCheck>;
+  /** Panes where the strip about left work was closed. */
+  leftHidden: ReadonlySet<string>;
   /** Files sessions opened by the side panel, by server. */
   panelSessions: Record<string, { sessionId: string; home: string }>;
   dock: "files" | "snippets" | null;
@@ -357,6 +390,9 @@ const initial: State = {
   activeTab: null,
   panes: {},
   edits: {},
+  left: [],
+  keepChecks: {},
+  leftHidden: new Set(),
   panelSessions: {},
   dock: null,
   followFolder: true,

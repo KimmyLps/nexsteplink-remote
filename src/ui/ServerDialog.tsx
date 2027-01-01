@@ -27,6 +27,7 @@ export function blank(): ServerInput {
     name: "",
     environment: "development",
     isPinned: false,
+    keepsWork: false,
     hostname: "",
     port: defaultPort,
     username: "",

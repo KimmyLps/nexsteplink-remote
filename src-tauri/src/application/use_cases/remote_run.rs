@@ -323,6 +323,7 @@ pub(super) async fn run(
                 (code, has_ended) = (Some(status), true);
                 continue;
             }
+            Some(ShellEvent::Snapshot(_)) => continue,
             Some(ShellEvent::Exit(None)) => {
                 has_ended = true;
                 break;

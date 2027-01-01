@@ -16,6 +16,7 @@ use crate::{
             credentials::CredentialService,
             edits::EditService,
             imports::ImportService,
+            kept::KeptService,
             library::LibraryService,
             local_files::LocalFileService,
             logs::LogService,
@@ -62,6 +63,7 @@ pub struct AppState {
     pub releases: Arc<ReleaseService>,
     pub configs: ConfigService,
     pub edits: EditService,
+    pub kept: KeptService,
     pub rounds: Arc<RoundService>,
     pub logs: Arc<LogService>,
     pub notify: Arc<NotifyService>,
@@ -157,6 +159,10 @@ impl AppState {
             },
         );
         let edits = EditService::new(lifecycle.clone());
+        let kept = KeptService {
+            connections: connections.clone(),
+            left: Arc::new(SqliteLeftWork(pool.clone())),
+        };
         let configs = ConfigService {
             rancher: rancher.clone(),
             repository: Arc::new(SqliteConfigs(pool.clone())),
@@ -212,6 +218,7 @@ impl AppState {
             releases,
             configs,
             edits,
+            kept,
             rounds,
             logs,
             notify,

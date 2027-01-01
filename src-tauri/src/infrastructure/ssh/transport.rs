@@ -102,6 +102,13 @@ impl RusshTransport {
     }
 }
 
+/// A command that leaves the channel's input to the script. Whatever the account's shell is, it
+/// finds nothing in here that it would change.
+fn as_command(script: &str) -> String {
+    let script = BASE64.encode(script);
+    format!("/bin/sh -c 'eval \"$(printf %s {script} | base64 -d)\"'")
+}
+
 fn commands_refused() -> AppError {
     AppError::new(
         ErrorCode::SshProtocol,
@@ -201,16 +208,20 @@ impl SshTransport for RusshTransport {
             Err(error) if error.code == ErrorCode::SshProtocol => false,
             Err(error) => return Err(error),
         };
-        // The terminal is for the programs, so the script can't be typed into it. Whatever the
-        // account's shell is, it finds nothing in here that it would change.
-        let script = BASE64.encode(script);
-        let command = format!("/bin/sh -c 'eval \"$(printf %s {script} | base64 -d)\"'");
-        self.within(channel.exec(true, command)).await?;
+        self.within(channel.exec(true, as_command(script))).await?;
         self.accepted(&mut channel, commands_refused).await?;
         let (reader, writer) = channel.split();
         if !has_terminal {
             let _ = self.within(writer.eof()).await;
         }
+        Ok(shell(reader, writer))
+    }
+
+    async fn open_pipe(&self, script: &str) -> AppResult<Shell> {
+        let mut channel = self.within(self.handle.channel_open_session()).await?;
+        self.within(channel.exec(true, as_command(script))).await?;
+        self.accepted(&mut channel, commands_refused).await?;
+        let (reader, writer) = channel.split();
         Ok(shell(reader, writer))
     }
 

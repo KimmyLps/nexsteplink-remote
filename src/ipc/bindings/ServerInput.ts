@@ -5,7 +5,11 @@ import type { GroupId } from "./GroupId";
 import type { ServerId } from "./ServerId";
 import type { TagId } from "./TagId";
 
-export type ServerInput = { groupId: GroupId | null, name: string, environment: Environment, isPinned: boolean, hostname: string, port: number, username: string, authMethod: AuthMethod, identityPath: string | null, 
+export type ServerInput = { groupId: GroupId | null, name: string, environment: Environment, isPinned: boolean, 
+/**
+ * Terminals go on at the server when the connection drops.
+ */
+keepsWork: boolean, hostname: string, port: number, username: string, authMethod: AuthMethod, identityPath: string | null, 
 /**
  * The saved server this one is reached through.
  */

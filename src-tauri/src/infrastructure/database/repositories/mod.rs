@@ -11,7 +11,7 @@ mod releases;
 mod servers;
 
 pub use activity::{SqliteHistory, SqliteTransfers};
-pub use automation::{SqliteOnConnect, SqliteSyncPairs, SqliteTunnels};
+pub use automation::{SqliteLeftWork, SqliteOnConnect, SqliteSyncPairs, SqliteTunnels};
 pub use belongings::SqliteBelongings;
 pub use configs::SqliteConfigs;
 pub use host_trust::SqliteHostTrust;

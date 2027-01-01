@@ -299,6 +299,7 @@ pub(super) fn profile(
         name: input.name,
         environment: input.environment,
         is_pinned: input.is_pinned,
+        keeps_work: input.keeps_work,
         hostname: input.hostname,
         port: input.port,
         username: input.username,

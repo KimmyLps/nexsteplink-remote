@@ -51,6 +51,13 @@ pub trait OnConnectRepository: Send + Sync {
     async fn save(&self, value: &OnConnect) -> AppResult<()>;
 }
 
+/// Servers where work was left running.
+#[async_trait]
+pub trait LeftWorkRepository: Send + Sync {
+    async fn list(&self) -> AppResult<Vec<ServerId>>;
+    async fn mark(&self, server_id: ServerId, is_left: bool) -> AppResult<()>;
+}
+
 #[async_trait]
 pub trait TunnelRepository: Send + Sync {
     async fn list(&self) -> AppResult<Vec<Tunnel>>;

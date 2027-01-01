@@ -1,6 +1,7 @@
 // Opening, closing and following sessions. Rust owns them; this mirrors what it reports.
 import type { AppEvent } from "../ipc/bindings/AppEvent";
 import type { ConnectionState } from "../ipc/bindings/ConnectionState";
+import type { Keeping } from "../ipc/bindings/Keeping";
 import type { PodTarget } from "../ipc/bindings/PodTarget";
 import type { SessionCloseReason } from "../ipc/bindings/SessionCloseReason";
 import { asAppError, ipc } from "../ipc/client";
@@ -10,6 +11,7 @@ import { loadActivity, refreshCatalog } from "./data";
 import { forgetEdit, readEdit, unsavedIn } from "./edits";
 import { attempt } from "./errors";
 import { noteOpened, noteUnsent, serverDropped } from "./notify";
+import { askBeforeClosing, goAway, keepFor, leave, look, lookSoon, stopReturning, told, workIn } from "./kept";
 import { monitorSessionClosed } from "./monitor";
 import { findReplacement } from "./pods";
 import { loadRollouts, rolloutUpdated } from "./rancher";
@@ -59,10 +61,16 @@ export function newPane(serverId: string | null, kind: Pane["kind"], folder: str
     exitCode: null,
     hasConnected: false,
     onConnect: null,
+    kept: null,
+    keeping: null,
+    away: null,
+    returned: null,
+    work: null,
+    isLeft: false,
   };
 }
 
-function statusFor(error: ReturnType<typeof asAppError>, pane: Pane): PaneStatus {
+export function statusFor(error: ReturnType<typeof asAppError>, pane: Pane): PaneStatus {
   switch (error.code) {
     case "CANCELLED":
       return "idle";
@@ -108,11 +116,18 @@ export async function connect(paneId: string, secret: string | null = null, reme
     exitCode: null,
     onConnect: null,
     replacedBy: null,
+    away: null,
+    returned: null,
+    work: null,
+    isLeft: false,
   });
+  stopReturning(paneId);
   const pane = get().panes[paneId];
   if (!pane) return;
   let sessionId: string;
   let home: string | null = null;
+  const keep = pane.kind === "terminal" ? keepFor(pane) : null;
+  let keeping: Keeping = "off";
   try {
     const terminals = await loadTerminals();
     if (pane.pod) {
@@ -122,7 +137,7 @@ export async function connect(paneId: string, secret: string | null = null, reme
     } else {
       const request = { serverId: pane.serverId, attemptId, secret, secretFor, remember };
       if (pane.kind !== "terminal") ({ sessionId, home } = await ipc.openFiles(request));
-      else sessionId = await ipc.openTerminal(request, terminals.size(paneId), terminals.output(paneId, commandsFor(pane)));
+      else ({ sessionId, keeping } = await ipc.openTerminal(request, keep, terminals.size(paneId), terminals.output(paneId, commandsFor(pane))));
     }
   } catch (reason) {
     if (!isCurrent()) return;
@@ -135,12 +150,16 @@ export async function connect(paneId: string, secret: string | null = null, reme
     void loadActivity();
     return;
   }
+  const isKept = keeping === "new" || keeping === "brief" || keeping === "back";
   if (!isCurrent()) {
     void ipc.closeTerminal(sessionId);
     return;
   }
   if (pane.kind === "terminal") openTerminals()?.started(paneId, sessionId);
-  patchPane(paneId, { status: "ready", hasConnected: true, sessionId, attemptId: null, prompt: null, folder: pane.folder ?? home });
+  patchPane(paneId, { status: "ready", hasConnected: true, sessionId, attemptId: null, prompt: null, folder: pane.folder ?? home, keeping, kept: keep && isKept ? keep.id : null });
+  if (pane.kept && keeping === "back") told(paneId, "here");
+  // Without tmux there is no telling.
+  else if (pane.kept && isKept) told(paneId, "gone");
   const ended = endedEarly.get(sessionId);
   if (ended) {
     endedEarly.delete(sessionId);
@@ -150,6 +169,7 @@ export async function connect(paneId: string, secret: string | null = null, reme
   if (remember) void refreshCatalog();
   if (!pane.serverId) return;
   signedIn(pane.serverId);
+  if (keep) void look(pane.serverId);
   void loadActivity();
 }
 
@@ -186,14 +206,31 @@ export async function answerPrompt(paneId: string, answers: string[]): Promise<v
 }
 
 export function disconnect(paneId: string): void {
-  const sessionId = get().panes[paneId]?.sessionId;
-  if (sessionId) void ipc.closeTerminal(sessionId);
+  const pane = get().panes[paneId];
+  if (!pane?.sessionId) return;
+  const close = () => void ipc.closeTerminal(pane.sessionId!);
+  const work = workIn(pane);
+  if (work === null) return close();
+  if (pane.kept) {
+    leave(pane);
+    return patchPane(paneId, { isLeft: true, work });
+  }
+  askBeforeClosing([pane], close);
 }
 
-function release(pane: Pane): void {
+function release(pane: Pane, ending: "stop" | "leave" | null): void {
   forgetEdit(pane.id);
+  stopReturning(pane.id);
   if (pane.attemptId) void ipc.cancelConnection(pane.attemptId);
-  if (pane.sessionId) void ipc.closeTerminal(pane.sessionId);
+  const isBusy = workIn(pane) !== null;
+  if (pane.kept && pane.serverId && ending === "stop" && isBusy) {
+    if (pane.sessionId) void ipc.endTerminal(pane.sessionId, { kind: "stop" });
+    else void attempt(() => ipc.stopLeft(pane.serverId!, pane.kept!));
+  } else if (pane.kept && (isBusy || pane.away)) leave(pane);
+  else if (pane.sessionId) {
+    void ipc.closeTerminal(pane.sessionId);
+    if (pane.kept && pane.serverId) lookSoon(pane.serverId);
+  }
   openTerminals()?.dispose(pane.id);
 }
 
@@ -307,7 +344,7 @@ export function focusPane(paneId: string): void {
 }
 
 /** Closes a tab, after asking when that loses something. */
-export function closeTab(tabId: string, isSure = false): void {
+export function closeTab(tabId: string, isSure = false, ending: "stop" | "leave" | null = null): void {
   const { tabs, panes, activeTab, screen } = get();
   const index = tabs.findIndex((tab) => tab.id === tabId);
   const unsaved = unsavedIn(tabs[index]?.panes ?? []);
@@ -322,6 +359,7 @@ export function closeTab(tabId: string, isSure = false): void {
     });
   }
   const closing = tabs[index]?.panes.flatMap((id) => panes[id] ?? []) ?? [];
+  if (!isSure && askBeforeClosing(closing, (ending) => closeTab(tabId, true, ending))) return;
   const left = tabs.filter((tab) => tab.id !== tabId);
   const next = activeTab === tabId ? (left[Math.min(index, left.length - 1)]?.id ?? null) : activeTab;
   const ids = new Set(closing.map((pane) => pane.id));
@@ -331,21 +369,22 @@ export function closeTab(tabId: string, isSure = false): void {
     activeTab: next,
     screen: screen === "tabs" && !next ? "servers" : screen,
   });
-  closing.forEach(release);
+  closing.forEach((pane) => release(pane, ending));
   closing.forEach((pane) => releasePanel(pane.serverId));
 }
 
-export function closePane(paneId: string): void {
+export function closePane(paneId: string, isSure = false, ending: "stop" | "leave" | null = null): void {
   const { tabs, panes } = get();
   const tab = tabs.find((tab) => tab.panes.includes(paneId));
   const pane = panes[paneId];
   if (!tab || !pane) return;
-  if (tab.panes.length === 1) return closeTab(tab.id);
+  if (tab.panes.length === 1) return closeTab(tab.id, isSure, ending);
+  if (!isSure && askBeforeClosing([pane], (ending) => closePane(paneId, true, ending))) return;
   const left = tab.panes.filter((id) => id !== paneId);
   const { [paneId]: _closed, ...others } = panes;
   const focus = tab.focus === paneId ? left[0]! : tab.focus;
   set({ panes: others, tabs: tabs.map((other) => (other === tab ? { ...tab, panes: left, focus } : other)) });
-  release(pane);
+  release(pane, ending);
   releasePanel(pane.serverId);
 }
 
@@ -365,6 +404,12 @@ function onSessionClosed(sessionId: string, reason: SessionCloseReason, exitCode
     if (endedEarly.size > 50) endedEarly.delete(endedEarly.keys().next().value!);
     return;
   }
+  if (reason === "connectionLost" && pane.kept) {
+    goAway(pane);
+    releasePanel(pane.serverId);
+    return serverDropped(pane.serverId);
+  }
+  const work = reason === "connectionLost" ? workIn(pane) : null;
   if (pane.kind === "terminal") openTerminals()?.ended(pane.id);
   const error =
     reason === "connectionLost"
@@ -376,7 +421,7 @@ function onSessionClosed(sessionId: string, reason: SessionCloseReason, exitCode
           jumpServerId: null,
         }
       : null;
-  patchPane(pane.id, { status: "closed", sessionId: null, error, exitCode });
+  patchPane(pane.id, { status: "closed", sessionId: null, error, exitCode, returned: null, ...(pane.isLeft ? {} : { kept: null, work }) });
   if (pane.pod) void findReplacement(pane.id);
   releasePanel(pane.serverId);
   if (reason === "connectionLost") serverDropped(pane.serverId);

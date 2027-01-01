@@ -10,6 +10,7 @@ pub mod host_trust;
 pub mod ids;
 pub mod image;
 pub mod import;
+pub mod kept;
 pub mod login;
 pub mod logs;
 pub mod monitoring;

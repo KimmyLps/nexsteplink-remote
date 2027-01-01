@@ -7,6 +7,7 @@ import { moveServers, toggleTagFilter } from "../state/organise";
 import { connect, openServer, openTogether, showTab } from "../state/sessions";
 import { searchText, set, useStore, useText } from "../state/store";
 import { Inspector } from "./Inspector";
+import { LeftList } from "./KeptWork";
 import { GroupOptions, IconButton, TagDot } from "./parts";
 import { ServerTable } from "./ServerTable";
 
@@ -102,6 +103,7 @@ export function ServersPage() {
             </button>
           </div>
         )}
+        <LeftList />
         <div className="row" style={{ flexWrap: "wrap" }}>
           <input
             className="inp grow"

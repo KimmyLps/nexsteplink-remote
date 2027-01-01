@@ -3,6 +3,7 @@ import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal, type ITheme } from "@xterm/xterm";
+import type { Snapshot } from "../ipc/bindings/Snapshot";
 import type { TerminalSize } from "../ipc/bindings/TerminalSize";
 import { ipc } from "../ipc/client";
 import { fontsLoaded, terminalFont } from "../lib/fonts";
@@ -14,6 +15,7 @@ import { isLight, promptColors, themeVariables, type Colors } from "./looks";
 import { OnConnectRunner } from "./onConnect";
 import { hooks } from "./open";
 import { bashSetup } from "./prompt";
+import { resync } from "./resync";
 
 /** Rust takes 64 KiB per write, and a UTF-16 unit needs at most 3 bytes. */
 const MAX_INPUT_UNITS = 20_000;
@@ -34,6 +36,10 @@ interface Entry {
   needsSetup: boolean;
   /** Types the server's saved commands. */
   onConnect: OnConnectRunner | null;
+  /** tmux at the server answers what programs ask of their terminal, so this one must not. */
+  isKept: boolean;
+  /** Output that came while a snapshot waits for its turn. */
+  held: (Uint8Array | Snapshot)[] | null;
   promptCount: number;
   webgl: WebglAddon | null;
   sessionId: string | null;
@@ -236,6 +242,8 @@ function create(paneId: string): Entry {
     folder: null,
     needsSetup: false,
     onConnect: null,
+    isKept: false,
+    held: null,
     promptCount: 0,
     webgl: null,
     sessionId: null,
@@ -260,6 +268,30 @@ function create(paneId: string): Entry {
     entry.folder = folder;
     return true;
   });
+  // xterm would draw the colours of the usual screen's lines on the screen of a full-screen program too.
+  terminal.buffer.onBufferChange(({ type }) => {
+    if (type === "alternate") {
+      line.lift();
+      blocks.lift();
+    } else {
+      line.configure(lineOptions());
+      blocks.configure(blockOptions(paneId));
+    }
+  });
+  const isAnswered = () => entry.isKept;
+  for (const id of [
+    { final: "c" },
+    { prefix: ">", final: "c" },
+    { prefix: "=", final: "c" },
+    { final: "n" },
+    { prefix: "?", final: "n" },
+    { prefix: ">", final: "q" },
+    { intermediates: "$", final: "p" },
+    { prefix: "?", intermediates: "$", final: "p" },
+  ]) {
+    terminal.parser.registerCsiHandler(id, isAnswered);
+  }
+  terminal.parser.registerDcsHandler({ intermediates: "$", final: "q" }, isAnswered);
   terminal.attachCustomKeyEventHandler((event) => {
     if (hooks.onAppKey(event)) return false;
     if (entry.blocks.key(event)) {
@@ -333,6 +365,68 @@ function acknowledge(entry: Entry): void {
   entry.drawn = 0;
 }
 
+function draw(entry: Entry, data: Uint8Array): void {
+  entry.waiting += data.length;
+  entry.terminal.write(data, () => {
+    entry.waiting -= data.length;
+    entry.drawn += data.length;
+    acknowledge(entry);
+  });
+}
+
+/** Labels for the place where a screen goes on, by pane. */
+const returns = new Map<string, string>();
+
+/** Brings the screen to where the server's is, once everything before it is drawn. */
+function show(paneId: string, entry: Entry, snapshot: Snapshot, isFresh: boolean): void {
+  const { terminal } = entry;
+  entry.isKept = true;
+  entry.held = [];
+  terminal.write("", () => {
+    const isDrawn = terminal.buffer.active.type === "alternate";
+    const label = returns.get(paneId);
+    returns.delete(paneId);
+    // Its rows only fit a screen of the same size.
+    const { cols, rows } = terminal;
+    const isOther = snapshot.columns !== cols || snapshot.rows !== rows;
+    if (isOther) terminal.resize(snapshot.columns, snapshot.rows);
+    const { data, same, row } = resync(terminal, snapshot, isFresh);
+    const isMarked = label !== undefined && same !== null && !isDrawn && snapshot.drawn === null;
+    const { baseY, cursorY } = terminal.buffer.active;
+    const top = isMarked ? terminal.registerMarker(row - cursorY) : null;
+    const before = baseY + cursorY;
+    terminal.write(data, () => {
+      if (top && !top.isDisposed) markFrom(terminal, top.line, same ?? 0, before, label ?? "");
+      top?.dispose();
+      if (isOther && terminal.cols === snapshot.columns && terminal.rows === snapshot.rows) terminal.resize(cols, rows);
+    });
+    const held = entry.held ?? [];
+    entry.held = null;
+    held.forEach((piece) => {
+      if (entry.held) entry.held.push(piece);
+      else if (piece instanceof Uint8Array) draw(entry, piece);
+      else show(paneId, entry, piece, false);
+    });
+  });
+}
+
+/** Puts a line with a label above the first line that is new. */
+function markFrom(terminal: Terminal, top: number, same: number, before: number, label: string): void {
+  const buffer = terminal.buffer.active;
+  let line = top;
+  for (let left = same; left > 0 && line < buffer.length; line++) {
+    if (!buffer.getLine(line + 1)?.isWrapped) left--;
+  }
+  const end = buffer.baseY + buffer.cursorY;
+  if (line > end || (line === end && line <= before)) return;
+  const marker = terminal.registerMarker(line - end);
+  const decoration = terminal.registerDecoration({ marker, width: terminal.cols, layer: "top" });
+  decoration?.onRender((element) => {
+    element.classList.add("tback");
+    element.dataset.label = label;
+  });
+}
+
 /** The addon (0.19) forgets the timer of its blinking cursor, which then keeps the whole terminal in memory. */
 interface WebglInternals {
   _renderer?: { _cursorBlinkStateManager?: { dispose: () => void } };
@@ -385,7 +479,7 @@ export const terminals = {
   },
 
   /** Where Rust sends a session's output. `commands` are typed once the shell is ready for them. */
-  output(paneId: string, commands: string[] = []): (data: Uint8Array) => void {
+  output(paneId: string, commands: string[] = []): (data: Uint8Array | Snapshot) => void {
     const entry = entryOf(paneId);
     entry.onConnect = commands.length
       ? new OnConnectRunner(
@@ -396,15 +490,50 @@ export const terminals = {
       : null;
     const isServer = get().panes[paneId]?.serverId !== null;
     const needsSetup = isServer && get().settings.terminal.commandResults === "all";
-    Object.assign(entry, { opening: true, input: "", folder: null, needsSetup });
+    Object.assign(entry, { opening: true, input: "", folder: null, needsSetup, isKept: false, held: null });
+    let isFresh = true;
     return (data) => {
-      entry.waiting += data.length;
-      entry.terminal.write(data, () => {
-        entry.waiting -= data.length;
-        entry.drawn += data.length;
-        acknowledge(entry);
-      });
+      if (entry.held) return void entry.held.push(data);
+      if (data instanceof Uint8Array) return draw(entry, data);
+      if (isFresh && data.isBack) {
+        // Its shell is prepared, and ran the server's own commands long ago.
+        entry.onConnect?.stop();
+        Object.assign(entry, { needsSetup: false, onConnect: null });
+      }
+      show(paneId, entry, data, isFresh && !data.isBack);
+      isFresh = false;
     };
+  },
+
+  /** What to call when a terminal comes back to the pane that had it. What is typed meanwhile is left out. */
+  outputAgain(paneId: string): (data: Uint8Array | Snapshot) => void {
+    const receive = terminals.output(paneId);
+    const entry = entryOf(paneId);
+    Object.assign(entry, { opening: false, needsSetup: false });
+    return receive;
+  },
+
+  /** The connection dropped, and the work in the terminal goes on. */
+  away(paneId: string): void {
+    const entry = entries.get(paneId);
+    if (!entry) return;
+    entry.onConnect?.stop();
+    Object.assign(entry, { sessionId: null, opening: false, drawn: 0, input: "", onConnect: null });
+  },
+
+  /** What runs in a terminal, as far as its screen tells. */
+  running(paneId: string): string | null {
+    return entries.get(paneId)?.blocks.running ?? null;
+  },
+
+  /** Whether the shell waits for a command, as far as the screen tells. */
+  isWaiting(paneId: string): boolean {
+    return entries.get(paneId)?.blocks.isWaiting ?? false;
+  },
+
+  /** Marks where the next snapshot goes on from what was on screen. */
+  markReturn(paneId: string, label: string): void {
+    returns.set(paneId, label);
   },
 
   started(paneId: string, sessionId: string): void {
@@ -421,7 +550,7 @@ export const terminals = {
     const entry = entries.get(paneId);
     if (!entry) return;
     entry.onConnect?.stop();
-    Object.assign(entry, { sessionId: null, opening: false, drawn: 0, input: "", onConnect: null });
+    Object.assign(entry, { sessionId: null, opening: false, drawn: 0, input: "", onConnect: null, isKept: false });
     // Once everything before it is drawn. Leaving the full-screen buffer also moves the cursor,
     // so it is only done when a program left it open.
     entry.terminal.write("", () => {
@@ -436,6 +565,7 @@ export const terminals = {
     if (!entry) return;
     clearTimeout(entry.resizeTimer);
     entries.delete(paneId);
+    returns.delete(paneId);
     entry.onConnect?.stop();
     dropWebgl(entry);
     entry.terminal.dispose();

@@ -44,6 +44,7 @@ id_types!(
     PromptId,
     HistoryId,
     SnippetId,
+    KeptId,
     TabId,
     EventId,
     LocalFolderId,

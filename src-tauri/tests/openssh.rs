@@ -57,7 +57,7 @@ async fn runs_a_terminal_from_first_trust_to_exit_code() {
     let id = app
         .state
         .sessions
-        .open_terminal(request(server, None), SIZE, screen.clone())
+        .open_terminal(request(server, None), None, SIZE, screen.clone())
         .await
         .unwrap();
     app.state
@@ -177,7 +177,7 @@ async fn tabs_share_one_connection_and_all_end_when_it_drops() {
     let (terminal, files) = tokio::join!(
         app.state
             .sessions
-            .open_terminal(request(server, None), SIZE, screen.clone()),
+            .open_terminal(request(server, None), None, SIZE, screen.clone()),
         app.state.sessions.open_files(request(server, None)),
     );
     let (terminal, files) = (terminal.unwrap(), files.unwrap().session_id);
@@ -251,7 +251,7 @@ async fn a_flood_of_output_waits_for_the_screen_and_can_be_interrupted() {
     let id = app
         .state
         .sessions
-        .open_terminal(request(server, None), SIZE, screen.clone())
+        .open_terminal(request(server, None), None, SIZE, screen.clone())
         .await
         .unwrap();
     app.state
@@ -549,7 +549,7 @@ async fn shuts_down_in_time_with_work_running() {
     let screen = Arc::new(Screen::default());
     app.state
         .sessions
-        .open_terminal(request(server, None), SIZE, screen)
+        .open_terminal(request(server, None), None, SIZE, screen)
         .await
         .unwrap();
     app.state
@@ -692,7 +692,7 @@ async fn finds_the_git_branch_of_a_terminals_folder() {
     let sessions = &app.state.sessions;
     let screen = Arc::new(Screen::default());
     let id = sessions
-        .open_terminal(request(server, None), SIZE, screen.clone())
+        .open_terminal(request(server, None), None, SIZE, screen.clone())
         .await
         .unwrap();
     let info = |folder: &str| sessions.folder_info(id, folder.to_owned());

@@ -5,4 +5,4 @@ import type { TrackId } from "./TrackId";
 /**
  * What opens when the user presses a note.
  */
-export type NoteTarget = { "kind": "release", trackId: TrackId, } | { "kind": "round" } | { "kind": "server", serverId: ServerId, };
+export type NoteTarget = { "kind": "release", trackId: TrackId, } | { "kind": "round" } | { "kind": "server", serverId: ServerId, } | { "kind": "work", serverId: ServerId, };

@@ -45,9 +45,17 @@ text_enum!(
 )]
 #[ts(export)]
 pub enum NoteTarget {
-    Release { track_id: TrackId },
+    Release {
+        track_id: TrackId,
+    },
     Round,
-    Server { server_id: ServerId },
+    Server {
+        server_id: ServerId,
+    },
+    /// Work that was left on a server.
+    Work {
+        server_id: ServerId,
+    },
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]

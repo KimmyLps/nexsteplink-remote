@@ -334,6 +334,7 @@ fn server_input(server: &ServerProfile) -> ServerInput {
         name: server.name,
         environment: server.environment,
         is_pinned: server.is_pinned,
+        keeps_work: server.keeps_work,
         hostname: server.hostname,
         port: server.port,
         username: server.username,
@@ -990,6 +991,7 @@ pub fn merge(
             && a.connect_timeout == b.connect_timeout
             && a.keepalive_interval == b.keepalive_interval
             && a.terminal_type == b.terminal_type
+            && a.keeps_work == b.keeps_work
             && commands_of(&here.on_connect, a.id) == commands_of(&holds.on_connect, b.id)
     };
     let sorted = sort(servers, &here.servers, |a, b| a.id == b.id, is_same_server);
@@ -1489,6 +1491,7 @@ mod tests {
             name: name.into(),
             environment: Environment::Staging,
             is_pinned: false,
+            keeps_work: false,
             hostname: hostname.into(),
             port: 22,
             username: "deploy".into(),

@@ -13,6 +13,7 @@ import { openServer } from "../state/sessions";
 import { ask, get, say, set, tr, useStore, useText } from "../state/store";
 import { KIND_CLASSES } from "../terminal/blocks";
 import { splitCommand } from "../terminal/shell";
+import { KeepSection } from "./KeptWork";
 import { activityText, authName } from "./names";
 import { GroupOptions, IconButton, ServerOptions, TagName, Tape } from "./parts";
 import { toInput } from "./ServerDialog";
@@ -188,6 +189,7 @@ export function Inspector({ server, activity }: { server: ServerView; activity: 
           {!tags.length && <span className="mut">{t("ยังไม่มีแท็ก", "No tags yet")}</span>}
         </div>
       </div>
+      <KeepSection serverId={server.id} />
       <OnConnectSection serverId={server.id} />
       <TunnelSection serverId={server.id} />
       <div className="col" style={{ gap: 8 }}>

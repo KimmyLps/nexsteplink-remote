@@ -25,6 +25,7 @@ fn server(row: &SqliteRow, tag_ids: Vec<TagId>) -> AppResult<ServerProfile> {
         name: get(row, "name")?,
         environment: parse(row, "environment", Environment::parse)?,
         is_pinned: get(row, "is_pinned")?,
+        keeps_work: get(row, "keeps_work")?,
         hostname: get(row, "hostname")?,
         port: get(row, "port")?,
         username: get(row, "username")?,
@@ -60,8 +61,8 @@ pub(super) async fn insert_server(
 ) -> AppResult<()> {
     sqlx::query(
         "INSERT INTO servers (id, group_id, name, environment, is_pinned, hostname, port, username, auth_method, credential_ref,
-            identity_ref, connect_timeout, keepalive_interval, terminal_type, notes, created_at, updated_at, jump_server_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            identity_ref, connect_timeout, keepalive_interval, terminal_type, notes, created_at, updated_at, jump_server_id, keeps_work)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(server.id.to_string())
     .bind(server.group_id.map(|id| id.to_string()))
@@ -81,6 +82,7 @@ pub(super) async fn insert_server(
     .bind(server.created_at)
     .bind(server.updated_at)
     .bind(server.jump_server_id.map(|id| id.to_string()))
+    .bind(server.keeps_work)
     .execute(&mut **tx)
     .await
     .map_err(db_error)?;
@@ -95,7 +97,7 @@ pub(super) async fn update_server(
     let result = sqlx::query(
         "UPDATE servers SET group_id = ?, name = ?, environment = ?, is_pinned = ?, hostname = ?, port = ?, username = ?, auth_method = ?,
             identity_ref = ?, connect_timeout = ?, keepalive_interval = ?, terminal_type = ?, notes = ?,
-            updated_at = ?, jump_server_id = ?
+            updated_at = ?, jump_server_id = ?, keeps_work = ?
          WHERE id = ?",
     )
     .bind(server.group_id.map(|id| id.to_string()))
@@ -113,6 +115,7 @@ pub(super) async fn update_server(
     .bind(&server.notes)
     .bind(server.updated_at)
     .bind(server.jump_server_id.map(|id| id.to_string()))
+    .bind(server.keeps_work)
     .bind(server.id.to_string())
     .execute(&mut **tx)
     .await

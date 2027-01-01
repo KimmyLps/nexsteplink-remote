@@ -3,6 +3,7 @@
 use super::{
     connections::{ConnectionService, ManagedConnection, OpenRequest, lock},
     folders,
+    kept::{self, KeepRequest},
     monitoring::MonitorAccess,
     rancher::{PodTarget, RancherService},
 };
@@ -10,7 +11,8 @@ use crate::{
     application::{config::CoreConfig, lifecycle::Lifecycle, ports::*},
     domain::{
         folder::FolderInfo,
-        ids::{ServerId, SessionId},
+        ids::{KeptId, ServerId, SessionId},
+        kept::{Ending, Keeping},
         path::{join_remote, remote_path, split_remote},
         session::{SessionKind, SessionView},
     },
@@ -32,6 +34,14 @@ use ts_rs::TS;
 
 const MAX_INPUT_BYTES: usize = 64 * 1024;
 const MAX_CHUNK_BYTES: usize = 64 * 1024;
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TerminalOpened {
+    pub session_id: SessionId,
+    pub keeping: Keeping,
+}
 
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -92,6 +102,8 @@ struct Session {
     view: SessionView,
     cancel: CancellationToken,
     body: Body,
+    /// What becomes of a kept terminal. It goes on when the app itself ends.
+    ending: Mutex<Option<Ending>>,
 }
 
 pub struct SessionService {
@@ -131,23 +143,53 @@ impl SessionService {
     pub async fn open_terminal(
         self: &Arc<Self>,
         request: OpenRequest,
+        keep: Option<KeepRequest>,
         size: TerminalSize,
         sink: Arc<dyn TerminalSink>,
-    ) -> AppResult<SessionId> {
+    ) -> AppResult<TerminalOpened> {
         self.check_capacity()?;
         let connection = self.connections.acquire(request).await?;
-        let shell = connection
-            .transport
-            .open_shell(&connection.server.terminal_type, size)
-            .await?;
+        self.open_on(connection, keep, size, sink).await
+    }
+
+    /// Goes back to a terminal after its connection dropped, without asking anything.
+    pub async fn open_terminal_again(
+        self: &Arc<Self>,
+        request: OpenRequest,
+        keep: KeepRequest,
+        size: TerminalSize,
+        sink: Arc<dyn TerminalSink>,
+    ) -> AppResult<TerminalOpened> {
+        self.check_capacity()?;
+        let connection = self.connections.acquire_again(request).await?;
+        self.open_on(connection, Some(keep), size, sink).await
+    }
+
+    async fn open_on(
+        self: &Arc<Self>,
+        connection: Arc<ManagedConnection>,
+        keep: Option<KeepRequest>,
+        size: TerminalSize,
+        sink: Arc<dyn TerminalSink>,
+    ) -> AppResult<TerminalOpened> {
+        let transport = connection.transport.as_ref();
+        let terminal_type = &connection.server.terminal_type;
+        let (keeping, kept) = match keep {
+            Some(request) => kept::open(transport, request, terminal_type, size).await?,
+            None => (Keeping::Off, None),
+        };
+        let kept_id = kept.as_ref().and(keep).map(|request| request.id);
+        let shell = match kept {
+            Some(shell) => shell,
+            None => transport.open_shell(terminal_type, size).await?,
+        };
         let server_id = Some(connection.server.id);
-        self.start_shell(
-            SessionKind::Terminal,
-            server_id,
-            shell,
-            sink,
-            Some(connection),
-        )
+        let place = Some((connection, kept_id));
+        let session_id = self.start_shell(SessionKind::Terminal, server_id, shell, sink, place)?;
+        Ok(TerminalOpened {
+            session_id,
+            keeping,
+        })
     }
 
     pub async fn open_local_terminal(
@@ -182,7 +224,7 @@ impl SessionService {
         server_id: Option<ServerId>,
         shell: Shell,
         sink: Arc<dyn TerminalSink>,
-        connection: Option<Arc<ManagedConnection>>,
+        place: Option<(Arc<ManagedConnection>, Option<KeptId>)>,
     ) -> AppResult<SessionId> {
         let flow = Arc::new(Flow {
             unacknowledged: AtomicUsize::new(0),
@@ -194,17 +236,21 @@ impl SessionService {
         let body = Body::Shell {
             writer: writer.clone(),
             flow: flow.clone(),
-            transport: connection.as_ref().map(|open| open.transport.clone()),
+            transport: place.as_ref().map(|(open, _)| open.transport.clone()),
         };
         let session = self.register(kind, server_id, body)?;
         let (service, cancel, id) = (self.clone(), session.cancel.clone(), session.view.id);
         let mut reader = shell.reader;
         self.lifecycle.spawn(async move {
             let (reason, exit_code) = pump(reader.as_mut(), sink.as_ref(), &flow, &cancel).await;
+            let ending = lock(&session.ending).take();
+            if let (Some((connection, Some(kept_id))), Some(ending)) = (&place, &ending) {
+                kept::end(connection.transport.as_ref(), *kept_id, ending).await;
+            }
             writer.close().await;
             service.finish(id, reason, exit_code);
             // Released last, so the transport outlives its channel.
-            drop(connection);
+            drop(place);
         });
         Ok(id)
     }
@@ -283,6 +329,7 @@ impl SessionService {
             view: view.clone(),
             cancel: self.lifecycle.child_token(),
             body,
+            ending: Mutex::default(),
         });
         lock(&self.sessions).insert(view.id, session.clone());
         self.events.publish(EventBody::SessionCreated(view));
@@ -300,7 +347,13 @@ impl SessionService {
 
     /// Safe to call for a session that has already ended.
     pub fn close(&self, id: SessionId) {
+        self.close_as(id, Ending::Idle);
+    }
+
+    /// `ending` only matters to a kept terminal.
+    pub fn close_as(&self, id: SessionId, ending: Ending) {
         if let Some(session) = lock(&self.sessions).get(&id) {
+            *lock(&session.ending) = Some(ending);
             session.cancel.cancel();
         }
     }
@@ -430,6 +483,11 @@ async fn pump(
                     Some(code) => (SessionCloseReason::Exited, code),
                     None => (SessionCloseReason::ConnectionLost, None),
                 };
+            }
+            Some(ShellEvent::Snapshot(snapshot)) => {
+                if !sink.show(snapshot) {
+                    return (SessionCloseReason::Closed, None);
+                }
             }
             Some(ShellEvent::Exit(code)) => exit = Some(exit.flatten().or(code)),
             Some(ShellEvent::Output(mut data)) => {
