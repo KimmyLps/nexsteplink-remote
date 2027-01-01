@@ -153,7 +153,7 @@ function Sources({ places }: { places: LogPlace[] }) {
             >
               <i />
               <b>{sourceName(place)}</b>
-              <span className="mono mut cut">{placeText(place)}</span>
+              <span className="mono mut full">{placeText(place)}</span>
             </button>
             <IconButton label={t(`เอา ${label} ออก`, `Remove ${label}`)} onClick={() => removeSource(place)}>
               <X size={12} />
@@ -465,7 +465,7 @@ const Row = memo(
         <button className="lgt" aria-expanded={isOpen} title={new Date(at).toLocaleString("en-GB")} onClick={() => openLine(isOpen ? null : id)}>
           <i />
           <span className="mut">{clock(at)}</span>
-          <span className="lgn cut">
+          <span className="lgn full">
             <b>{name}</b> <span className="mut">{detail}</span>
           </span>
         </button>
