@@ -175,11 +175,11 @@ function PlacePicker({ label, places, value, onChange }: { label: string; places
   const image = targetImage(state, value.target);
   return (
     <label className="cfe">
-      <MarkTape mark={markOf(state, value.target.workload)} name={placeName(state, value)} />
+      <MarkTape mark={markOf(state, value.target.workload)} name={value.name || undefined} />
       <select className="inp" aria-label={label} value={value.id} onChange={(event) => onChange(event.target.value)}>
         {places.map((place) => (
           <option key={place.id} value={place.id}>
-            {place.target.workload.namespace} / {place.target.workload.name}, {placeName(state, place)}
+            {place.target.workload.namespace} / {[place.target.workload.name, placeName(state, place)].filter((text) => text !== place.target.workload.namespace).join(", ")}
           </option>
         ))}
       </select>

@@ -13,7 +13,7 @@ import { get, say, set, tr, type State } from "./store";
 
 export function placeName(state: State, { name, target }: ConfigPlace): string {
   const mark = markOf(state, target.workload);
-  return name || (mark ? ENVIRONMENTS[mark].name : tr("ยังไม่ระบุ", "Not marked"));
+  return name || (mark ? ENVIRONMENTS[mark].name : target.workload.namespace);
 }
 
 /** `trackId` is the environment the user comes from, and `isRun` whether a release waits for an answer there. */
