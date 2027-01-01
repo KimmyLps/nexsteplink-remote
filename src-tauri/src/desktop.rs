@@ -17,7 +17,7 @@ use crate::{
     },
     ipc,
 };
-use std::sync::Arc;
+use std::sync::{Arc, atomic::Ordering};
 use tauri::{App, AppHandle, Manager, RunEvent, WebviewWindowBuilder, Wry};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
@@ -49,6 +49,7 @@ pub fn run() {
                 if core.transfers.active_count() > 0
                     || core.sync.is_running()
                     || core.releases.is_running()
+                    || core.edits.unsaved.load(Ordering::Relaxed) > 0
                 {
                     api.prevent_close();
                     tauri::async_runtime::spawn(confirm_exit(app.clone()));
@@ -148,10 +149,13 @@ async fn confirm_exit(app: AppHandle<Wry>) {
         Ok(settings) => settings.appearance.language,
         Err(_) => Language::Th,
     };
+    let is_unsaved = core.edits.unsaved.load(Ordering::Relaxed) > 0;
     let (message, quit, stay) = match language {
         Language::Th => (
             if core.releases.is_running() {
                 "ยัง Release ไม่เสร็จ ปิดโปรแกรมแล้วจะหยุดที่ขั้นตอนนี้ ปิดเลยหรือไม่"
+            } else if is_unsaved {
+                "มีไฟล์บนเซิร์ฟเวอร์ที่แก้แล้วยังไม่ได้บันทึก ปิดโปรแกรมแล้วสิ่งที่แก้จะหายไป ปิดเลยหรือไม่"
             } else {
                 "ยังโอนหรือซิงก์ไฟล์ไม่เสร็จ ปิดโปรแกรมและยกเลิกหรือไม่"
             },
@@ -161,6 +165,8 @@ async fn confirm_exit(app: AppHandle<Wry>) {
         Language::En => (
             if core.releases.is_running() {
                 "A release isn't finished. Quitting stops it at this step. Quit now?"
+            } else if is_unsaved {
+                "A file on a server has changes that aren't saved. Quitting loses them. Quit now?"
             } else {
                 "Files are still being transferred or synced. Quit and cancel?"
             },

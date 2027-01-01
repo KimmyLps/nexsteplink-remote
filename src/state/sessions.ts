@@ -7,6 +7,7 @@ import { asAppError, ipc } from "../ipc/client";
 import { loadTerminals, openTerminals } from "../terminal/open";
 import { loadRunning, questionAsked, signedIn, syncUpdated, tunnelUpdated } from "./automation";
 import { loadActivity, refreshCatalog } from "./data";
+import { forgetEdit, readEdit, unsavedIn } from "./edits";
 import { attempt } from "./errors";
 import { noteOpened, noteUnsent, serverDropped } from "./notify";
 import { monitorSessionClosed } from "./monitor";
@@ -15,7 +16,7 @@ import { loadRollouts, rolloutUpdated } from "./rancher";
 import { refreshLogs } from "./logs";
 import { loadReleaseRuns, releaseUpdated } from "./release";
 import { loadRound, roundUpdated } from "./round";
-import { focusedPane, get, patchPane, say, serverOf, set, tr, type Pane, type PaneStatus, type Tab } from "./store";
+import { ask, focusedPane, get, patchPane, say, serverOf, set, tr, type Pane, type PaneStatus, type Tab } from "./store";
 
 export const MAX_PANES = 4;
 const STAGES: Partial<Record<ConnectionState["status"], number>> = {
@@ -120,7 +121,7 @@ export async function connect(paneId: string, secret: string | null = null, reme
       sessionId = await ipc.openLocalTerminal(terminals.size(paneId), get().settings.terminal.commandResults !== "off", terminals.output(paneId));
     } else {
       const request = { serverId: pane.serverId, attemptId, secret, secretFor, remember };
-      if (pane.kind === "files") ({ sessionId, home } = await ipc.openFiles(request));
+      if (pane.kind !== "terminal") ({ sessionId, home } = await ipc.openFiles(request));
       else sessionId = await ipc.openTerminal(request, terminals.size(paneId), terminals.output(paneId, commandsFor(pane)));
     }
   } catch (reason) {
@@ -145,6 +146,7 @@ export async function connect(paneId: string, secret: string | null = null, reme
     endedEarly.delete(sessionId);
     onSessionClosed(sessionId, ended.reason, ended.exitCode);
   }
+  if (pane.kind === "edit") void readEdit(paneId);
   if (remember) void refreshCatalog();
   if (!pane.serverId) return;
   signedIn(pane.serverId);
@@ -189,6 +191,7 @@ export function disconnect(paneId: string): void {
 }
 
 function release(pane: Pane): void {
+  forgetEdit(pane.id);
   if (pane.attemptId) void ipc.cancelConnection(pane.attemptId);
   if (pane.sessionId) void ipc.closeTerminal(pane.sessionId);
   openTerminals()?.dispose(pane.id);
@@ -303,9 +306,21 @@ export function focusPane(paneId: string): void {
   }
 }
 
-export function closeTab(tabId: string): void {
+/** Closes a tab, after asking when that loses something. */
+export function closeTab(tabId: string, isSure = false): void {
   const { tabs, panes, activeTab, screen } = get();
   const index = tabs.findIndex((tab) => tab.id === tabId);
+  const unsaved = unsavedIn(tabs[index]?.panes ?? []);
+  if (unsaved && !isSure) {
+    return ask({
+      title: tr(`ปิด ${unsaved} โดยไม่บันทึก`, `Close ${unsaved} without saving`),
+      detail: tr("สิ่งที่แก้ไว้ในแท็บนี้จะหายไป ไฟล์บนเซิร์ฟเวอร์ยังเหมือนเดิม", "What you changed in this tab is lost. The file on the server stays as it is."),
+      confirm: tr("ปิดโดยไม่บันทึก", "Close without saving"),
+      cancel: tr("กลับไปแก้", "Back to editing"),
+      dangerous: true,
+      onConfirm: () => closeTab(tabId, true),
+    });
+  }
   const closing = tabs[index]?.panes.flatMap((id) => panes[id] ?? []) ?? [];
   const left = tabs.filter((tab) => tab.id !== tabId);
   const next = activeTab === tabId ? (left[Math.min(index, left.length - 1)]?.id ?? null) : activeTab;

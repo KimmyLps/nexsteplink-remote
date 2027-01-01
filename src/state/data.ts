@@ -43,8 +43,8 @@ function restoreTabs(saved: WorkspaceTab[], servers: Set<string>): Pick<State, "
 
 function savedTabs({ tabs, panes }: State): WorkspaceTab[] {
   return tabs.flatMap(({ id, title, panes: ids }) => {
-    // Pods come and go, so their shells aren't brought back.
-    const contents = ids.flatMap((id) => panes[id] ?? []).filter(({ pod }) => !pod);
+    // Pods come and go, so their shells aren't brought back. A file would have to be read again.
+    const contents = ids.flatMap((id) => panes[id] ?? []).filter(({ pod, kind }) => !pod && kind !== "edit");
     if (!contents.length) return [];
     const first = contents[0];
     const isFiles = first?.kind === "files";

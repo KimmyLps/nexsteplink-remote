@@ -1,7 +1,8 @@
-import { Download, RotateCw, Upload, X } from "lucide-react";
+import { Download, FilePen, RotateCw, Upload, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { asAppError, ipc } from "../ipc/client";
 import { joinPath, parentPath } from "../lib/paths";
+import { openEdit } from "../state/edits";
 import { attempt, errorText } from "../state/errors";
 import { openPanelSession, openServer, serverName } from "../state/sessions";
 import { focusedPane, set, useStore, useText } from "../state/store";
@@ -100,6 +101,16 @@ export function FilesPanel() {
           {selected && (
             <div className="row">
               <span className="grow cut">{selected}</span>
+              <button
+                className="btn"
+                onClick={() => {
+                  const size = rows.find(({ name }) => name === selected)?.size ?? null;
+                  openEdit(serverId!, session.sessionId, joinPath(path, selected), size);
+                }}
+              >
+                <FilePen size={15} />
+                {t("แก้ไข", "Edit")}
+              </button>
               <button
                 className="btn"
                 onClick={() => void attempt(() => ipc.download(session.sessionId, [joinPath(path, selected)]))}

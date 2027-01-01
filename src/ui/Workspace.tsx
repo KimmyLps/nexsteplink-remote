@@ -10,6 +10,7 @@ import { themeVariables } from "../terminal/looks";
 import { terminals } from "../terminal/terminals";
 import { Broadcast } from "./Broadcast";
 import { ConnectPanel } from "./ConnectPanel";
+import { EditView } from "./EditView";
 import { FilesPanel } from "./FilesPanel";
 import { FilesView } from "./FilesView";
 import { MonitorStrip } from "./MonitorStrip";
@@ -21,10 +22,16 @@ export function Workspace() {
   const t = useText();
   const tab = useStore(activeTab);
   const panes = useStore((state) => state.panes);
+  const edits = useStore((state) => state.edits);
   const dock = useStore((state) => state.dock);
   const broadcasting = useStore((state) => state.broadcasting);
   if (!tab) return null;
   const contents = tab.panes.flatMap((id) => panes[id] ?? []);
+  const edited = contents.find((pane) => pane.kind === "edit");
+  if (edited) {
+    const edit = edits[edited.id];
+    return edit && <EditView key={edited.id} pane={edited} edit={edit} />;
+  }
   const files = contents.find((pane) => pane.kind === "files");
   if (files) {
     if (files.status === "ready") return <FilesView key={files.id} pane={files} />;

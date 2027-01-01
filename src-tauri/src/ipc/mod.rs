@@ -6,6 +6,7 @@ mod configs;
 mod connection;
 mod data;
 mod dialogs;
+mod edits;
 mod files;
 mod imports;
 mod logs;
@@ -66,6 +67,12 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         files::files_mkdir,
         files::files_rename,
         files::files_delete,
+        edits::edit_open,
+        edits::edit_save,
+        edits::edit_version,
+        edits::edit_unsaved,
+        edits::nginx_check,
+        edits::nginx_reload,
         files::local_folder_pick,
         files::local_folder_list,
         files::transfer_upload,
