@@ -159,6 +159,7 @@ pub(super) async fn open(
         waiting,
         to_send: None,
         history,
+        exit: None,
         has_ended: false,
     };
     let shell = Shell {
@@ -171,7 +172,11 @@ pub(super) async fn open(
 /// The script's own answer and what came after it. The account's shell may print things before.
 async fn first_line(reader: &mut dyn ShellReader) -> Option<(String, Vec<u8>)> {
     let mut received = Vec::new();
-    while let Some(ShellEvent::Output(data)) = reader.next().await {
+    while let Some(event) = reader.next().await {
+        // A server may say how the script ended before it hands on what the script said.
+        let ShellEvent::Output(data) = event else {
+            continue;
+        };
         received.extend(data);
         while let Some(end) = received.iter().position(|&byte| byte == b'\n') {
             let rest = received.split_off(end + 1);
@@ -226,6 +231,8 @@ struct Reader {
     /// Kept until it is sent, because reading can be given up at any point.
     to_send: Option<String>,
     history: u32,
+    /// How tmux ended. What it said last can still follow.
+    exit: Option<u32>,
     has_ended: bool,
 }
 
@@ -260,12 +267,15 @@ impl ShellReader for Reader {
             if self.has_ended {
                 return None;
             }
-            match self.channel.next().await? {
-                ShellEvent::Output(data) => self.waiting.extend(self.control.read(&data)),
+            match self.channel.next().await {
+                Some(ShellEvent::Output(data)) => self.waiting.extend(self.control.read(&data)),
+                Some(ShellEvent::Exit(Some(code))) => self.exit = Some(code),
+                Some(ShellEvent::Snapshot(_)) => {}
                 // Older versions leave without a word when the terminal ends.
-                ShellEvent::Exit(Some(0)) => self.waiting.push_back(ControlEvent::Ended),
-                ShellEvent::Exit(_) => return None,
-                ShellEvent::Snapshot(_) => {}
+                Some(ShellEvent::Exit(None)) | None if self.exit == Some(0) => {
+                    self.waiting.push_back(ControlEvent::Ended);
+                }
+                Some(ShellEvent::Exit(None)) | None => return None,
             }
         }
     }
