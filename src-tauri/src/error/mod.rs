@@ -33,6 +33,17 @@ pub enum ErrorCode {
     SftpNotFound,
     SftpUnavailable,
     SftpFailed,
+    EditTooBig,
+    /// Not UTF-8, or lines that end in more than one way.
+    EditNotText,
+    /// The account that is signed in may not read the file.
+    EditNeedsRoot,
+    EditFailed,
+    SudoPasswordNeeded,
+    SudoPasswordWrong,
+    /// `sudo` isn't there, or the account may not use it.
+    SudoRefused,
+    NginxFailed,
     TransferInterrupted,
     TransferIncomplete,
     LocalFileFailed,

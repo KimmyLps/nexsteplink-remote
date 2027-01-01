@@ -9,6 +9,10 @@ import type { BackPlan } from "./bindings/BackPlan";
 import type { BackTo } from "./bindings/BackTo";
 import type { ConfigComparison } from "./bindings/ConfigComparison";
 import type { DeployTarget } from "./bindings/DeployTarget";
+import type { EditedFile } from "./bindings/EditedFile";
+import type { EditOutcome } from "./bindings/EditOutcome";
+import type { EditSave } from "./bindings/EditSave";
+import type { NginxCheck } from "./bindings/NginxCheck";
 import type { Note } from "./bindings/Note";
 import type { NoteInput } from "./bindings/NoteInput";
 import type { Notices } from "./bindings/Notices";
@@ -162,6 +166,15 @@ export const ipc = {
     invoke<void>("files_rename", { sessionId, path, name }),
   deleteFile: (sessionId: string, path: string, isDirectory: boolean) =>
     invoke<void>("files_delete", { sessionId, path, isDirectory }),
+  /** `asRoot` is for a file that the account may not read. */
+  openEdit: (sessionId: string, path: string, asRoot: boolean, password: string | null) =>
+    invoke<EditedFile>("edit_open", { sessionId, path, asRoot, password }),
+  saveEdit: (sessionId: string, path: string, save: EditSave) => invoke<EditOutcome>("edit_save", { sessionId, path, save }),
+  readVersion: (sessionId: string, path: string, at: number) => invoke<string>("edit_version", { sessionId, path, at }),
+  /** Closing the window asks first while there are any. */
+  countUnsaved: (count: number) => invoke<void>("edit_unsaved", { count }),
+  checkNginx: (sessionId: string, password: string | null) => invoke<NginxCheck>("nginx_check", { sessionId, password }),
+  reloadNginx: (sessionId: string, password: string | null) => invoke<void>("nginx_reload", { sessionId, password }),
   pickLocalFolder: () => invoke<LocalFolder | null>("local_folder_pick"),
   listLocalFolder: (place: LocalPlace) => invoke<LocalEntry[]>("local_folder_list", { place }),
 

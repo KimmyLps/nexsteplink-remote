@@ -1,4 +1,4 @@
-import { Download, FolderPlus, FolderSync, RotateCw, Upload } from "lucide-react";
+import { Download, FilePen, FolderPlus, FolderSync, RotateCw, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AppError } from "../ipc/bindings/AppError";
 import type { LocalFolder } from "../ipc/bindings/LocalFolder";
@@ -6,6 +6,7 @@ import type { TransferJob } from "../ipc/bindings/TransferJob";
 import { asAppError, ipc } from "../ipc/client";
 import { ENVIRONMENTS, formatSize } from "../lib/format";
 import { baseName, joinPath, parentPath } from "../lib/paths";
+import { openEdit } from "../state/edits";
 import { attempt, errorText } from "../state/errors";
 import { serverName } from "../state/sessions";
 import { environmentOf, isOpenTransfer, patchPane, set, tr, useStore, useText, type Pane } from "../state/store";
@@ -157,6 +158,18 @@ export function FilesView({ pane }: { pane: Pane }) {
           </div>
           <div className="foot row" style={{ flexDirection: "row", background: "var(--panel)" }}>
             <span className="mut grow">{count(remoteNames)}</span>
+            {remoteNames.length === 1 && pane.serverId && (
+              <button
+                className="btn"
+                onClick={() => {
+                  const size = remote.rows.find(({ name }) => name === remoteNames[0])?.size ?? null;
+                  openEdit(pane.serverId!, sessionId, joinPath(path, remoteNames[0]!), size);
+                }}
+              >
+                <FilePen size={15} />
+                {t("แก้ไข", "Edit")}
+              </button>
+            )}
             <button className="btn pri" disabled={!remoteNames.length} onClick={download}>
               {t("ดาวน์โหลดมาเครื่องนี้", "Download here")}
             </button>

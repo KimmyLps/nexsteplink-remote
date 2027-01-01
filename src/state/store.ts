@@ -8,6 +8,8 @@ import type { Note } from "../ipc/bindings/Note";
 import type { AuthPromptEvent } from "../ipc/bindings/AuthPromptEvent";
 import type { Cluster } from "../ipc/bindings/Cluster";
 import type { ClusterContents } from "../ipc/bindings/ClusterContents";
+import type { EditedFile } from "../ipc/bindings/EditedFile";
+import type { NginxCheck } from "../ipc/bindings/NginxCheck";
 import type { CredentialKind } from "../ipc/bindings/CredentialKind";
 import type { Environment } from "../ipc/bindings/Environment";
 import type { HostTrustView } from "../ipc/bindings/HostTrustView";
@@ -81,7 +83,7 @@ export interface Pane {
   replacedBy: string | null;
   /** The user has read that changed files don't last in a pod. */
   knowsPodFiles: boolean;
-  kind: "terminal" | "files";
+  kind: "terminal" | "files" | "edit";
   status: PaneStatus;
   attemptId: string | null;
   sessionId: string | null;
@@ -101,6 +103,28 @@ export interface Pane {
   hasConnected: boolean;
   /** The server's saved commands, while or after they are typed. */
   onConnect: OnConnectRun | null;
+}
+
+/** A file of a server that is open in a tab. */
+export interface Edit {
+  path: string;
+  /** Missing until it has been read. */
+  file: EditedFile | null;
+  /** The text on the server, as far as is known. */
+  base: string;
+  text: string;
+  mode: "edit" | "changes" | "versions";
+  /** What the user still has to agree to. */
+  asking: "save" | null;
+  /** What somebody else wrote since the file was opened. */
+  moved: { text: string; seen: string; hasWindowsLines: boolean } | null;
+  isBusy: boolean;
+  error: AppError | null;
+  /** Only root may read it. */
+  asRoot: boolean;
+  nginx: { state: "saved" | "checking" | "fine" | "wrong" | "reloading"; check: NginxCheck | null; error: AppError | null } | null;
+  /** The earlier version on screen. */
+  version: { at: number; text: string | null } | null;
 }
 
 export interface Tab {
@@ -240,6 +264,8 @@ export interface State {
   tabs: Tab[];
   activeTab: string | null;
   panes: Record<string, Pane>;
+  /** By pane. */
+  edits: Record<string, Edit>;
   /** Files sessions opened by the side panel, by server. */
   panelSessions: Record<string, { sessionId: string; home: string }>;
   dock: "files" | "snippets" | null;
@@ -330,6 +356,7 @@ const initial: State = {
   tabs: [],
   activeTab: null,
   panes: {},
+  edits: {},
   panelSessions: {},
   dock: null,
   followFolder: true,

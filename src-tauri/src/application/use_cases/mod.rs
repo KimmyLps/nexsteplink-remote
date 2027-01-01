@@ -3,6 +3,7 @@ pub mod catalog;
 pub mod configs;
 pub mod connections;
 pub mod credentials;
+pub mod edits;
 mod folders;
 pub mod imports;
 pub mod library;
