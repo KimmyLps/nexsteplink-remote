@@ -59,7 +59,8 @@ async fn runs_a_terminal_from_first_trust_to_exit_code() {
         .sessions
         .open_terminal(request(server, None), None, SIZE, screen.clone())
         .await
-        .unwrap();
+        .unwrap()
+        .session_id;
     app.state
         .sessions
         .write(id, b"stty size; echo $TERM\n".to_vec())
@@ -180,7 +181,7 @@ async fn tabs_share_one_connection_and_all_end_when_it_drops() {
             .open_terminal(request(server, None), None, SIZE, screen.clone()),
         app.state.sessions.open_files(request(server, None)),
     );
-    let (terminal, files) = (terminal.unwrap(), files.unwrap().session_id);
+    let (terminal, files) = (terminal.unwrap().session_id, files.unwrap().session_id);
     assert_eq!(app.state.library.history(None).await.unwrap().len(), 1);
     let mut kinds: Vec<_> = app
         .state
@@ -253,7 +254,8 @@ async fn a_flood_of_output_waits_for_the_screen_and_can_be_interrupted() {
         .sessions
         .open_terminal(request(server, None), None, SIZE, screen.clone())
         .await
-        .unwrap();
+        .unwrap()
+        .session_id;
     app.state
         .sessions
         .write(id, b"yes flooding\n".to_vec())
@@ -694,7 +696,8 @@ async fn finds_the_git_branch_of_a_terminals_folder() {
     let id = sessions
         .open_terminal(request(server, None), None, SIZE, screen.clone())
         .await
-        .unwrap();
+        .unwrap()
+        .session_id;
     let info = |folder: &str| sessions.folder_info(id, folder.to_owned());
     let found = info(inside.to_str().unwrap()).await.unwrap();
     assert_eq!(found.branch.as_deref(), Some("feature/cart"));

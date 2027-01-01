@@ -90,7 +90,7 @@ async fn commands_translate_arguments_results_and_errors() {
     let input = json!({
         "groupId": null, "name": "Web", "environment": "staging", "isPinned": false, "hostname": "example.com", "port": 22, "username": "kim",
         "authMethod": "password", "identityPath": null, "connectTimeout": 10, "keepaliveInterval": 30,
-        "terminalType": "xterm-256color", "notes": null, "tagIds": []
+        "terminalType": "xterm-256color", "keepsWork": false, "notes": null, "tagIds": []
     });
     let secret = json!({ "action": "set", "secret": "hunter2" });
     let saved = call("server_create", json!({ "input": input, "secret": secret })).unwrap();
