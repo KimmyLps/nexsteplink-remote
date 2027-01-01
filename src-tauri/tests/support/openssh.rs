@@ -49,8 +49,14 @@ fn spawn(dir: &Path, port: u16) -> Child {
         // Programs that a test puts there are found before the real ones. The home keeps the
         // account's own shell settings from changing that.
         format!(
-            "SetEnv=HOME={} PATH={}:{}",
+            "SetEnv=HOME={} {}PATH={}:{}",
             dir.display(),
+            // Without one, the old bash of macOS takes letters apart.
+            if cfg!(target_os = "macos") {
+                "LC_ALL=en_US.UTF-8 "
+            } else {
+                ""
+            },
             dir.join("bin").display(),
             std::env::var("PATH").unwrap()
         ),
