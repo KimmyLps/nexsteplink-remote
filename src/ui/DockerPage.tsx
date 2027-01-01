@@ -302,7 +302,7 @@ function Containers(props: {
                           <button className="cellb" aria-pressed={chosen === container.id} onClick={() => choose(container.id)}>
                             <i className={`led ${led}`} />
                             <span className="nmh">
-                              <span className="cut">{container.name}</span>
+                              <span className="full">{container.name}</span>
                               <span className="mono mut cut hst">{container.image}</span>
                             </span>
                           </button>
@@ -513,7 +513,7 @@ function ContainerPanel(props: { serverId: string; container: Container; view: D
     <aside className="insp dkin" aria-label={name}>
       <div className="row">
         <i className={`led ${led}`} />
-        <h2 className="grow cut" style={{ fontSize: 18 }} title={name}>{name}</h2>
+        <h2 className="grow full" style={{ fontSize: 18 }}>{name}</h2>
         <IconButton label={t("ปิด", "Close")} onClick={props.onClose}>
           <X size={16} />
         </IconButton>

@@ -283,7 +283,7 @@ function Contents({ rancher, place }: { rancher: RancherView; place: string | nu
                 <tr className="gr">
                   <th scope="row">
                     <div className="row">
-                      <b className="cut">{name}</b>
+                      <b className="full">{name}</b>
                       <MarkTape mark={environment} />
                     </div>
                   </th>
@@ -349,7 +349,7 @@ function WorkloadRow({ workload }: { workload: Workload }) {
           <button className="cellb" aria-pressed={isSelected} onClick={() => set({ selectedWorkload: isSelected ? null : id })}>
             <i className={`led ${led}`} />
             <span className="nmh">
-              <span className="cut">{workload.key.name}</span>
+              <span className="full">{workload.key.name}</span>
               <span className="mut cut hst">
                 {KINDS[workload.key.kind]}
                 {workload.owner && t(`, ดูแลโดย ${workload.owner}`, `, managed by ${workload.owner}`)}
@@ -485,14 +485,14 @@ function WorkloadPanel({ workload }: { workload: Workload }) {
       <div className="col" style={{ gap: 8, alignItems: "flex-start" }}>
         <div className="row" style={{ width: "100%" }}>
           <MarkTape mark={mark} />
-          <span className="mut grow cut" title={`${cluster} / ${key.namespace}`}>{key.namespace}</span>
+          <span className="mut grow full" title={`${cluster} / ${key.namespace}`}>{key.namespace}</span>
           <IconButton label={t("ปิด", "Close")} onClick={() => set({ selectedWorkload: null })}>
             <X size={16} />
           </IconButton>
         </div>
         <div className="row" style={{ maxWidth: "100%" }}>
           <i className={`led ${led}`} />
-          <h2 className="cut" style={{ fontSize: 18 }} title={key.name}>{key.name}</h2>
+          <h2 className="full" style={{ fontSize: 18 }}>{key.name}</h2>
         </div>
         <p className={color} style={{ overflowWrap: "anywhere" }}>{full}</p>
       </div>
@@ -550,7 +550,7 @@ function WorkloadPanel({ workload }: { workload: Workload }) {
             {detail.pods.map((pod) => (
               <div key={pod.name} className="kv" style={{ fontSize: 12.5 }} title={pod.message ?? undefined}>
                 <i className={`led ${pod.isReady ? "ready" : pod.status === "Running" || pod.status === "Pending" || pod.status === "ContainerCreating" ? "busy" : "fail"}`} />
-                <span className="mono cut grow" title={pod.name}>{pod.name}</span>
+                <span className="mono full grow">{pod.name}</span>
                 <span className="mut" style={{ whiteSpace: "nowrap" }}>{podText(pod, containers[0]?.name)}</span>
               </div>
             ))}

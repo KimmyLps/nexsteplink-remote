@@ -1,11 +1,12 @@
 // Adds services, files, containers or pods to the log page, from several servers at once.
 import { Check } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import type { LogPlace } from "../ipc/bindings/LogPlace";
+import { groupOf, groupWorkloads } from "../lib/workloads";
 import { keyText } from "../lib/images";
 import { placeKey } from "../lib/logs";
 import { showPlaces } from "../state/logs";
-import { markOf, useClusters, usePlaces } from "../state/rancher";
+import { clusterName, markOf, useClusters, usePlaces } from "../state/rancher";
 import { readyPlaces } from "../state/release";
 import { useStore, useText } from "../state/store";
 import { CloseButton, closeOverlays, Modal, Segments, Tape } from "./parts";
@@ -17,6 +18,14 @@ const IDEAS: Partial<Record<Kind, string[]>> = {
   service: ["nginx", "postgresql", "ssh", "docker", "cron"],
   file: ["/var/log/nginx/error.log", "/var/log/nginx/access.log", "/var/log/syslog"],
 };
+
+interface Choice {
+  id: string;
+  name: string;
+  tape?: ReactNode;
+  /** What the filter looks in. */
+  words: string;
+}
 
 const isName = (name: string) => /^[A-Za-z0-9_][\w.\-@:\\]*$/.test(name);
 const isPath = (path: string) => /^(~\/|\/)./.test(path) && !path.endsWith("/");
@@ -34,10 +43,13 @@ export function LogSourcesDialog() {
   useClusters();
   usePlaces(isPods ? readyPlaces(state) : []);
   const workloads = Object.values(clusterContents).flatMap(({ workloads }) => workloads);
-  const all = isPods
-    ? workloads.map(({ key }) => ({ id: keyText(key), name: `${key.namespace} / ${key.name}`, tape: <MarkTape mark={markOf(state, key)} /> }))
-    : servers.map((server) => ({ id: server.id, name: server.name, tape: <Tape environment={server.environment} short /> }));
-  const shown = all.filter(({ id, name }) => chosen.includes(id) || name.toLowerCase().includes(filter.trim().toLowerCase()));
+  const all: Choice[] = isPods
+    ? workloads.map(({ key }) => ({ id: keyText(key), name: key.name, words: `${key.namespace} / ${key.name}` }))
+    : servers.map(({ id, name, environment }) => ({ id, name, words: name, tape: <Tape environment={environment} short /> }));
+  const shown = all.filter(({ id, words }) => chosen.includes(id) || words.toLowerCase().includes(filter.trim().toLowerCase()));
+  const shownIds = new Set(shown.map(({ id }) => id));
+  const groups = groupWorkloads(workloads.filter(({ key }) => shownIds.has(keyText(key))));
+  const hasClusters = new Set(workloads.map(({ key }) => `${key.rancherId}/${key.cluster}`)).size > 1;
   const picked = all.filter(({ id }) => chosen.includes(id));
   const change = (next: Kind) => {
     if ((next === "pods") !== isPods) setChosen([]);
@@ -63,6 +75,26 @@ export function LogSourcesDialog() {
     if (have.length + fresh.length > 20) return setError(t("ดูพร้อมกันได้ไม่เกิน 20 แหล่ง", "At most 20 sources at once"));
     closeOverlays();
     showPlaces([...logs.places, ...fresh]);
+  };
+  const choice = ({ id, name, tape }: Pick<Choice, "id" | "name" | "tape">) => {
+    const isOn = chosen.includes(id);
+    return (
+      <button
+        type="button"
+        key={id}
+        className="it"
+        role="checkbox"
+        aria-checked={isOn}
+        onClick={() => {
+          setError("");
+          setChosen(isOn ? chosen.filter((one) => one !== id) : [...chosen, id]);
+        }}
+      >
+        <span className={`cb ${isOn ? "on" : ""}`}>{isOn && <Check size={13} strokeWidth={3} />}</span>
+        <span className="grow full">{name}</span>
+        {tape}
+      </button>
+    );
   };
   const title = t("เพิ่มแหล่ง log", "Add log sources");
   const count = picked.length;
@@ -133,28 +165,28 @@ export function LogSourcesDialog() {
                 : t("เพิ่มเซิร์ฟเวอร์ก่อน", "Add a server first")}
             </p>
           )}
-          <div className="ldl">
-            {shown.map(({ id, name, tape }) => {
-              const isOn = chosen.includes(id);
-              return (
-                <button
-                  type="button"
-                  key={id}
-                  className="it"
-                  role="checkbox"
-                  aria-checked={isOn}
-                  onClick={() => {
-                    setError("");
-                    setChosen(isOn ? chosen.filter((one) => one !== id) : [...chosen, id]);
-                  }}
-                >
-                  <span className={`cb ${isOn ? "on" : ""}`}>{isOn && <Check size={13} strokeWidth={3} />}</span>
-                  <span className="grow cut">{name}</span>
-                  {tape}
-                </button>
-              );
-            })}
-          </div>
+          {isPods ? (
+            <div className="ldg">
+              {groups.map((keys) => {
+                const [first] = keys;
+                const cluster = hasClusters ? `${clusterName(state, first.rancherId, first.cluster)} / ` : "";
+                return (
+                  <div key={groupOf(first)} role="group" aria-label={cluster + first.namespace}>
+                    <div className="row ldh">
+                      <span className="full">
+                        {cluster && <span className="mut">{cluster}</span>}
+                        <b>{first.namespace}</b>
+                      </span>
+                      <MarkTape mark={markOf(state, first)} />
+                    </div>
+                    <div className="ldl">{keys.map((key) => choice({ id: keyText(key), name: key.name }))}</div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="ldl ldg">{shown.map(choice)}</div>
+          )}
         </div>
         {error && (
           <p className="err" role="alert">

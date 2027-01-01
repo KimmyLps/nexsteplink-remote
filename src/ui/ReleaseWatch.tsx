@@ -50,7 +50,7 @@ function PodLine({ pod, watch }: { pod: WatchedPod; watch: Watch }) {
   if (times) text = t(`เริ่มใหม่ ${times}`, times === 1 ? "1 restart" : `${times} restarts`);
   return (
     <>
-      <span className="mono cut" title={pod.name}>{pod.name}</span>
+      <span className="mono full">{pod.name}</span>
       <span className="wtl" role="img" aria-label={text} style={{ gridTemplateColumns: `repeat(${WATCH_CELLS}, minmax(0, 1fr))` }}>
         {watchCells(pod, watch).map((cell, index) => (
           <i key={index} className={cell} />
