@@ -22,13 +22,14 @@ use crate::{
 };
 use serde::{Deserialize, de::DeserializeOwned};
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::{sync::watch, time::Instant};
 use tokio_util::sync::CancellationToken;
 use ts_rs::TS;
+use zeroize::Zeroizing;
 
 const MAX_LOG_LINES: u32 = 2000;
 /// Rancher may be restarting, or the computer may have changed networks.
@@ -625,6 +626,32 @@ impl RancherService {
             PodShellAnswer::Open(shell) => Ok(shell),
             PodShellAnswer::Refused(answer) => Err(shell_refusal(&answer)),
         }
+    }
+
+    /// The workload as Kubernetes has it.
+    pub(super) async fn workload_json(&self, key: &WorkloadKey) -> AppResult<Vec<u8>> {
+        let access = self.access(key.rancher_id).await?;
+        self.ask(&access, &workload_path(key)).await
+    }
+
+    /// What a ConfigMap or Secret in the workload's namespace holds.
+    pub(super) async fn stored_values(
+        &self,
+        key: &WorkloadKey,
+        kind: &str,
+        name: &str,
+    ) -> AppResult<BTreeMap<String, Zeroizing<String>>> {
+        if !is_resource_name(name) {
+            return Err(AppError::not_found("ConfigMap or Secret"));
+        }
+        let access = self.access(key.rancher_id).await?;
+        let path = format!(
+            "{}/api/v1/namespaces/{}/{kind}/{name}",
+            kubernetes(key),
+            key.namespace
+        );
+        let body = Zeroizing::new(self.ask(&access, &path).await?);
+        Ok(read::<StoredObject>(&body)?.values(kind == "secrets"))
     }
 
     /// Lines of the last seconds, the newest where there are too many.

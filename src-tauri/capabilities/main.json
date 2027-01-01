@@ -150,6 +150,8 @@
     "allow-workload-detail",
     "allow-workload-log",
     "allow-workload-change",
+    "allow-config-compare",
+    "allow-config-keep",
     "allow-rollout-list",
     "allow-rollout-dismiss",
     "allow-history-list",

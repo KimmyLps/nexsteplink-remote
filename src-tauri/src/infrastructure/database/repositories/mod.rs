@@ -1,6 +1,7 @@
 mod activity;
 mod automation;
 mod belongings;
+mod configs;
 mod host_trust;
 mod library;
 mod logs;
@@ -12,6 +13,7 @@ mod servers;
 pub use activity::{SqliteHistory, SqliteTransfers};
 pub use automation::{SqliteOnConnect, SqliteSyncPairs, SqliteTunnels};
 pub use belongings::SqliteBelongings;
+pub use configs::SqliteConfigs;
 pub use host_trust::SqliteHostTrust;
 pub use library::{SqliteSettings, SqliteSnippets, SqliteWorkspace};
 pub use logs::SqliteLogSets;

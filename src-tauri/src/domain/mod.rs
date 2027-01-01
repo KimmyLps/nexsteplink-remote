@@ -1,6 +1,7 @@
 //! Entities, value objects and policies. No dependency on Tauri, SQLite, SSH or React.
 
 pub mod backup;
+pub mod config;
 pub mod connection;
 pub mod containers;
 pub mod folder;

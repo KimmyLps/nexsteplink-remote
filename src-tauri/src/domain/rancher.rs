@@ -2,9 +2,11 @@
 
 use super::{ids::RancherId, image::ImageRef, server::Environment, text_enum};
 use crate::error::{AppError, AppResult};
+use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::{BTreeMap, HashMap};
 use ts_rs::TS;
+use zeroize::Zeroizing;
 
 const REVISION: &str = "deployment.kubernetes.io/revision";
 const PROJECT: &str = "field.cattle.io/projectId";
@@ -393,7 +395,7 @@ pub struct Owner {
     pub name: String,
 }
 
-fn or_default<'de, D: serde::Deserializer<'de>, T: Default + Deserialize<'de>>(
+pub(super) fn or_default<'de, D: serde::Deserializer<'de>, T: Default + Deserialize<'de>>(
     source: D,
 ) -> Result<T, D::Error> {
     Ok(Option::deserialize(source)?.unwrap_or_default())
@@ -492,6 +494,37 @@ impl From<ProjectObject> for Project {
 #[serde(default, rename_all = "camelCase")]
 pub struct TokenObject {
     pub expires_at: String,
+}
+
+/// A ConfigMap or a Secret.
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct StoredObject {
+    #[serde(deserialize_with = "or_default")]
+    data: BTreeMap<String, Zeroizing<String>>,
+    #[serde(deserialize_with = "or_default")]
+    binary_data: BTreeMap<String, Zeroizing<String>>,
+}
+
+impl StoredObject {
+    /// Kubernetes sends what a Secret holds as Base64.
+    pub fn values(self, is_secret: bool) -> BTreeMap<String, Zeroizing<String>> {
+        let decode = |value: Zeroizing<String>| {
+            let bytes = BASE64.decode(value.as_bytes()).ok().map(Zeroizing::new);
+            let text = bytes.and_then(|bytes| {
+                let text = std::str::from_utf8(&bytes).ok()?;
+                Some(Zeroizing::new(text.to_owned()))
+            });
+            // What isn't text can still be compared as it is.
+            text.unwrap_or(value)
+        };
+        let mut all = self.binary_data;
+        all.extend(self.data.into_iter().map(|(key, value)| {
+            let value = if is_secret { decode(value) } else { value };
+            (key, value)
+        }));
+        all
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]

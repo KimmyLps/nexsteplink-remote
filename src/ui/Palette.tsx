@@ -12,6 +12,7 @@ import { insertCommand } from "../state/commands";
 import { showPlaces } from "../state/logs";
 import { openMonitor } from "../state/monitor";
 import { showWorkload } from "../state/rancher";
+import { canCompare, openConfig } from "../state/config";
 import { openRelease } from "../state/release";
 import { openBeside, openServer, showTab } from "../state/sessions";
 import { focusedPane, get, searchText, serverOf, set, useStore, useText, type State } from "../state/store";
@@ -143,6 +144,12 @@ function useItems(query: string, light: boolean): Item[] {
         ];
       }),
     ),
+    ...state.releaseApps.filter(canCompare).map((app): (typeof actions)[number] => [
+      `config ${app.id}`,
+      t(`เทียบ config ของ ${app.name}`, `Compare config of ${app.name}`),
+      "config env configmap secret compare เทียบ",
+      () => openConfig(app, app.tracks.at(-1)!.id),
+    ]),
     ...Object.values(state.clusterContents)
       .flatMap(({ workloads }) => workloads)
       .filter(({ canChange }) => canChange)

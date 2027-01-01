@@ -11,6 +11,7 @@ use crate::{
         use_cases::{
             backup::BackupService,
             catalog::CatalogService,
+            configs::ConfigService,
             connections::ConnectionService,
             credentials::CredentialService,
             imports::ImportService,
@@ -58,6 +59,7 @@ pub struct AppState {
     pub sync: Arc<SyncService>,
     pub rancher: Arc<RancherService>,
     pub releases: Arc<ReleaseService>,
+    pub configs: ConfigService,
     pub rounds: Arc<RoundService>,
     pub logs: Arc<LogService>,
     pub notify: Arc<NotifyService>,
@@ -152,6 +154,10 @@ impl AppState {
                 minute: config.watch_minute,
             },
         );
+        let configs = ConfigService {
+            rancher: rancher.clone(),
+            repository: Arc::new(SqliteConfigs(pool.clone())),
+        };
         let rounds = RoundService::new(releases.clone(), events.clone(), lifecycle.clone());
         let logs = LogService::new(
             Arc::new(SqliteLogSets(pool.clone())),
@@ -201,6 +207,7 @@ impl AppState {
             sync,
             rancher,
             releases,
+            configs,
             rounds,
             logs,
             notify,

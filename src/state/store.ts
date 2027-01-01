@@ -49,6 +49,7 @@ export type Screen =
   | "tunnels"
   | "sync"
   | "release"
+  | "config"
   | "rancher"
   | "credentials"
   | "settings"
@@ -209,6 +210,8 @@ export interface State {
   releaseHistory: Record<string, Release[]>;
   /** The environment on the release page. */
   releaseTrack: string | null;
+  /** Which two places the config page compares, by `placeId`. */
+  configView: { appId: string; trackId: string; left: string; right: string; isRun: boolean } | null;
   /** Kept here so that going to another page doesn't lose it. */
   releaseDraft: ReleaseDraft | null;
   /** A setup from a file, before anything of it is saved. */
@@ -305,6 +308,7 @@ const initial: State = {
   releaseRuns: {},
   releaseHistory: {},
   releaseTrack: null,
+  configView: null,
   releaseDraft: null,
   releaseReview: null,
   logs: NO_LOGS,

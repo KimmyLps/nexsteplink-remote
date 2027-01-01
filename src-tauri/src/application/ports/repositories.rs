@@ -1,5 +1,6 @@
 use crate::{
     domain::{
+        config::KeptConfig,
         history::{Activity, HistoryEntry, HistoryStatus},
         host_trust::HostTrustRecord,
         ids::*,
@@ -171,6 +172,14 @@ pub trait ReleaseRepository: Send + Sync {
     /// Newest first.
     async fn releases(&self, id: TrackId, limit: u32) -> AppResult<Vec<Release>>;
     async fn save_release(&self, release: &Release) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait ConfigRepository: Send + Sync {
+    async fn kept(&self, app: ReleaseAppId) -> AppResult<Vec<KeptConfig>>;
+    /// Takes the place of an earlier mark for the same row.
+    async fn keep(&self, app: ReleaseAppId, kept: &KeptConfig) -> AppResult<()>;
+    async fn forget(&self, app: ReleaseAppId, place: &str, row: &str) -> AppResult<()>;
 }
 
 #[async_trait]

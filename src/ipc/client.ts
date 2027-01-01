@@ -7,6 +7,8 @@ import type { AppEvent } from "./bindings/AppEvent";
 import type { AppSettings } from "./bindings/AppSettings";
 import type { BackPlan } from "./bindings/BackPlan";
 import type { BackTo } from "./bindings/BackTo";
+import type { ConfigComparison } from "./bindings/ConfigComparison";
+import type { DeployTarget } from "./bindings/DeployTarget";
 import type { Note } from "./bindings/Note";
 import type { NoteInput } from "./bindings/NoteInput";
 import type { Notices } from "./bindings/Notices";
@@ -263,6 +265,12 @@ export const ipc = {
   listReleaseLogins: () => invoke<SavedLoginView[]>("release_logins"),
   forgetReleaseLogin: (id: string) => invoke<void>("release_login_forget", { id }),
   closeRelease: (trackId: string) => invoke<void>("release_close", { trackId }),
+  /** Secrets stay in Rust: only whether they are there and the same comes back. */
+  compareConfig: (appId: string, left: DeployTarget, right: DeployTarget) =>
+    invoke<ConfigComparison>("config_compare", { appId, left, right }),
+  /** Remembers that a difference is fine until its mark changes. Without a mark, forgets it. */
+  keepConfig: (appId: string, left: DeployTarget, right: DeployTarget, row: string, mark: string | null) =>
+    invoke<void>("config_keep", { appId, left, right, row, mark }),
   releaseRuns: () => invoke<ReleaseRun[]>("release_runs"),
   releaseOutput: (runId: string, step: number, from: number) =>
     invoke<OutputPiece>("release_output", { runId, step, from }),
