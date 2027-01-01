@@ -26,6 +26,7 @@ use tokio_tungstenite::{
 
 pub const TOKEN: &str = "token-abcde:not-a-real-secret";
 
+#[allow(dead_code)]
 pub enum ShellTrouble {
     /// Refused before there is a connection.
     Answer(u16, &'static str),
