@@ -25,6 +25,7 @@ import {
 } from "../state/rancher";
 import { ask, set, tr, useStore, useText, type State, type WorkloadDialog } from "../state/store";
 import { Empty, IconButton } from "./parts";
+import { openPodShell } from "../state/pods";
 import { MarkTape, RolloutPods, rolloutProblem } from "./Rollout";
 
 const KINDS: Record<WorkloadKind, string> = { deployment: "Deployment", statefulSet: "StatefulSet", daemonSet: "DaemonSet" };
@@ -552,6 +553,14 @@ function WorkloadPanel({ workload }: { workload: Workload }) {
                 <i className={`led ${pod.isReady ? "ready" : pod.status === "Running" || pod.status === "Pending" || pod.status === "ContainerCreating" ? "busy" : "fail"}`} />
                 <span className="mono full grow">{pod.name}</span>
                 <span className="mut" style={{ whiteSpace: "nowrap" }}>{podText(pod, containers[0]?.name)}</span>
+                <button
+                  className="btn"
+                  style={{ height: 28, padding: "0 10px" }}
+                  aria-label={t(`เปิด shell ใน ${pod.name}`, `Open a shell in ${pod.name}`)}
+                  onClick={() => openPodShell(key, pod)}
+                >
+                  Shell
+                </button>
               </div>
             ))}
             {!detail.pods.length && <p className="mut">{t("ไม่มี pod", "No pods")}</p>}

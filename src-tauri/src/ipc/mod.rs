@@ -53,6 +53,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         connection::host_key_delete,
         terminal::terminal_open,
         terminal::local_terminal_open,
+        terminal::pod_terminal_open,
         terminal::terminal_write,
         terminal::terminal_ack,
         terminal::terminal_resize,

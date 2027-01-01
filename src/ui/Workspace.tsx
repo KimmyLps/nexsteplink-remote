@@ -2,7 +2,8 @@ import { Activity, Box, CodeXml, Columns2, FolderOpen, Power, RadioTower, X } fr
 import { useEffect, useRef, type CSSProperties } from "react";
 import { ENVIRONMENTS } from "../lib/format";
 import { passedNames } from "../lib/jumps";
-import { closePane, connect, disconnect, focusPane, openBeside, serverName } from "../state/sessions";
+import { closePane, connect, disconnect, focusPane, openBeside, paneName } from "../state/sessions";
+import { paneMark } from "../state/pods";
 import { openMonitor } from "../state/monitor";
 import { activeTab, environmentOf, say, set, useStore, useText, type Pane } from "../state/store";
 import { themeVariables } from "../terminal/looks";
@@ -13,6 +14,7 @@ import { FilesPanel } from "./FilesPanel";
 import { FilesView } from "./FilesView";
 import { MonitorStrip } from "./MonitorStrip";
 import { IconButton, Led, useServer } from "./parts";
+import { PodEndedBar, PodFilesNote, PodPanel, podPlaceText } from "./PodPane";
 import { SnippetPanel } from "./SnippetsPage";
 
 export function Workspace() {
@@ -83,8 +85,9 @@ export function Workspace() {
 function PaneFrame({ pane, focused, last }: { pane: Pane; focused: boolean; last: boolean }) {
   const t = useText();
   const server = useServer(pane.serverId);
-  const environment = useStore((state) => environmentOf(state, pane.serverId));
-  const { tape, name } = ENVIRONMENTS[environment];
+  const environment = useStore((state) => (pane.pod ? paneMark(state, pane) : environmentOf(state, pane.serverId)));
+  const { tape, name } = environment ? ENVIRONMENTS[environment] : { tape: "none", name: t("ยังไม่ระบุ", "Not marked") };
+  const title = paneName(pane);
   const passed = useStore((state) => passedNames(state.servers, pane.serverId));
   const isTerminal = pane.kind === "terminal";
   // A terminal that has run once keeps showing its text; anything it needs is asked on top.
@@ -92,20 +95,21 @@ function PaneFrame({ pane, focused, last }: { pane: Pane; focused: boolean; last
   return (
     <section
       className={`pane ${tape} ${focused ? "foc" : ""} ${last ? "wide" : ""}`}
-      aria-label={serverName(pane.serverId)}
+      aria-label={title}
       onPointerDown={() => focusPane(pane.id)}
     >
       <div className="ph">
         <div className="nm">
           <Led status={pane.status} />
-          {serverName(pane.serverId)}
+          {title}
           <span style={{ fontWeight: 500 }}>{name}</span>
         </div>
         <span className="mut grow cut">
-          {server ? `${server.username}@${server.hostname}` : t("shell ของเครื่องคุณ", "your own shell")}
+          {pane.pod && podPlaceText(pane.pod)}
+          {!pane.pod && (server ? `${server.username}@${server.hostname}` : t("shell ของเครื่องคุณ", "your own shell"))}
           {passed && t(` ผ่าน ${passed}`, ` through ${passed}`)}
         </span>
-        {pane.status === "ready" && server && (
+        {pane.status === "ready" && (server || pane.pod) && (
           <IconButton label={t("ตัดการเชื่อมต่อ", "Disconnect")} onClick={() => disconnect(pane.id)}>
             <Power size={15} />
           </IconButton>
@@ -115,7 +119,7 @@ function PaneFrame({ pane, focused, last }: { pane: Pane; focused: boolean; last
             label={t("แบ่งจอ", "Split")}
             onClick={() => {
               focusPane(pane.id);
-              openBeside(pane.serverId);
+              openBeside(pane.serverId, pane.pod);
             }}
           >
             <Columns2 size={15} />
@@ -128,8 +132,9 @@ function PaneFrame({ pane, focused, last }: { pane: Pane; focused: boolean; last
       {isTerminal && <TerminalScreen paneId={pane.id} hidden={!showsTerminal} focused={focused && pane.status === "ready"} />}
       {isTerminal && pane.status === "ready" && <OnConnectStrip pane={pane} />}
       {isTerminal && server && pane.status === "ready" && <MonitorStrip server={server.id} paneId={pane.id} />}
-      {!showsTerminal && <ConnectPanel pane={pane} />}
-      {pane.status === "closed" && isTerminal && <EndedBar pane={pane} />}
+      {pane.pod && pane.status === "ready" && !pane.knowsPodFiles && <PodFilesNote paneId={pane.id} />}
+      {!showsTerminal && (pane.pod ? <PodPanel pane={pane} target={pane.pod} /> : <ConnectPanel pane={pane} />)}
+      {pane.status === "closed" && isTerminal && (pane.pod ? <PodEndedBar pane={pane} target={pane.pod} /> : <EndedBar pane={pane} />)}
     </section>
   );
 }

@@ -54,6 +54,11 @@ pub enum ErrorCode {
     /// The workload runs something else than the user was shown.
     RancherChanged,
     RancherFailed,
+    /// The image holds no shell.
+    PodShellMissing,
+    PodNotRunning,
+    /// The pod was deleted or replaced.
+    PodGone,
     /// Files in the code folder have changes nobody committed.
     ReleaseDirty,
     ReleaseCommandFailed,

@@ -4,6 +4,7 @@ use super::{
     connections::{ConnectionService, ManagedConnection, OpenRequest, lock},
     folders,
     monitoring::MonitorAccess,
+    rancher::{PodTarget, RancherService},
 };
 use crate::{
     application::{config::CoreConfig, lifecycle::Lifecycle, ports::*},
@@ -74,7 +75,7 @@ enum Body {
     Shell {
         writer: Arc<dyn ShellWriter>,
         flow: Arc<Flow>,
-        /// Missing for this computer's own shell.
+        /// Missing for this computer's own shell and for one in a pod.
         transport: Option<Arc<dyn SshTransport>>,
     },
     Files(FileAccess),
@@ -159,6 +160,20 @@ impl SessionService {
         self.check_capacity()?;
         let shell = self.local_shell.open(size, reports).await?;
         self.start_shell(SessionKind::LocalTerminal, None, shell, sink, None)
+    }
+
+    /// A terminal in a container, which goes through Rancher instead of SSH.
+    pub async fn open_pod_terminal(
+        self: &Arc<Self>,
+        rancher: &RancherService,
+        target: PodTarget,
+        size: TerminalSize,
+        sink: Arc<dyn TerminalSink>,
+    ) -> AppResult<SessionId> {
+        self.lifecycle.ensure_running()?;
+        self.check_capacity()?;
+        let shell = rancher.open_shell(target, size).await?;
+        self.start_shell(SessionKind::Pod, None, shell, sink, None)
     }
 
     fn start_shell(
@@ -328,12 +343,16 @@ impl SessionService {
 
     /// Describes the folder shown in a terminal's prompt, or reported by its shell.
     pub async fn folder_info(&self, id: SessionId, folder: String) -> AppResult<FolderInfo> {
-        match &self.session(id)?.body {
+        let session = self.session(id)?;
+        match &session.body {
             Body::Shell {
                 transport: Some(transport),
                 ..
             } => folders::remote(transport.as_ref(), &folder).await,
-            Body::Shell { .. } => folders::local(folder).await,
+            // A folder in a pod has nothing to do with one of the same name on this computer.
+            Body::Shell { .. } if session.view.kind == SessionKind::LocalTerminal => {
+                folders::local(folder).await
+            }
             _ => Err(AppError::not_found("terminal")),
         }
     }

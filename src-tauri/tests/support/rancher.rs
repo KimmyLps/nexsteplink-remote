@@ -1,5 +1,6 @@
 //! A small Rancher: one cluster, with Deployments that take a new image at once.
 
+use futures_util::{SinkExt, StreamExt};
 use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
 use serde_json::{Value, json};
 use std::{
@@ -18,8 +19,19 @@ use tokio_rustls::{
         pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer},
     },
 };
+use tokio_tungstenite::{
+    WebSocketStream,
+    tungstenite::{Message, handshake::derive_accept_key, protocol::Role},
+};
 
 pub const TOKEN: &str = "token-abcde:not-a-real-secret";
+
+pub enum ShellTrouble {
+    /// Refused before there is a connection.
+    Answer(u16, &'static str),
+    /// Said over the connection, where Kubernetes reports what the container did.
+    Status(&'static str),
+}
 
 #[derive(Default)]
 pub struct World {
@@ -34,6 +46,12 @@ pub struct World {
     pub is_read_only: bool,
     /// What every pod has written.
     pub log: String,
+    /// What opening a shell meets instead of one.
+    pub shell_trouble: Option<ShellTrouble>,
+    /// The size each shell was given last, as Kubernetes receives it.
+    pub shell_size: String,
+    /// Every path a shell was asked for with.
+    pub shell_paths: Vec<String>,
 }
 
 pub struct FakeRancher {
@@ -112,7 +130,7 @@ async fn answer(stream: impl AsyncRead + AsyncWrite + Unpin, world: &Mutex<World
     if stream.read_line(&mut first).await.unwrap_or(0) == 0 {
         return;
     }
-    let (mut length, mut is_known) = (0, false);
+    let (mut length, mut is_known, mut key) = (0, false, None);
     loop {
         let mut line = String::new();
         stream.read_line(&mut line).await.unwrap();
@@ -122,6 +140,7 @@ async fn answer(stream: impl AsyncRead + AsyncWrite + Unpin, world: &Mutex<World
         match name.to_ascii_lowercase().as_str() {
             "content-length" => length = value.parse().unwrap(),
             "authorization" => is_known = value == format!("Bearer {TOKEN}"),
+            "sec-websocket-key" => key = Some(value.to_owned()),
             _ => {}
         }
     }
@@ -129,6 +148,10 @@ async fn answer(stream: impl AsyncRead + AsyncWrite + Unpin, world: &Mutex<World
     stream.read_exact(&mut body).await.unwrap();
     let mut words = first.split(' ');
     let (method, path) = (words.next().unwrap(), words.next().unwrap());
+    if let Some(key) = key.filter(|_| is_known) {
+        let path = path.to_owned();
+        return shell(stream, world, &key, path).await;
+    }
     let (status, json) = {
         let mut world = world.lock().unwrap();
         if is_known {
@@ -138,6 +161,10 @@ async fn answer(stream: impl AsyncRead + AsyncWrite + Unpin, world: &Mutex<World
             (401, json!({ "message": "must authenticate" }))
         }
     };
+    send(stream, status, json).await;
+}
+
+async fn send(mut stream: impl AsyncWrite + Unpin, status: u16, json: Value) {
     let text = match json {
         Value::String(text) => text,
         json => json.to_string(),
@@ -149,6 +176,77 @@ async fn answer(stream: impl AsyncRead + AsyncWrite + Unpin, world: &Mutex<World
     );
     stream.write_all(answer.as_bytes()).await.unwrap();
     let _ = stream.shutdown().await;
+}
+
+/// A shell that repeats what it is told. `exit N` ends it.
+async fn shell(
+    mut stream: impl AsyncRead + AsyncWrite + Unpin,
+    world: &Mutex<World>,
+    key: &str,
+    path: String,
+) {
+    let trouble = {
+        let mut world = world.lock().unwrap();
+        world.shell_paths.push(path);
+        world.shell_trouble.take()
+    };
+    let status = match trouble {
+        Some(ShellTrouble::Answer(status, said)) => {
+            return send(stream, status, json!({ "message": said })).await;
+        }
+        Some(ShellTrouble::Status(said)) => Some(said),
+        None => None,
+    };
+    let answer = format!(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Accept: {}\r\nSec-WebSocket-Protocol: v4.channel.k8s.io\r\n\r\n",
+        derive_accept_key(key.as_bytes())
+    );
+    stream.write_all(answer.as_bytes()).await.unwrap();
+    stream.flush().await.unwrap();
+    let mut socket = WebSocketStream::from_raw_socket(stream, Role::Server, None).await;
+    let message = |channel: u8, data: &[u8]| {
+        let mut all = vec![channel];
+        all.extend_from_slice(data);
+        Message::Binary(all.into())
+    };
+    for channel in 1..=3 {
+        socket.send(message(channel, b"")).await.unwrap();
+    }
+    if let Some(said) = status {
+        let status = json!({ "status": "Failure", "reason": "InternalError", "message": said });
+        let _ = socket.send(message(3, status.to_string().as_bytes())).await;
+        let _ = socket.close(None).await;
+        return;
+    }
+    socket.send(message(1, b"/app $ ")).await.unwrap();
+    while let Some(Ok(received)) = socket.next().await {
+        let Message::Binary(data) = received else {
+            continue;
+        };
+        let text = String::from_utf8_lossy(&data[1..]).into_owned();
+        if data[0] == 4 {
+            world.lock().unwrap().shell_size = text;
+            continue;
+        }
+        if let Some(code) = text.strip_prefix("exit ") {
+            let status = json!({
+                "status": "Failure",
+                "reason": "NonZeroExitCode",
+                "details": { "causes": [{ "reason": "ExitCode", "message": code.trim() }] },
+            });
+            let _ = socket.send(message(3, status.to_string().as_bytes())).await;
+            let _ = socket.close(None).await;
+            return;
+        }
+        if socket
+            .send(message(1, format!("heard {text}").as_bytes()))
+            .await
+            .is_err()
+        {
+            return;
+        }
+    }
 }
 
 impl World {

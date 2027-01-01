@@ -1,7 +1,8 @@
 // Sending saved and broadcast commands. Anything that reaches Production asks first.
 import { ENVIRONMENTS } from "../lib/format";
 import { openTerminals } from "../terminal/open";
-import { serverName, showTab, snippetTarget } from "./sessions";
+import { paneMark } from "./pods";
+import { paneName, showTab, snippetTarget } from "./sessions";
 import { ask, get, say, serverOf, tr, type Pane } from "./store";
 
 function readyTarget(): Pane | undefined {
@@ -45,11 +46,15 @@ export function runCommand(command: string): void {
     show(pane);
     openTerminals()?.run(pane.id, command);
   };
-  if (serverOf(get(), pane.serverId)?.environment !== "production") return run();
-  const name = serverName(pane.serverId);
+  const mark = pane.pod ? paneMark(get(), pane) : serverOf(get(), pane.serverId)?.environment;
+  // A pod in a namespace nobody has marked may well be Production.
+  if (mark !== "production" && mark !== null) return run();
+  const name = paneName(pane);
   const production = ENVIRONMENTS.production.name;
+  let title = tr(`รันบน ${name} ซึ่งเป็น ${production}`, `Run on ${name}, which is ${production}`);
+  if (mark === null) title = tr(`รันบน ${name} ซึ่งยังไม่ระบุ environment`, `Run on ${name}, whose environment is not marked`);
   ask({
-    title: tr(`รันบน ${name} ซึ่งเป็น ${production}`, `Run on ${name}, a ${production} server`),
+    title,
     detail: tr("คำสั่งนี้จะทำงานทันที", "This command runs immediately."),
     command,
     confirm: tr(`รันบน ${name}`, `Run on ${name}`),

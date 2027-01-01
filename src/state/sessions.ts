@@ -1,6 +1,7 @@
 // Opening, closing and following sessions. Rust owns them; this mirrors what it reports.
 import type { AppEvent } from "../ipc/bindings/AppEvent";
 import type { ConnectionState } from "../ipc/bindings/ConnectionState";
+import type { PodTarget } from "../ipc/bindings/PodTarget";
 import type { SessionCloseReason } from "../ipc/bindings/SessionCloseReason";
 import { asAppError, ipc } from "../ipc/client";
 import { loadTerminals, openTerminals } from "../terminal/open";
@@ -9,6 +10,7 @@ import { loadActivity, refreshCatalog } from "./data";
 import { attempt } from "./errors";
 import { noteOpened, noteUnsent, serverDropped } from "./notify";
 import { monitorSessionClosed } from "./monitor";
+import { findReplacement } from "./pods";
 import { loadRollouts, rolloutUpdated } from "./rancher";
 import { refreshLogs } from "./logs";
 import { loadReleaseRuns, releaseUpdated } from "./release";
@@ -34,10 +36,13 @@ export function newId(): string {
   return hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
 }
 
-export function newPane(serverId: string | null, kind: Pane["kind"], folder: string | null = null): Pane {
+export function newPane(serverId: string | null, kind: Pane["kind"], folder: string | null = null, pod: PodTarget | null = null): Pane {
   return {
     id: newId(),
     serverId,
+    pod,
+    replacedBy: null,
+    knowsPodFiles: false,
     kind,
     status: "idle",
     attemptId: null,
@@ -101,6 +106,7 @@ export async function connect(paneId: string, secret: string | null = null, reme
     prompt: null,
     exitCode: null,
     onConnect: null,
+    replacedBy: null,
   });
   const pane = get().panes[paneId];
   if (!pane) return;
@@ -108,7 +114,9 @@ export async function connect(paneId: string, secret: string | null = null, reme
   let home: string | null = null;
   try {
     const terminals = await loadTerminals();
-    if (pane.serverId === null) {
+    if (pane.pod) {
+      sessionId = await ipc.openPodTerminal(pane.pod, terminals.size(paneId), terminals.output(paneId));
+    } else if (pane.serverId === null) {
       sessionId = await ipc.openLocalTerminal(terminals.size(paneId), get().settings.terminal.commandResults !== "off", terminals.output(paneId));
     } else {
       const request = { serverId: pane.serverId, attemptId, secret, secretFor, remember };
@@ -122,6 +130,7 @@ export async function connect(paneId: string, secret: string | null = null, reme
     const status = statusFor(error, pane);
     if (status === "credential") void checkVault();
     patchPane(paneId, { status, error, credential, hop: error.jumpServerId ?? pane.serverId, attemptId: null, prompt: null });
+    if (pane.pod) void findReplacement(paneId);
     void loadActivity();
     return;
   }
@@ -200,7 +209,7 @@ export async function openPanelSession(serverId: string): Promise<void> {
   releasePanel(serverId);
 }
 
-function addTab(title: string, panes: Pane[]): void {
+export function addTab(title: string, panes: Pane[]): void {
   const tab: Tab = { id: newId(), title, panes: panes.map((pane) => pane.id), focus: panes[0]!.id };
   set((state) => ({
     tabs: [...state.tabs, tab],
@@ -217,12 +226,17 @@ export function serverName(serverId: string | null): string {
   return serverOf(get(), serverId)?.name ?? tr("เซิร์ฟเวอร์ที่ลบไปแล้ว", "Deleted server");
 }
 
+/** What a terminal or files view is in: a server, this computer or a pod. */
+export function paneName(pane: Pane): string {
+  return pane.pod?.pod ?? serverName(pane.serverId);
+}
+
 const RESTING: PaneStatus[] = ["idle", "closed", "failed", "changedHost", "revokedHost"];
 
 /** Goes to the server's tab, or opens one. `folder` is where a files tab should be. */
 export function openServer(serverId: string | null, kind: Pane["kind"] = "terminal", folder: string | null = null): void {
   const { tabs, panes } = get();
-  const matches = (id: string) => panes[id]?.serverId === serverId && panes[id]?.kind === kind;
+  const matches = (id: string) => panes[id]?.serverId === serverId && panes[id]?.kind === kind && !panes[id]?.pod;
   const tab = serverId === null ? undefined : tabs.find((tab) => tab.panes.some(matches));
   if (tab) {
     const paneId = tab.panes.find(matches)!;
@@ -252,7 +266,7 @@ export function openTogether(serverIds: string[]): void {
 }
 
 /** Opens a session beside the focused one. */
-export function openBeside(serverId: string | null): void {
+export function openBeside(serverId: string | null, pod: PodTarget | null = null): void {
   const state = get();
   const tab = state.tabs.find((tab) => tab.id === state.activeTab);
   if (!tab || state.panes[tab.focus]?.kind !== "terminal") return openServer(serverId);
@@ -260,7 +274,7 @@ export function openBeside(serverId: string | null): void {
     say(tr(`แบ่งได้สูงสุด ${MAX_PANES} ช่องต่อแท็บ`, `Up to ${MAX_PANES} panes per tab`));
     return;
   }
-  const pane = newPane(serverId, "terminal");
+  const pane = newPane(serverId, "terminal", null, pod);
   const panes = tab.panes.flatMap((id) => (id === tab.focus ? [id, pane.id] : [id]));
   set({
     panes: { ...state.panes, [pane.id]: pane },
@@ -348,6 +362,7 @@ function onSessionClosed(sessionId: string, reason: SessionCloseReason, exitCode
         }
       : null;
   patchPane(pane.id, { status: "closed", sessionId: null, error, exitCode });
+  if (pane.pod) void findReplacement(pane.id);
   releasePanel(pane.serverId);
   if (reason === "connectionLost") serverDropped(pane.serverId);
 }

@@ -42,6 +42,7 @@ import type { LocalPlace } from "./bindings/LocalPlace";
 import type { MonitoringPreference } from "./bindings/MonitoringPreference";
 import type { MonitorSnapshot } from "./bindings/MonitorSnapshot";
 import type { OnConnect } from "./bindings/OnConnect";
+import type { PodTarget } from "./bindings/PodTarget";
 import type { OpenRequest } from "./bindings/OpenRequest";
 import type { OutputPiece } from "./bindings/OutputPiece";
 import type { RancherConnect } from "./bindings/RancherConnect";
@@ -139,6 +140,8 @@ export const ipc = {
   /** With `reports`, the shell says how each command ended and which folder it is in. */
   openLocalTerminal: (size: TerminalSize, reports: boolean, output: Output) =>
     invoke<string>("local_terminal_open", { size, reports, output: outputChannel(output) }),
+  openPodTerminal: (target: PodTarget, size: TerminalSize, output: Output) =>
+    invoke<string>("pod_terminal_open", { target, size, output: outputChannel(output) }),
   writeTerminal: (sessionId: string, data: string) => invoke<void>("terminal_write", { sessionId, data }),
   acknowledge: (sessionId: string, bytes: number) => invoke<void>("terminal_ack", { sessionId, bytes }),
   resizeTerminal: (sessionId: string, size: TerminalSize) =>
