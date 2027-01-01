@@ -2,6 +2,7 @@
 //! Commands only translate; every rule lives in the use cases.
 
 mod catalog;
+mod configs;
 mod connection;
 mod data;
 mod dialogs;
@@ -163,6 +164,8 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         rancher::workload_detail,
         rancher::workload_log,
         rancher::workload_change,
+        configs::config_compare,
+        configs::config_keep,
         rancher::rollout_list,
         rancher::rollout_dismiss,
         data::history_list,

@@ -16,6 +16,7 @@ const PAGES: Record<Screen, ComponentType> = {
   tunnels: lazy(() => import("./TunnelsPage").then(({ TunnelsPage }) => ({ default: TunnelsPage }))),
   sync: lazy(() => import("./SyncPage").then(({ SyncPage }) => ({ default: SyncPage }))),
   release: lazy(() => import("./ReleasePage").then(({ ReleasePage }) => ({ default: ReleasePage }))),
+  config: lazy(() => import("./ConfigPage").then(({ ConfigPage }) => ({ default: ConfigPage }))),
   rancher: lazy(() => import("./RancherPage").then(({ RancherPage }) => ({ default: RancherPage }))),
   credentials: lazy(() => import("./CredentialsPage").then(({ CredentialsPage }) => ({ default: CredentialsPage }))),
   settings: lazy(() => import("./SettingsPage").then(({ SettingsPage }) => ({ default: SettingsPage }))),

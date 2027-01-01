@@ -1,4 +1,4 @@
-import { Play, Plus, Settings, Ship, Square, SquareTerminal } from "lucide-react";
+import { GitCompareArrows, Play, Plus, Settings, Ship, Square, SquareTerminal } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Change } from "../ipc/bindings/Change";
 import type { Code } from "../ipc/bindings/Code";
@@ -48,6 +48,8 @@ import { LoginBox, PasswordForm, TypeAnswer } from "./ReleaseLogin";
 import { BackupReview, ReleaseReview } from "./ReleaseReview";
 import { roundWord, RoundView } from "./RoundView";
 import { FallenPodBox, WatchBox } from "./ReleaseWatch";
+import { canCompare, openConfig } from "../state/config";
+import { ConfigNotes } from "./ConfigPage";
 import { MarkTape, RolloutPods, rolloutProblem } from "./Rollout";
 
 const addSetup = () => set({ dialog: { kind: "newRelease", from: "templates" } });
@@ -199,6 +201,12 @@ function AppView({ app, track }: { app: ReleaseApp; track: Track }) {
     <>
       <div className="row" style={{ flexWrap: "wrap", gap: "10px 12px" }}>
         <h1 className="grow">{app.name}</h1>
+        {canCompare(app) && (
+          <button className="btn" onClick={() => openConfig(app, track.id)}>
+            <GitCompareArrows size={15} />
+            {t("เทียบ config", "Compare config")}
+          </button>
+        )}
         <button className="btn" disabled={!isEditable} onClick={() => editSetup(app, track.id)}>
           <Settings size={15} />
           {t("แก้ขั้นตอน", "Edit steps")}
@@ -938,6 +946,7 @@ function AskBox({ app, track, run, step }: { app: ReleaseApp; track: Track; run:
           )
         )}
       </div>
+      {!isHeld(state, track.id) && <ConfigNotes app={app} track={track} targets={step.targets} />}
       {owners.length > 0 && (
         <p className="y">
           {t(

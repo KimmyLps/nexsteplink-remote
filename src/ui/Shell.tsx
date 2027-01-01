@@ -118,7 +118,7 @@ export function Sidebar() {
     ["credentials", t("รหัสและคีย์", "Credentials"), KeyRound],
     ["settings", t("ตั้งค่า", "Settings"), Settings],
   ];
-  const parents: Partial<Record<Screen, Screen>> = { look: "settings", notify: "settings", move: "settings", import: "servers" };
+  const parents: Partial<Record<Screen, Screen>> = { look: "settings", notify: "settings", move: "settings", config: "release", import: "servers" };
   const current = parents[state.screen] ?? state.screen;
   const pinned = state.servers.filter((server) => server.isPinned);
   return (

@@ -1,5 +1,6 @@
 pub mod backup;
 pub mod catalog;
+pub mod configs;
 pub mod connections;
 pub mod credentials;
 mod folders;

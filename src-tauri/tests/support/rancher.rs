@@ -46,6 +46,8 @@ pub struct World {
     pub is_read_only: bool,
     /// What every pod has written.
     pub log: String,
+    /// What reading a path gives, before anything else is looked at.
+    pub answers: BTreeMap<String, (u16, Value)>,
     /// What opening a shell meets instead of one.
     pub shell_trouble: Option<ShellTrouble>,
     /// The size each shell was given last, as Kubernetes receives it.
@@ -252,6 +254,9 @@ async fn shell(
 impl World {
     fn answer(&mut self, method: &str, path: &str, body: &[u8]) -> (u16, Value) {
         let path = path.split('?').next().unwrap();
+        if let Some(answer) = self.answers.get(path) {
+            return answer.clone();
+        }
         if let Some(rest) = path.strip_prefix("/v3/") {
             let json = match rest {
                 "clusters" => {

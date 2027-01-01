@@ -133,6 +133,8 @@
     "workload_detail",
     "workload_log",
     "workload_change",
+    "config_compare",
+    "config_keep",
     "rollout_list",
     "rollout_dismiss",
     "history_list",
