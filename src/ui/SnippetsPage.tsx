@@ -6,7 +6,7 @@ import { asAppError, ipc } from "../ipc/client";
 import { fillVariables, isMissingValues, variablesIn } from "../lib/snippets";
 import { insertCommand, runCommand } from "../state/commands";
 import { attempt, errorText } from "../state/errors";
-import { serverName, snippetTarget } from "../state/sessions";
+import { paneName, snippetTarget } from "../state/sessions";
 import { ask, get, set, tr, useStore, useText } from "../state/store";
 import { CloseButton, closeOverlays, IconButton, Modal } from "./parts";
 
@@ -52,7 +52,7 @@ function useTargetName(): { name: string; live: boolean } {
   useStore((state) => `${state.activeTab}${state.tabs.find((tab) => tab.id === state.activeTab)?.focus}`);
   const status = useStore(() => snippetTarget()?.status);
   const pane = snippetTarget();
-  return { name: pane ? serverName(pane.serverId) : tr("เทอร์มินัล", "terminal"), live: status === "ready" };
+  return { name: pane ? paneName(pane) : tr("เทอร์มินัล", "terminal"), live: status === "ready" };
 }
 
 export function SnippetsPage() {

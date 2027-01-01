@@ -70,7 +70,9 @@ export function FilesPanel() {
       <div className="list">
         {!serverId && (
           <p className="mut" style={{ padding: 8 }}>
-            {pane?.serverId === null
+            {pane?.pod
+              ? t("ดูไฟล์ใน pod จากแผงนี้ไม่ได้ ใช้คำสั่งในเทอร์มินัลแทน", "This panel can't show files in a pod. Use commands in the terminal instead")
+              : pane?.serverId === null
               ? t("แผงนี้แสดงไฟล์ของเซิร์ฟเวอร์ที่เชื่อมต่ออยู่", "This panel shows files on a connected server")
               : t("เชื่อมต่อเซิร์ฟเวอร์ก่อน แล้วไฟล์จะแสดงที่นี่", "Connect to the server to see its files here")}
           </p>

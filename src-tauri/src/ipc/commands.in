@@ -23,6 +23,7 @@
     "host_key_delete",
     "terminal_open",
     "local_terminal_open",
+    "pod_terminal_open",
     "terminal_write",
     "terminal_ack",
     "terminal_resize",

@@ -9,6 +9,7 @@ import { OnConnectDialog } from "./OnConnectDialog";
 import { closeOverlays, Modal } from "./parts";
 import { NamespacesDialog, RancherDialog, WorkloadChangeDialog } from "./RancherDialogs";
 import { NewReleaseDialog, NewStepDialog } from "./ReleaseDialogs";
+import { PodShellDialog } from "./PodPane";
 import { ServerDialog } from "./ServerDialog";
 import { SnippetDialog } from "./SnippetsPage";
 import { SyncPairDialog } from "./SyncPairDialog";
@@ -46,6 +47,8 @@ export function Dialogs() {
       return <NewStepDialog />;
     case "name":
       return <NameDialog dialog={dialog} />;
+    case "podShell":
+      return <PodShellDialog {...dialog} />;
     case "logSources":
       return <LogSourcesDialog />;
     case "chat":

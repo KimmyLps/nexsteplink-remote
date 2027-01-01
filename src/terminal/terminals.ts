@@ -204,7 +204,7 @@ function create(paneId: string): Entry {
   const fit = new FitAddon();
   terminal.loadAddon(fit);
   const host = document.createElement("div");
-  const line = new CommandLine(terminal, () => get().panes[paneId]?.serverId ?? "", lineOptions());
+  const line = new CommandLine(terminal, () => (get().panes[paneId]?.pod ? "pod" : (get().panes[paneId]?.serverId ?? "")), lineOptions());
   const blocks = new Blocks(
     terminal,
     blockOptions(paneId),

@@ -21,12 +21,14 @@ import { ENVIRONMENTS } from "../lib/format";
 import { trackLabel } from "../lib/release";
 import { tunnelsOn } from "../state/automation";
 import { changeSettings } from "../state/data";
+import { paneMark } from "../state/pods";
 import { findTrack, openRelease, runToShow } from "../state/release";
 import { isInRound, openRound } from "../state/round";
 import { closeTab, openServer, showTab } from "../state/sessions";
 import { activeTab, environmentOf, focusedPane, isOpenTransfer, serverOf, set, useStore, useText, type Screen } from "../state/store";
 import { openUpdate } from "../state/updates";
 import { BellButton } from "./Bell";
+import { MarkTape } from "./Rollout";
 import { IconButton, Led, overallStatus, serverStatus, Tape } from "./parts";
 
 export const PALETTE_KEY = navigator.userAgent.includes("Mac") ? "⌘K" : "Ctrl Shift K";
@@ -64,7 +66,11 @@ export function TopBar() {
                   {tab.title}
                   {contents[0]?.kind === "files" && t(" ไฟล์", " files")}
                 </span>
-                <Tape environment={environmentOf(state, contents[0]?.serverId ?? null)} short />
+                {contents[0]?.pod ? (
+                  <MarkTape mark={paneMark(state, contents[0])} short />
+                ) : (
+                  <Tape environment={environmentOf(state, contents[0]?.serverId ?? null)} short />
+                )}
               </button>
               <IconButton className="x" label={t("ปิดแท็บ", "Close tab")} onClick={() => closeTab(tab.id)}>
                 <X size={13} />
@@ -159,12 +165,14 @@ export function StatusBar({ light }: { light: boolean }) {
   const tunnels = tunnelsOn(state);
   let text = t(`เชื่อมต่ออยู่ ${connected} เซิร์ฟเวอร์`, connected === 1 ? "1 server connected" : `${connected} servers connected`);
   if (server) text = `${server.username}@${server.hostname}`;
+  else if (pane?.pod) text = `${pane.pod.workload.namespace} / ${pane.pod.pod}`;
   else if (pane) text = t("เทอร์มินัลของเครื่องนี้", "Terminal on this computer");
-  const environment = server ? server.environment : pane && environmentOf(state, pane.serverId);
+  const environment = server ? server.environment : pane && !pane.pod && environmentOf(state, pane.serverId);
   return (
     <footer className="status">
+      {!server && pane?.pod && <MarkTape mark={paneMark(state, pane)} />}
       {environment && <Tape environment={environment} />}
-      <span className="cut" title={environment && ENVIRONMENTS[environment].name}>
+      <span className="cut" title={environment ? ENVIRONMENTS[environment].name : undefined}>
         {text}
       </span>
       <span className="grow" />

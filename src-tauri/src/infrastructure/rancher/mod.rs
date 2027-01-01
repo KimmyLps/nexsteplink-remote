@@ -1,9 +1,12 @@
 //! Talks to Rancher over HTTPS.
 
 mod certificate;
+mod shell;
 
 use crate::{
-    application::ports::{ApiAnswer, ApiCall, RancherAccess, RancherApi},
+    application::ports::{
+        ApiAnswer, ApiCall, PodShellAnswer, RancherAccess, RancherApi, TerminalSize,
+    },
     domain::rancher::{CertificateTrust, RancherAddress},
     error::{AppError, AppResult, ErrorCode, ErrorDetails},
 };
@@ -33,6 +36,13 @@ struct Line {
 #[derive(Default)]
 pub struct HttpsRancher {
     lines: Mutex<HashMap<RancherAddress, Line>>,
+}
+
+fn bearer(access: &RancherAccess) -> AppResult<header::HeaderValue> {
+    let mut token = header::HeaderValue::from_str(&format!("Bearer {}", access.token.expose()))
+        .map_err(|_| AppError::validation("This isn't a valid token."))?;
+    token.set_sensitive(true);
+    Ok(token)
 }
 
 fn failed() -> AppError {
@@ -117,6 +127,30 @@ impl Line {
             },
         )
     }
+
+    /// The whole answer, as long as it isn't absurdly large.
+    async fn whole(
+        &self,
+        address: &RancherAddress,
+        mut answer: reqwest::Response,
+    ) -> AppResult<ApiAnswer> {
+        let status = answer.status().as_u16();
+        let mut body = Vec::new();
+        while let Some(piece) = answer
+            .chunk()
+            .await
+            .map_err(|error| self.error(address, &error))?
+        {
+            if body.len() + piece.len() > MAX_ANSWER_BYTES {
+                return Err(AppError::new(
+                    ErrorCode::LimitReached,
+                    "Rancher sent more than Nex Remote can show.",
+                ));
+            }
+            body.extend_from_slice(&piece);
+        }
+        Ok(ApiAnswer { status, body })
+    }
 }
 
 #[async_trait]
@@ -138,13 +172,10 @@ impl RancherApi for HttpsRancher {
                 (Method::PATCH, Some(("application/merge-patch+json", json)))
             }
         };
-        let mut token = header::HeaderValue::from_str(&format!("Bearer {}", access.token.expose()))
-            .map_err(|_| AppError::validation("This isn't a valid token."))?;
-        token.set_sensitive(true);
         let mut request = line
             .client
             .request(method, url)
-            .header(header::AUTHORIZATION, token)
+            .header(header::AUTHORIZATION, bearer(access)?)
             .header(header::ACCEPT, "application/json");
         if let Some((kind, json)) = content {
             request = request
@@ -153,26 +184,20 @@ impl RancherApi for HttpsRancher {
         }
         // So that a network problem isn't taken for the certificate refused before it.
         *line.refused() = None;
-        let mut answer = request
+        let answer = request
             .send()
             .await
             .map_err(|error| line.error(&access.address, &error))?;
-        let status = answer.status().as_u16();
-        let mut body = Vec::new();
-        while let Some(piece) = answer
-            .chunk()
-            .await
-            .map_err(|error| line.error(&access.address, &error))?
-        {
-            if body.len() + piece.len() > MAX_ANSWER_BYTES {
-                return Err(AppError::new(
-                    ErrorCode::LimitReached,
-                    "Rancher sent more than Nex Remote can show.",
-                ));
-            }
-            body.extend_from_slice(&piece);
-        }
-        Ok(ApiAnswer { status, body })
+        line.whole(&access.address, answer).await
+    }
+
+    async fn open_shell(
+        &self,
+        access: &RancherAccess,
+        path: &str,
+        size: TerminalSize,
+    ) -> AppResult<PodShellAnswer> {
+        shell::open(&self.line(access)?, access, path, size).await
     }
 
     async fn trust_for(

@@ -1,3 +1,4 @@
+use super::{Shell, TerminalSize};
 use crate::{
     domain::{
         rancher::{CertificateTrust, RancherAddress},
@@ -27,12 +28,27 @@ pub struct ApiAnswer {
     pub body: Vec<u8>,
 }
 
+/// What came of asking for a shell in a container.
+pub enum PodShellAnswer {
+    Open(Shell),
+    /// The shell never started, with what Kubernetes or Rancher says about it.
+    Refused(ApiAnswer),
+}
+
 #[async_trait]
 pub trait RancherApi: Send + Sync {
     /// Sends one request to that address and nowhere else: redirects aren't followed. `path`
     /// begins with a slash. Any answer from Rancher is `Ok`, whatever its status.
     async fn call(&self, access: &RancherAccess, path: &str, call: ApiCall)
     -> AppResult<ApiAnswer>;
+    /// Runs the command in `path` with a terminal of this size. It counts as open once it has written
+    /// something, because a container without a shell only says so after the connection is there.
+    async fn open_shell(
+        &self,
+        access: &RancherAccess,
+        path: &str,
+        size: TerminalSize,
+    ) -> AppResult<PodShellAnswer>;
     /// What makes the certificate acceptable that Rancher presented just now, when it has this
     /// fingerprint. The token isn't sent before that is settled.
     async fn trust_for(

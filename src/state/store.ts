@@ -18,6 +18,8 @@ import type { ReleaseApp } from "../ipc/bindings/ReleaseApp";
 import type { LogSet } from "../ipc/bindings/LogSet";
 import type { Round } from "../ipc/bindings/Round";
 import type { ReleaseRun } from "../ipc/bindings/ReleaseRun";
+import type { PodTarget } from "../ipc/bindings/PodTarget";
+import type { WorkloadContainer } from "../ipc/bindings/WorkloadContainer";
 import type { Rollout } from "../ipc/bindings/Rollout";
 import type { ServerGroup } from "../ipc/bindings/ServerGroup";
 import type { ServerTag } from "../ipc/bindings/ServerTag";
@@ -70,8 +72,14 @@ export type PaneStatus =
 /** One session: a terminal, or the files view of a files tab. */
 export interface Pane {
   id: string;
-  /** `null` is this computer. */
+  /** `null` is this computer, or a pod. */
   serverId: string | null;
+  /** The container this terminal is in. */
+  pod: PodTarget | null;
+  /** The pod that took the place of this one, or an empty name while there is none yet. */
+  replacedBy: string | null;
+  /** The user has read that changed files don't last in a pod. */
+  knowsPodFiles: boolean;
   kind: "terminal" | "files";
   status: PaneStatus;
   attemptId: string | null;
@@ -153,6 +161,7 @@ export type Dialog =
   | { kind: "newRelease"; from: "templates" | "environments" }
   | { kind: "newStep" }
   | { kind: "logSources" }
+  | { kind: "podShell"; target: Omit<PodTarget, "container">; containers: WorkloadContainer[]; paneId: string | null }
   | { kind: "name"; title: string; label: string; value: string; confirm: string; onSubmit: (name: string) => Promise<void> }
   | { kind: "chat"; service: ChatService; chat: ChatView | null }
   | { kind: "question"; question: Question };

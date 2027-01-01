@@ -2,7 +2,7 @@ use super::Core;
 use crate::{
     application::{
         ports::{TerminalSink, TerminalSize},
-        use_cases::connections::OpenRequest,
+        use_cases::{connections::OpenRequest, rancher::PodTarget},
     },
     domain::{folder::FolderInfo, ids::*, session::SessionView},
     error::AppResult,
@@ -40,6 +40,19 @@ pub async fn local_terminal_open(
 ) -> AppResult<SessionId> {
     core.sessions
         .open_local_terminal(size, reports, Arc::new(ChannelSink(output)))
+        .await
+}
+
+#[tauri::command]
+pub async fn pod_terminal_open(
+    core: Core<'_>,
+    target: PodTarget,
+    size: TerminalSize,
+    output: Channel<InvokeResponseBody>,
+) -> AppResult<SessionId> {
+    let sink = Arc::new(ChannelSink(output));
+    core.sessions
+        .open_pod_terminal(&core.rancher, target, size, sink)
         .await
 }
 

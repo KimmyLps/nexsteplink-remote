@@ -9,6 +9,7 @@ text_enum!(SessionKind {
     Terminal => "terminal",
     Sftp => "sftp",
     LocalTerminal => "local_terminal",
+    Pod => "pod",
     Monitor => "monitor",
 });
 

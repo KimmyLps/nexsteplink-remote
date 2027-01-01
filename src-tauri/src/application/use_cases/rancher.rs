@@ -4,7 +4,10 @@ use super::{connections::lock, credentials::CredentialService};
 use crate::{
     application::{
         lifecycle::Lifecycle,
-        ports::{ApiAnswer, ApiCall, RancherAccess, RancherApi, RancherRepository},
+        ports::{
+            ApiAnswer, ApiCall, PodShellAnswer, RancherAccess, RancherApi, RancherRepository,
+            Shell, TerminalSize,
+        },
     },
     domain::{
         ids::RancherId,
@@ -77,6 +80,20 @@ pub struct WorkloadChange {
     pub confirmed: bool,
 }
 
+/// One container, to open a shell in.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PodTarget {
+    pub workload: WorkloadKey,
+    pub pod: String,
+    pub container: String,
+}
+
+/// The best shell the image has. Nothing here comes from the user.
+const POD_SHELL: &str = "TERM=xterm-256color; export TERM; \
+    if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi";
+
 struct Watched {
     view: watch::Sender<Rollout>,
     cancel: CancellationToken,
@@ -148,6 +165,38 @@ fn refusal(answer: &ApiAnswer) -> AppError {
             &format!("Rancher answered with error {status}."),
         ),
     }
+}
+
+/// Why there is no shell. Kubernetes uses the same status for all of these, so its words decide.
+fn shell_refusal(answer: &ApiAnswer) -> AppError {
+    let error = refusal(answer);
+    let said = String::from_utf8_lossy(&answer.body).to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|word| said.contains(word));
+    if answer.status == 404 {
+        return AppError::new(ErrorCode::PodGone, "This pod no longer exists.");
+    }
+    if matches!(answer.status, 401 | 403) {
+        return error;
+    }
+    if has(&[
+        "no such file or directory",
+        "executable file not found",
+        "exit code 126",
+        "exit code 127",
+    ]) {
+        return AppError::new(ErrorCode::PodShellMissing, "This container has no shell.");
+    }
+    if has(&[
+        "container not found",
+        "is not running",
+        "not created or running",
+        "not running state",
+        "does not have a host assigned",
+        "completed pod",
+    ]) {
+        return AppError::new(ErrorCode::PodNotRunning, "This pod isn't running.");
+    }
+    error
 }
 
 fn kubernetes(key: &WorkloadKey) -> String {
@@ -553,6 +602,29 @@ impl RancherService {
         );
         let text = self.ask(&access, &path).await?;
         Ok(String::from_utf8_lossy(&text).into_owned())
+    }
+
+    pub async fn open_shell(&self, target: PodTarget, size: TerminalSize) -> AppResult<Shell> {
+        let key = target.workload.validated()?;
+        let (pod, container) = (target.pod, target.container);
+        if !is_resource_name(&pod) || !is_resource_name(&container) {
+            return Err(AppError::validation("This isn't a valid pod."));
+        }
+        let access = self.access(key.rancher_id).await?;
+        let command: String = ["/bin/sh", "-c", POD_SHELL]
+            .iter()
+            .map(|word| format!("&command={}", encoded(word)))
+            .collect();
+        let path = format!(
+            "{}/api/v1/namespaces/{}/pods/{pod}/exec?container={container}\
+             &stdin=true&stdout=true&stderr=true&tty=true{command}",
+            kubernetes(&key),
+            key.namespace,
+        );
+        match self.api.open_shell(&access, &path, size).await? {
+            PodShellAnswer::Open(shell) => Ok(shell),
+            PodShellAnswer::Refused(answer) => Err(shell_refusal(&answer)),
+        }
     }
 
     /// Lines of the last seconds, the newest where there are too many.
