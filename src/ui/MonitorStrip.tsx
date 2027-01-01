@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, HardDrive } from "lucide-react";
+import { ArrowDown, ArrowUp, Clock, Cpu, HardDrive, MemoryStick, Network, Users } from "lucide-react";
 import { chartLines, formatDuration, formatPercent, formatRate, fullest, fullness, traffic } from "../lib/machine";
 import { formatSize } from "../lib/format";
 import { openMonitor, useMonitor } from "../state/monitor";
@@ -40,8 +40,9 @@ export function MonitorStrip({ server, paneId }: { server: string; paneId: strin
       {!error && !latest?.cpu && <span>{t("กำลังอ่านค่าครั้งแรก", "Taking the first readings")}</span>}
       {latest?.cpu && (
         <span className="mg">
+          <Cpu size={14} />
           CPU
-          <svg width="60" height="16" viewBox="0 0 600 120" preserveAspectRatio="none" aria-hidden="true">
+          <svg className="spark" width="60" height="16" viewBox="0 0 600 120" preserveAspectRatio="none" aria-hidden="true">
             <path
               d={chartLines(points, 100, 1).line}
               fill="none"
@@ -56,6 +57,7 @@ export function MonitorStrip({ server, paneId }: { server: string; paneId: strin
       )}
       {latest?.memory && (
         <span className="mg">
+          <MemoryStick size={14} />
           RAM
           <span className="bar">
             <i style={{ width: `${(latest.memory.used / latest.memory.total) * 100}%` }} />
@@ -67,6 +69,7 @@ export function MonitorStrip({ server, paneId }: { server: string; paneId: strin
       )}
       {network && (
         <span className="mg m2">
+          <Network size={14} />
           <ArrowDown size={12} />
           <b>{formatRate(network.down)}</b>
           <ArrowUp size={12} />
@@ -82,12 +85,16 @@ export function MonitorStrip({ server, paneId }: { server: string; paneId: strin
         </span>
       )}
       {latest && (
-        <span className="mg m3">
+        <span className="mg m2">
+          <Clock size={14} />
           {t("เปิดมา", "Up")} {formatDuration(latest.uptimeSeconds, t)}
         </span>
       )}
       {latest?.users && latest.users.length > 0 && (
-        <span className="mg m3">{t(`${latest.users.length} คนใช้อยู่`, `${latest.users.length} signed in`)}</span>
+        <span className="mg m2">
+          <Users size={14} />
+          {t(`${latest.users.length} คนใช้อยู่`, `${latest.users.length} signed in`)}
+        </span>
       )}
     </button>
   );
