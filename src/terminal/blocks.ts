@@ -135,6 +135,12 @@ export class Blocks {
     this.draw();
   }
 
+  /** Takes the prompts' colours off. `configure` puts them back. */
+  lift(): void {
+    release(this.terminal, this.blocks.flatMap(({ paint }) => paint), []);
+    this.blocks.forEach((block) => (block.paint = []));
+  }
+
   /** The command was sent without a key press. `isAuto` when nobody asked for it just now. */
   entered(isAuto = false): void {
     this.typed("\r");
@@ -148,7 +154,7 @@ export class Blocks {
     if (last?.status === "running") last.status = "done";
     if (last?.status === "prompt") last.status = "empty";
     this.announced?.dispose();
-    Object.assign(this, { announced: null, firstHost: null, branch: null, isTyped: false });
+    Object.assign(this, { announced: null, branch: null, isTyped: false });
     this.draw();
   }
 
@@ -167,6 +173,17 @@ export class Blocks {
 
   get isRunning(): boolean {
     return this.blocks.at(-1)?.status === "running";
+  }
+
+  /** The shell waits for a command. */
+  get isWaiting(): boolean {
+    return this.blocks.at(-1)?.status === "prompt";
+  }
+
+  /** What runs right now, as it was typed. Empty when only that something runs is known. */
+  get running(): string | null {
+    const last = this.blocks.at(-1);
+    return last?.status === "running" ? this.commandOf(last).trim() : null;
   }
 
   /** Handles the keys that step through commands. Returns whether the shell must not get this one. */

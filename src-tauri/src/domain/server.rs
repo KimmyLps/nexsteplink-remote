@@ -32,6 +32,9 @@ pub struct ServerProfile {
     pub name: String,
     pub environment: Environment,
     pub is_pinned: bool,
+    /// Terminals go on at the server when the connection drops.
+    #[serde(default)]
+    pub keeps_work: bool,
     pub hostname: String,
     pub port: u16,
     pub username: String,
@@ -60,6 +63,8 @@ pub struct ServerView {
     pub name: String,
     pub environment: Environment,
     pub is_pinned: bool,
+    /// Terminals go on at the server when the connection drops.
+    pub keeps_work: bool,
     pub hostname: String,
     pub port: u16,
     pub username: String,
@@ -84,6 +89,7 @@ impl From<ServerProfile> for ServerView {
             name: server.name,
             environment: server.environment,
             is_pinned: server.is_pinned,
+            keeps_work: server.keeps_work,
             hostname: server.hostname,
             port: server.port,
             username: server.username,
@@ -107,6 +113,8 @@ pub struct ServerInput {
     pub name: String,
     pub environment: Environment,
     pub is_pinned: bool,
+    /// Terminals go on at the server when the connection drops.
+    pub keeps_work: bool,
     pub hostname: String,
     pub port: u16,
     pub username: String,

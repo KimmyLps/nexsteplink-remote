@@ -7,6 +7,7 @@ import type { Note } from "../ipc/bindings/Note";
 import type { NoteInput } from "../ipc/bindings/NoteInput";
 import type { NoteTarget } from "../ipc/bindings/NoteTarget";
 import type { ReleaseRun } from "../ipc/bindings/ReleaseRun";
+import type { ServerView } from "../ipc/bindings/ServerView";
 import { ipc } from "../ipc/client";
 import { formatSize } from "../lib/format";
 import { shortVersion, imageVersion } from "../lib/images";
@@ -78,6 +79,9 @@ export function goTo(target: NoteTarget): void {
     case "server":
       if (serverOf(state, target.serverId)) openMonitor(target.serverId, "overview");
       else set({ screen: "servers" });
+      return;
+    case "work":
+      set({ screen: "servers", ...(serverOf(state, target.serverId) ? { selectedServer: target.serverId } : {}) });
   }
 }
 
@@ -216,6 +220,17 @@ export function serverDropped(serverId: string | null): void {
       isProduction: server.environment === "production",
     });
   }, RECONNECT_MS);
+}
+
+/** Work that was left on a server has ended. */
+export function workEnded(server: ServerView): void {
+  tell({
+    kind: "done",
+    title: tr(`งานบน ${server.name} เสร็จแล้ว`, `The work on ${server.name} has finished`),
+    detail: tr("เปิดดูผลได้จากหน้าเซิร์ฟเวอร์", "See the result from the Servers page"),
+    target: { kind: "work", serverId: server.id },
+    isProduction: server.environment === "production",
+  });
 }
 
 /* Chats */

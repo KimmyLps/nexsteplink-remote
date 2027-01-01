@@ -81,6 +81,8 @@ pub trait SshTransport: Send + Sync {
     /// hands on its output as it comes, however long it takes. An account that isn't given a
     /// terminal gets an empty input instead.
     async fn start_script(&self, script: &str) -> AppResult<Shell>;
+    /// Runs a script that talks with a program of its own, without a terminal in between.
+    async fn open_pipe(&self, script: &str) -> AppResult<Shell>;
     /// Opens a connection from the server to `host`, which the server looks up.
     async fn connect_to(&self, host: &str, port: u16) -> AppResult<TunnelStream>;
     /// Listens on the server, for programs on the server only. Connections arrive on the

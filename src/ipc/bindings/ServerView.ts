@@ -8,7 +8,11 @@ import type { TagId } from "./TagId";
 /**
  * What the frontend may know about a server.
  */
-export type ServerView = { id: ServerId, groupId: GroupId | null, name: string, environment: Environment, isPinned: boolean, hostname: string, port: number, username: string, authMethod: AuthMethod, hasCredential: boolean, identityPath: string | null, 
+export type ServerView = { id: ServerId, groupId: GroupId | null, name: string, environment: Environment, isPinned: boolean, 
+/**
+ * Terminals go on at the server when the connection drops.
+ */
+keepsWork: boolean, hostname: string, port: number, username: string, authMethod: AuthMethod, hasCredential: boolean, identityPath: string | null, 
 /**
  * The saved server this one is reached through.
  */

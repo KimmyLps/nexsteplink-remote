@@ -3,9 +3,10 @@ import { useEffect, useRef, type CSSProperties } from "react";
 import { ENVIRONMENTS } from "../lib/format";
 import { passedNames } from "../lib/jumps";
 import { closePane, connect, disconnect, focusPane, openBeside, paneName } from "../state/sessions";
+import { flipKeep, openLeft } from "../state/kept";
 import { paneMark } from "../state/pods";
 import { openMonitor } from "../state/monitor";
-import { activeTab, environmentOf, say, set, useStore, useText, type Pane } from "../state/store";
+import { activeTab, environmentOf, say, serverOf, set, useStore, useText, type Pane } from "../state/store";
 import { themeVariables } from "../terminal/looks";
 import { terminals } from "../terminal/terminals";
 import { Broadcast } from "./Broadcast";
@@ -13,6 +14,7 @@ import { ConnectPanel } from "./ConnectPanel";
 import { EditView } from "./EditView";
 import { FilesPanel } from "./FilesPanel";
 import { FilesView } from "./FilesView";
+import { HeldMark, KeptStrips } from "./KeptWork";
 import { MonitorStrip } from "./MonitorStrip";
 import { IconButton, Led, useServer } from "./parts";
 import { PodEndedBar, PodFilesNote, PodPanel, podPlaceText } from "./PodPane";
@@ -101,7 +103,7 @@ function PaneFrame({ pane, focused, last }: { pane: Pane; focused: boolean; last
   const showsTerminal = isTerminal && (pane.status === "ready" || pane.status === "closed");
   return (
     <section
-      className={`pane ${tape} ${focused ? "foc" : ""} ${last ? "wide" : ""}`}
+      className={`pane ${tape} ${focused ? "foc" : ""} ${last ? "wide" : ""} ${pane.away ? "net" : ""}`}
       aria-label={title}
       onPointerDown={() => focusPane(pane.id)}
     >
@@ -116,6 +118,7 @@ function PaneFrame({ pane, focused, last }: { pane: Pane; focused: boolean; last
           {!pane.pod && (server ? `${server.username}@${server.hostname}` : t("shell ของเครื่องคุณ", "your own shell"))}
           {passed && t(` ผ่าน ${passed}`, ` through ${passed}`)}
         </span>
+        {pane.kept && pane.status === "ready" && <HeldMark />}
         {pane.status === "ready" && (server || pane.pod) && (
           <IconButton label={t("ตัดการเชื่อมต่อ", "Disconnect")} onClick={() => disconnect(pane.id)}>
             <Power size={15} />
@@ -138,10 +141,11 @@ function PaneFrame({ pane, focused, last }: { pane: Pane; focused: boolean; last
       </div>
       {isTerminal && <TerminalScreen paneId={pane.id} hidden={!showsTerminal} focused={focused && pane.status === "ready"} />}
       {isTerminal && pane.status === "ready" && <OnConnectStrip pane={pane} />}
+      {isTerminal && server && <KeptStrips pane={pane} />}
       {isTerminal && server && pane.status === "ready" && <MonitorStrip server={server.id} paneId={pane.id} />}
       {pane.pod && pane.status === "ready" && !pane.knowsPodFiles && <PodFilesNote paneId={pane.id} />}
       {!showsTerminal && (pane.pod ? <PodPanel pane={pane} target={pane.pod} /> : <ConnectPanel pane={pane} />)}
-      {pane.status === "closed" && isTerminal && (pane.pod ? <PodEndedBar pane={pane} target={pane.pod} /> : <EndedBar pane={pane} />)}
+      {pane.status === "closed" && !pane.away && isTerminal && (pane.pod ? <PodEndedBar pane={pane} target={pane.pod} /> : <EndedBar pane={pane} />)}
     </section>
   );
 }
@@ -168,15 +172,45 @@ function TerminalScreen({ paneId, hidden, focused }: { paneId: string; hidden: b
 function EndedBar({ pane }: { pane: Pane }) {
   const t = useText();
   const isLocal = pane.serverId === null;
+  const left = useStore((state) => state.left).find((item) => pane.isLeft && item.id === pane.kept);
+  const holdsNext = useStore((state) => serverOf(state, pane.serverId)?.keepsWork ?? false);
+  if (pane.isLeft && left) {
+    const name = paneName(pane);
+    return (
+      <div className="foot row" style={{ flexDirection: "row", flexWrap: "wrap" }}>
+        <p className="grow" style={{ minWidth: 180 }}>
+          {left.isRunning
+            ? t(`ตัดการเชื่อมต่อแล้ว งานยังทำอยู่บน ${name}`, `Disconnected. The work carries on at ${name}.`)
+            : t(`งานบน ${name} เสร็จแล้ว`, `The work on ${name} has finished`)}
+        </p>
+        <button className="btn pri" onClick={() => openLeft(left)}>
+          {left.isRunning ? t("กลับเข้าไป", "Go back in") : t("ดูผล", "See the result")}
+        </button>
+      </div>
+    );
+  }
+  const lost = pane.error && !isLocal ? pane.work : null;
   let text = t("การเชื่อมต่อปิดแล้ว ข้อความด้านบนยังอยู่ครบ", "Session ended. Everything above is kept.");
   if (isLocal) text = t("shell นี้จบแล้ว ข้อความด้านบนยังอยู่ครบ", "This shell has ended. Everything above is kept.");
   if (pane.error) text = t("การเชื่อมต่อหลุด ข้อความด้านบนยังอยู่ครบ", "Connection lost. Everything above is kept.");
+  if (lost !== null) {
+    const command = lost || t("คำสั่งที่รันอยู่", "the running command");
+    text = t(
+      `สายหลุด ${command} หยุดไปพร้อมกัน ตรวจก่อนว่าทำไปถึงไหนแล้วค่อยรันใหม่`,
+      `The connection dropped and ${command} stopped with it. Check how far it got before you run it again.`,
+    );
+  }
   return (
     <div className="foot row" style={{ flexDirection: "row", flexWrap: "wrap" }}>
       <p className="grow" style={{ minWidth: 180 }}>
         {text}
         {pane.exitCode !== null && pane.exitCode !== 0 && ` (exit ${pane.exitCode})`}
       </p>
+      {lost !== null && !holdsNext && pane.serverId && (
+        <button className="btn" onClick={() => void flipKeep(pane.serverId!)}>
+          {t("ให้งานทำต่อเมื่อสายหลุด", "Keep work running through drops")}
+        </button>
+      )}
       <button className="btn pri" onClick={() => void connect(pane.id)}>
         {isLocal ? t("เปิด shell ใหม่", "Restart shell") : t("เชื่อมต่อใหม่", "Reconnect")}
       </button>

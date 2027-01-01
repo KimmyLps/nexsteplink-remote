@@ -1,6 +1,8 @@
 use super::{get, parse, require_change};
 use crate::{
-    application::ports::{ImportBatch, OnConnectRepository, SyncPairRepository, TunnelRepository},
+    application::ports::{
+        ImportBatch, LeftWorkRepository, OnConnectRepository, SyncPairRepository, TunnelRepository,
+    },
     domain::{
         ids::{ServerId, SyncPairId, TunnelId},
         now_ms,
@@ -265,4 +267,34 @@ pub(super) async fn save_sync_pair(
     .await
     .map_err(db_error)?;
     Ok(())
+}
+
+pub struct SqliteLeftWork(pub SqlitePool);
+
+#[async_trait]
+impl LeftWorkRepository for SqliteLeftWork {
+    async fn list(&self) -> AppResult<Vec<ServerId>> {
+        let rows = sqlx::query("SELECT server_id FROM left_work")
+            .fetch_all(&self.0)
+            .await
+            .map_err(db_error)?;
+        rows.iter()
+            .map(|row| parse(row, "server_id", |id| ServerId::parse(id).ok()))
+            .collect()
+    }
+
+    async fn mark(&self, server_id: ServerId, is_left: bool) -> AppResult<()> {
+        // The server may have been deleted meanwhile.
+        let query = if is_left {
+            "INSERT INTO left_work (server_id) SELECT id FROM servers WHERE id = ? ON CONFLICT DO NOTHING"
+        } else {
+            "DELETE FROM left_work WHERE server_id = ?"
+        };
+        sqlx::query(query)
+            .bind(server_id.to_string())
+            .execute(&self.0)
+            .await
+            .map_err(db_error)?;
+        Ok(())
+    }
 }

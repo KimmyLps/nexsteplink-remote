@@ -209,6 +209,7 @@ pub fn server_input(port: u16, auth_method: AuthMethod, key: Option<&Path>) -> S
         name: "Test".into(),
         environment: Environment::Production,
         is_pinned: true,
+        keeps_work: false,
         hostname: "127.0.0.1".into(),
         port,
         username: "kim".into(),

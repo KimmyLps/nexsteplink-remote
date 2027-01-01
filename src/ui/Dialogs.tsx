@@ -5,6 +5,7 @@ import { useStore, useText, type Dialog, type Question } from "../state/store";
 import { ChatDialog } from "./ChatDialog";
 import { GroupDialog } from "./GroupDialog";
 import { LogSourcesDialog } from "./LogSourcesDialog";
+import { NeedsTmuxDialog } from "./KeptWork";
 import { OnConnectDialog } from "./OnConnectDialog";
 import { closeOverlays, Modal } from "./parts";
 import { NamespacesDialog, RancherDialog, WorkloadChangeDialog } from "./RancherDialogs";
@@ -31,6 +32,8 @@ export function Dialogs() {
       return <SnippetDialog snippet={dialog.snippet} />;
     case "onConnect":
       return <OnConnectDialog serverId={dialog.serverId} />;
+    case "needsTmux":
+      return <NeedsTmuxDialog serverId={dialog.serverId} check={dialog.check} />;
     case "tunnel":
       return <TunnelDialog tunnel={dialog.tunnel} serverId={dialog.serverId} />;
     case "syncPair":
@@ -62,7 +65,7 @@ export function Dialogs() {
 
 function QuestionDialog({ question }: { question: Question }) {
   const t = useText();
-  const { title, detail, command, confirm, cancel, dangerous, onConfirm } = question;
+  const { title, detail, command, confirm, cancel, dangerous, onConfirm, other } = question;
   return (
     <Modal label={title} alert width={460} isLight>
       <div className="col" style={{ padding: "22px 24px", gap: 14 }}>
@@ -75,6 +78,17 @@ function QuestionDialog({ question }: { question: Question }) {
           <button className={dangerous ? "btn pri" : "btn"} data-autofocus onClick={closeOverlays}>
             {cancel ?? (confirm === null ? t("ปิด", "Close") : t("ยกเลิก", "Cancel"))}
           </button>
+          {other && (
+            <button
+              className="btn"
+              onClick={() => {
+                closeOverlays();
+                other.run();
+              }}
+            >
+              {other.label}
+            </button>
+          )}
           {confirm !== null && (
             <button
               className={dangerous ? "btn bad" : "btn pri"}

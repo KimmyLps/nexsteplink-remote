@@ -186,6 +186,14 @@ impl ConnectionService {
         self.acquire_as(request, true).await
     }
 
+    /// For a server the user is already on: it asks nothing, and can still be cancelled.
+    pub async fn acquire_again(
+        self: &Arc<Self>,
+        request: OpenRequest,
+    ) -> AppResult<Arc<ManagedConnection>> {
+        self.acquire_as(request, true).await
+    }
+
     async fn acquire_as(
         self: &Arc<Self>,
         request: OpenRequest,

@@ -6,6 +6,7 @@ pub mod credentials;
 pub mod edits;
 mod folders;
 pub mod imports;
+pub mod kept;
 pub mod library;
 pub mod local_files;
 pub mod logs;

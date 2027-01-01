@@ -4,6 +4,7 @@ import type { WorkspaceTab } from "../ipc/bindings/WorkspaceTab";
 import { ipc } from "../ipc/client";
 import { fontsLoaded, terminalFont } from "../lib/fonts";
 import { loadAutomation } from "./automation";
+import { loadLeft } from "./kept";
 import { attempt } from "./errors";
 import { startMonitoring } from "./monitor";
 import { loadLogSets } from "./logs";
@@ -30,7 +31,7 @@ function restoreTabs(saved: WorkspaceTab[], servers: Set<string>): Pick<State, "
     const restored =
       tabType === "sftp"
         ? [newPane(serverId, "files", config.path)]
-        : config.panes.map((server) => newPane(server, "terminal"));
+        : config.panes.map((server, index) => ({ ...newPane(server, "terminal"), kept: config.kept[index] ?? null }));
     const usable = restored.filter(
       (pane) => (pane.serverId === null ? pane.kind === "terminal" : servers.has(pane.serverId)),
     );
@@ -57,6 +58,7 @@ function savedTabs({ tabs, panes }: State): WorkspaceTab[] {
         version: 1,
         path: isFiles ? first.folder : null,
         panes: isFiles ? [] : contents.map((pane) => pane.serverId),
+        kept: isFiles ? [] : contents.map((pane) => pane.kept),
       },
     };
   });
@@ -116,6 +118,7 @@ export async function start(): Promise<void> {
   void attempt(loadRanchers);
   void attempt(loadReleases);
   void attempt(startMonitoring);
+  void loadLeft();
   watchForUpdates();
 }
 

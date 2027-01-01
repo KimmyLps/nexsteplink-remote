@@ -1,4 +1,4 @@
-use crate::error::AppResult;
+use crate::{domain::kept::Snapshot, error::AppResult};
 use async_trait::async_trait;
 use serde::Deserialize;
 use std::sync::Arc;
@@ -9,6 +9,8 @@ pub enum ShellEvent {
     Output(Vec<u8>),
     /// The shell ended. The code is missing when it was killed by a signal.
     Exit(Option<u32>),
+    /// What a screen that missed something should show. Output goes on from there.
+    Snapshot(Snapshot),
 }
 
 /// Output side of a remote or local shell.
@@ -47,4 +49,8 @@ pub trait LocalShell: Send + Sync {
 /// Where terminal output goes. Returns `false` once the receiver is gone.
 pub trait TerminalSink: Send + Sync {
     fn send(&self, data: Vec<u8>) -> bool;
+    /// In order with the output. Only for terminals that are kept.
+    fn show(&self, _snapshot: Snapshot) -> bool {
+        true
+    }
 }

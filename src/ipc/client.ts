@@ -87,6 +87,12 @@ import type { SyncPair } from "./bindings/SyncPair";
 import type { SyncPairInput } from "./bindings/SyncPairInput";
 import type { SyncRun } from "./bindings/SyncRun";
 import type { SyncStart } from "./bindings/SyncStart";
+import type { Ending } from "./bindings/Ending";
+import type { KeepCheck } from "./bindings/KeepCheck";
+import type { KeepRequest } from "./bindings/KeepRequest";
+import type { LeftWork } from "./bindings/LeftWork";
+import type { Snapshot } from "./bindings/Snapshot";
+import type { TerminalOpened } from "./bindings/TerminalOpened";
 import type { TagIdea } from "./bindings/TagIdea";
 import type { TerminalSize } from "./bindings/TerminalSize";
 import type { TransferJob } from "./bindings/TransferJob";
@@ -104,6 +110,13 @@ type Output = (data: Uint8Array) => void;
 function outputChannel(receive: Output): Channel<ArrayBuffer | number[]> {
   // Tauri sends small binary messages as number arrays.
   return new Channel((data) => receive(new Uint8Array(data)));
+}
+
+/** A snapshot comes in order with the output, for a screen that missed some. */
+export type KeptOutput = (data: Uint8Array | Snapshot) => void;
+
+function keptChannel(receive: KeptOutput): Channel<ArrayBuffer | number[] | Snapshot> {
+  return new Channel((data) => receive(data instanceof ArrayBuffer || Array.isArray(data) ? new Uint8Array(data) : data));
 }
 
 /** What the pointer does over the maximize button, on Windows. */
@@ -141,8 +154,12 @@ export const ipc = {
   revokeHostKey: (id: string) => invoke<void>("host_key_revoke", { id }),
   deleteHostKey: (id: string) => invoke<void>("host_key_delete", { id }),
 
-  openTerminal: (request: OpenRequest, size: TerminalSize, output: Output) =>
-    invoke<string>("terminal_open", { request, size, output: outputChannel(output) }),
+  /** With `keep`, it goes on at the server when the connection drops, if the server can do that. */
+  openTerminal: (request: OpenRequest, keep: KeepRequest | null, size: TerminalSize, output: KeptOutput) =>
+    invoke<TerminalOpened>("terminal_open", { request, keep, size, output: keptChannel(output) }),
+  /** After a drop. It asks nothing, and fails where something would have to be asked. */
+  openTerminalAgain: (request: OpenRequest, keep: KeepRequest, size: TerminalSize, output: KeptOutput) =>
+    invoke<TerminalOpened>("terminal_open_again", { request, keep, size, output: keptChannel(output) }),
   /** With `reports`, the shell says how each command ended and which folder it is in. */
   openLocalTerminal: (size: TerminalSize, reports: boolean, output: Output) =>
     invoke<string>("local_terminal_open", { size, reports, output: outputChannel(output) }),
@@ -155,6 +172,14 @@ export const ipc = {
   describeFolder: (sessionId: string, folder: string) =>
     invoke<FolderInfo>("terminal_folder", { sessionId, folder }),
   closeTerminal: (sessionId: string) => invoke<void>("terminal_close", { sessionId }),
+  /** Closes a kept terminal. `closeTerminal` ends it only when nothing runs in it. */
+  endTerminal: (sessionId: string, ending: Ending) => invoke<void>("terminal_end", { sessionId, ending }),
+  checkKeep: (serverId: string) => invoke<KeepCheck>("kept_check", { serverId }),
+  listLeft: (serverId: string) => invoke<LeftWork[]>("kept_list", { serverId }),
+  /** Servers that had work left on them when the app last looked. */
+  leftServers: () => invoke<string[]>("kept_servers"),
+  markLeft: (serverId: string) => invoke<void>("kept_mark", { serverId }),
+  stopLeft: (serverId: string, id: string) => invoke<void>("kept_stop", { serverId, id }),
   listSessions: () => invoke<SessionView[]>("session_list"),
 
   openFiles: (request: OpenRequest) => invoke<FilesOpened>("files_open", { request }),

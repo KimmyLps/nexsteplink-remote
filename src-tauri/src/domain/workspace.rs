@@ -1,5 +1,5 @@
 use super::{
-    ids::{ServerId, TabId},
+    ids::{KeptId, ServerId, TabId},
     required_text, text_enum,
 };
 use crate::error::{AppError, AppResult};
@@ -35,6 +35,9 @@ pub struct TabConfig {
     /// The server in each pane of a terminal tab; null is this computer.
     #[serde(default)]
     pub panes: Vec<Option<ServerId>>,
+    /// The kept terminal in each of those panes, to go back to.
+    #[serde(default)]
+    pub kept: Vec<Option<KeptId>>,
     pub version: u32,
     /// Last folder shown in a files tab.
     pub path: Option<String>,
@@ -45,6 +48,7 @@ impl Default for TabConfig {
         Self {
             version: 1,
             panes: Vec::new(),
+            kept: Vec::new(),
             path: None,
         }
     }
@@ -61,6 +65,7 @@ pub fn validate_tabs(tabs: Vec<WorkspaceTab>) -> AppResult<Vec<WorkspaceTab>> {
             tab.title = required_text("Tab title", &tab.title, 120)?;
             if tab.config.version != 1
                 || tab.config.panes.len() > MAX_PANES
+                || tab.config.kept.len() > MAX_PANES
                 || tab
                     .config
                     .path
