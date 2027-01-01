@@ -54,6 +54,14 @@ function useSystemIsLight(): boolean {
   return light;
 }
 
+/** Shortened text tells its whole self on hover, in every list. */
+function tellWhole({ target }: { target: EventTarget }): void {
+  const text = target instanceof Element ? target.closest<HTMLElement>(".cut") : null;
+  if (!text || (text.title && text.title !== text.dataset.whole)) return;
+  const whole = text.scrollWidth > text.clientWidth ? text.innerText : "";
+  text.title = text.dataset.whole = whole;
+}
+
 export function App() {
   const t = useText();
   const loaded = useStore((state) => state.loaded);
@@ -84,6 +92,7 @@ export function App() {
     <div
       className={`nx ${WINDOW_CLASS} ${light ? "light" : ""} ${appearance.density === "compact" ? "compact" : ""} ${appearance.font === "developer" ? "devfont" : ""}`}
       style={{ "--m": codeFont(terminal.fontFamily) } as CSSProperties}
+      onMouseOver={tellWhole}
     >
       <TopBar />
       <div className="body">
