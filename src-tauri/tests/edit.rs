@@ -91,14 +91,14 @@ impl Desk {
     }
 }
 
-/// The earlier versions are in the real home of whoever runs the tests.
-async fn kept(path: &Path) -> PathBuf {
+/// Where the earlier versions are, in the home that the server gives.
+async fn kept(desk: &Desk, path: &Path) -> PathBuf {
     let name = std::process::Command::new("sh")
         .args(["-c", "printf %s \"$1\" | sha256sum | cut -c1-64", "sh"])
         .arg(path.canonicalize().unwrap())
         .output()
         .unwrap();
-    let home = PathBuf::from(std::env::var("HOME").unwrap());
+    let home = desk.server.dir.path();
     home.join(".local/state/nex-remote/files")
         .join(String::from_utf8(name.stdout).unwrap().trim())
 }
@@ -138,7 +138,7 @@ async fn saves_over_a_file_and_keeps_what_was_there() {
     assert_eq!(newest.unwrap(), "one\n9\n");
     let oldest = edits.version(&desk.access, link, file.versions[9]).await;
     assert_eq!(oldest.unwrap(), "one\n0\n");
-    let folder = kept(&path).await;
+    let folder = kept(&desk, &path).await;
     let left: Vec<_> = fs::read_dir(&folder).unwrap().flatten().collect();
     assert_eq!(left.len(), 10);
     assert!(
@@ -173,7 +173,7 @@ async fn saves_nothing_over_what_somebody_else_wrote() {
     let saved = desk.save(&path, &file, "mine\n", None).await;
     assert!(matches!(saved, Ok(EditOutcome::Saved { .. })));
     assert_eq!(fs::read_to_string(&other).unwrap(), "mine\n");
-    fs::remove_dir_all(kept(&path).await).unwrap();
+    fs::remove_dir_all(kept(&desk, &path).await).unwrap();
 
     fs::write(&path, b"\0\x01").unwrap();
     let edits = &desk.app.state.edits;
@@ -249,5 +249,5 @@ async fn asks_sudo_with_the_password_that_was_typed() {
         .unwrap();
     assert_eq!(read.text, "listen 80;\n");
     assert!(read.needs_root);
-    fs::remove_dir_all(kept(&path).await).unwrap();
+    fs::remove_dir_all(kept(&desk, &path).await).unwrap();
 }

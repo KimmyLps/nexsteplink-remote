@@ -220,6 +220,8 @@ async fn shell(
         let status = json!({ "status": "Failure", "reason": "InternalError", "message": said });
         let _ = socket.send(message(3, status.to_string().as_bytes())).await;
         let _ = socket.close(None).await;
+        // Leaving with something unread makes Windows drop what was sent, too.
+        while let Some(Ok(_)) = socket.next().await {}
         return;
     }
     socket.send(message(1, b"/app $ ")).await.unwrap();
