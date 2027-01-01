@@ -134,7 +134,8 @@ pub(super) async fn open(
     let (sink, stream) = socket.split();
     let sink = Arc::new(Mutex::new(sink));
     let writer = PodWriter(sink.clone());
-    writer.resize(size).await?;
+    // A pod without a shell can close this first, and has then said why.
+    let _ = writer.resize(size).await;
     let mut reader = PodReader {
         stream,
         sink,
