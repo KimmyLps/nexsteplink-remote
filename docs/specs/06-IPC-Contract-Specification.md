@@ -20,8 +20,10 @@
 |---|---|
 | Catalog | `catalog_load`, `server_create`, `server_update`, `server_delete`, `server_place`, `group_create`, `group_update`, `group_delete`, `group_restore`, `tag_create`, `tag_update`, `tag_delete`, `tag_restore`, `tag_assign`, `identity_pick`, `vault_check` |
 | Connection | `connection_cancel`, `auth_prompt_respond`, `host_key_trust`, `host_key_list`, `host_key_revoke`, `host_key_delete` |
-| Terminal | `terminal_open`, `local_terminal_open`, `terminal_write`, `terminal_ack`, `terminal_resize`, `terminal_folder`, `terminal_close` |
+| Terminal | `terminal_open`, `local_terminal_open`, `terminal_write`, `terminal_ack`, `terminal_resize`, `terminal_folder`, `terminal_close`, `terminal_open_again`, `terminal_end`, `pod_terminal_open` |
+| Kept work | `kept_check`, `kept_list`, `kept_servers`, `kept_mark`, `kept_stop` |
 | Files | `files_open`, `files_close`, `files_list`, `files_mkdir`, `files_rename`, `files_delete`, `local_folder_pick`, `local_folder_list` |
+| Edit | `edit_open`, `edit_save`, `edit_version`, `edit_unsaved`, `nginx_check`, `nginx_reload` |
 | Transfer | `transfer_upload`, `transfer_download`, `transfer_resolve`, `transfer_pause`, `transfer_cancel`, `transfer_list`, `transfer_clear` |
 | Monitoring | `monitoring_load`, `monitoring_save`, `monitor_open`, `monitor_read`, `monitor_close`, `docker_read`, `docker_stats`, `docker_disk_use`, `docker_logs`, `docker_control` |
 | Library | `snippet_list`, `snippet_create`, `snippet_update`, `snippet_delete`, `workspace_load`, `workspace_save`, `settings_load`, `settings_save`, `font_list`, `history_list`, `history_activity`, `history_clear` |
@@ -31,6 +33,7 @@
 | Sync | `sync_list`, `sync_save`, `sync_delete`, `sync_compare`, `sync_run`, `sync_cancel`, `sync_close`, `sync_runs` |
 | Rancher | `rancher_list`, `rancher_connect`, `rancher_delete`, `rancher_clusters`, `rancher_load`, `rancher_mark`, `workload_detail`, `workload_log`, `workload_change`, `rollout_list`, `rollout_dismiss` |
 | Release | `release_list`, `release_save`, `release_delete`, `release_history`, `release_tags`, `release_images`, `release_connect`, `release_start`, `release_proceed`, `release_answer`, `release_stop`, `release_retry`, `release_close`, `release_runs`, `release_output`, `release_plan_back`, `release_go_back`, `release_export`, `release_import`, `release_logins`, `release_login_forget`, `release_accept`, `release_go_on` |
+| Config | `config_compare`, `config_keep` |
 | Round | `round_get`, `round_start`, `round_proceed`, `round_halt`, `round_carry_on`, `round_close`, `round_plan_back`, `round_go_back` |
 | Log | `logs_sets`, `logs_set_save`, `logs_set_delete`, `logs_show`, `logs_close`, `logs_retry`, `logs_answer`, `logs_query`, `logs_around`, `logs_export` |
 | Notification | `notes_load`, `note_add`, `notes_seen`, `notes_clear`, `notice_try`, `chat_save`, `chat_delete`, `chat_try`, `chat_places` |

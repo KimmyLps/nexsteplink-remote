@@ -551,8 +551,11 @@ function WorkloadPanel({ workload }: { workload: Workload }) {
             {detail.pods.map((pod) => (
               <div key={pod.name} className="kv" style={{ fontSize: 12.5 }} title={pod.message ?? undefined}>
                 <i className={`led ${pod.isReady ? "ready" : pod.status === "Running" || pod.status === "Pending" || pod.status === "ContainerCreating" ? "busy" : "fail"}`} />
-                <span className="mono full grow">{pod.name}</span>
-                <span className="mut" style={{ whiteSpace: "nowrap" }}>{podText(pod, containers[0]?.name)}</span>
+                <span className="grow">
+                  <span className="mono full">{pod.name}</span>
+                  <br />
+                  <span className="mut">{podText(pod, containers[0]?.name)}</span>
+                </span>
                 <button
                   className="btn"
                   style={{ height: 28, padding: "0 10px" }}

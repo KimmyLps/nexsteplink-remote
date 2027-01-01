@@ -74,6 +74,8 @@ lists the checksums.
 - Commands that run by themselves on connecting, one after the other
 - Saved SSH tunnels that turn on with a switch or with the app, without an open terminal
 - Folders synced one way, after showing which files differ
+- Work that goes on when the connection drops: the terminal comes back to the same screen, and work left running waits on the server (uses `tmux` there)
+- Files edited on the server itself, with the changes shown before they are saved, the last ten versions kept, and nginx settings tested before a reload
 - Files over SFTP, with a transfer queue that can pause, resume and ask before overwriting
 - Passwords and passphrases kept in the operating system's keychain, never in the app's own files
 - Every server's identity checked before anything is sent to it
@@ -88,6 +90,8 @@ lists the checksums.
 - One encrypted file that moves everything to another computer
 - Any number of environments per app, each with its own folder, branch and image
 - Rancher workloads by namespace, with their version, pods and logs, and a way back to the version before
+- A shell in any pod, through Rancher
+- The config of two environments side by side before a release, with what is missing first and secrets never shown
 - Snippets for the commands you use often
 - Dark and light themes, in English and Thai
 

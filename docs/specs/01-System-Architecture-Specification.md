@@ -242,6 +242,8 @@ pub trait ConnectionManager: Send + Sync {
 - Frontend sends user input and receives bounded output chunks.
 - Handle resize events explicitly.
 - Support cancellation and cleanup when tabs close.
+- A server can be set to keep its work. Its terminals then run in a tmux of the app's own on that server, over an exec channel in tmux's control mode, and the app attaches again after a drop. Nothing is installed on the server.
+- A shell in a pod uses the WebSocket of the Kubernetes API behind Rancher, and is a terminal like any other to the rest of the app.
 
 Data flow:
 

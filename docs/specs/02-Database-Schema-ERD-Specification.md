@@ -604,6 +604,31 @@ ALTER TABLE release_apps ADD COLUMN needs_review INTEGER NOT NULL DEFAULT 0 CHEC
 - `notes` keeps the newest 100. `unsent_json` names the chats that a note did not reach.
 - The lines of a log are never stored. A set only says where to read.
 
+### 6.15 Accepted Config Differences and Kept Work (v1.x)
+```sql
+-- Differences between two environments that the user has looked at and accepted.
+-- The mark changes when a value does. It holds no value, and nothing of a secret.
+CREATE TABLE kept_config (
+  app_id TEXT NOT NULL,
+  place TEXT NOT NULL,
+  row_name TEXT NOT NULL,
+  mark TEXT NOT NULL,
+  PRIMARY KEY (app_id, place, row_name),
+  FOREIGN KEY (app_id) REFERENCES release_apps(id) ON DELETE CASCADE
+);
+
+-- Servers whose terminals go on through a dropped connection.
+ALTER TABLE servers ADD COLUMN keeps_work INTEGER NOT NULL DEFAULT 0 CHECK (keeps_work IN (0, 1));
+
+-- Servers where work was left running, to look at when the app starts. What ran there isn't kept.
+CREATE TABLE left_work (
+  server_id TEXT NOT NULL PRIMARY KEY,
+  FOREIGN KEY (server_id) REFERENCES servers(id) ON DELETE CASCADE
+);
+```
+
+- The command of work that was left is only a label in the tmux on that server.
+
 ## 7. Table Inventory and Module Ownership
 
 | Table | Owning module | Release |
@@ -632,6 +657,8 @@ ALTER TABLE release_apps ADD COLUMN needs_review INTEGER NOT NULL DEFAULT 0 CHEC
 | `notes` | Notifications | v1.x |
 | `chats` | Notifications | v1.x |
 | `log_sets` | Logs | v1.x |
+| `kept_config` | Release | v1.x |
+| `left_work` | Terminal | v1.x |
 
 ## 8. Repository Layer
 

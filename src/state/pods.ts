@@ -49,13 +49,25 @@ export function reopen(paneId: string, target: PodTarget): void {
   void connect(paneId);
 }
 
+/** A shell closes a moment before its pod is gone, and the new pod takes a moment to run. */
+const LOOK_AGAIN_MS = [1500, 4000, 10_000];
+
 /** Finds out whether a shell ended because its pod is gone, and which pod runs instead. */
 export async function findReplacement(paneId: string): Promise<void> {
   const target = get().panes[paneId]?.pod;
   if (!target) return;
-  const detail = await ipc.readWorkload(target.workload).catch(() => null);
-  const now = get().panes[paneId];
-  const isWaiting = now?.pod === target && (now.status === "closed" || now.status === "failed");
-  if (!detail || !isWaiting || detail.pods.some(({ name }) => name === target.pod)) return;
-  patchPane(paneId, { replacedBy: podToTry(detail.pods) });
+  const isWaiting = () => {
+    const pane = get().panes[paneId];
+    return pane?.pod === target && (pane.status === "closed" || pane.status === "failed");
+  };
+  for (const wait of [0, ...LOOK_AGAIN_MS]) {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    if (!isWaiting()) return;
+    const detail = await ipc.readWorkload(target.workload).catch(() => null);
+    if (!detail || !isWaiting()) return;
+    if (detail.pods.some(({ name, status }) => name === target.pod && status !== "Terminating")) continue;
+    const replacedBy = podToTry(detail.pods.filter(({ name }) => name !== target.pod));
+    patchPane(paneId, { replacedBy });
+    if (replacedBy) return;
+  }
 }
