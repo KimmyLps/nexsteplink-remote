@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { LogPlace } from "../ipc/bindings/LogPlace";
-import { colorsFor, LOG_COLORS, logParts, placeKey, requestId, searchMarks } from "./logs";
+import { colorsFor, LOG_COLORS, logParts, placeKey, requestId, searchMarks, splitOrigin } from "./logs";
 
 const file = (path: string): LogPlace => ({ kind: "file", serverId: "s", path });
 const looks = (text: string, query: string) => logParts(text, searchMarks(query)).map(({ text, look }) => [text, look]);
 
 describe("logs", () => {
+  it("keeps the end of a pod's name apart, which is what differs", () => {
+    expect(splitOrigin("6c9d8f7b5d-x2k4p")).toEqual(["6c9d8f7b5d", "-x2k4p"]);
+    expect(splitOrigin("web-0")).toEqual(["web", "-0"]);
+    expect(splitOrigin("access.log")).toEqual(["", "access.log"]);
+  });
+
   it("marks words and patterns, and never what was left out", () => {
     expect(looks("pay Failed (1)", "failed -pay")).toEqual([["pay ", ""], ["Failed", "hit"], [" (1)", ""]]);
     expect(looks("answer 502 now", "/5\\d\\d/")).toEqual([["answer ", ""], ["502", "hit"], [" now", ""]]);

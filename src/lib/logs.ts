@@ -26,6 +26,17 @@ export function placeText(place: LogPlace): string {
   }
 }
 
+/** What tells lines of one source apart: the pod, or else where the source is. */
+export function originText(place: LogPlace, origin: string | null): string {
+  return origin ?? (place.kind === "file" ? (place.path.split("/").at(-1) ?? "") : placeText(place));
+}
+
+/** The end of a pod's name is what differs, so it stays when there is no room for all of it. */
+export function splitOrigin(text: string): [start: string, end: string] {
+  const at = text.lastIndexOf("-");
+  return at > 0 && text.length - at <= 12 ? [text.slice(0, at), text.slice(at)] : ["", text];
+}
+
 /** Keeps the colours that are in use, and gives new sources those that are free. */
 export function colorsFor(places: LogPlace[], before: Record<string, string>): Record<string, string> {
   const colors: Record<string, string> = {};
