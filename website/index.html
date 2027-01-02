@@ -252,6 +252,17 @@
           <p>Check that a file is the one GitHub built, with the <a href="https://cli.github.com">GitHub CLI</a>:</p>
           <div class="cmd"><code>gh attestation verify Nex-Remote-linux-x64.deb --repo KimmyLps/nexsteplink-remote</code><button type="button" data-copy>Copy</button></div>
         </div>
+        <div class="policy" id="code-signing">
+          <h3>Code signing policy</h3>
+          <p>The installers on this page are not signed yet. We plan to have the Windows installer signed through SignPath Foundation, which signs open source projects. If the project is accepted, this will apply from the first signed version:</p>
+          <p><b>Free code signing provided by <a href="https://about.signpath.io/">SignPath.io</a>, certificate by <a href="https://signpath.org/">SignPath Foundation</a>.</b></p>
+          <ul>
+            <li>Only installers that GitHub Actions builds from the public source are signed.</li>
+            <li>Committers and reviewers: <a href="https://github.com/KimmyLps">KimmyLps</a>. Changes from anyone else are reviewed before they are merged.</li>
+            <li>Approver: <a href="https://github.com/KimmyLps">KimmyLps</a>, who approves the signing of each release by hand.</li>
+            <li>Privacy: the <a href="https://nex-remote-privacy.vercel.app/">privacy policy</a> says what the app keeps and what it sends.</li>
+          </ul>
+        </div>
       </section>
 
       <section class="open" aria-labelledby="open-h">
@@ -279,6 +290,8 @@ npm run tauri dev</code><button type="button" data-copy>Copy</button></div>
       <nav aria-label="Footer">
         <a href="https://github.com/KimmyLps/nexsteplink-remote/releases">All releases</a>
         <a href="https://github.com/KimmyLps/nexsteplink-remote/blob/main/SECURITY.md">Report a security problem</a>
+        <a href="#code-signing">Code signing policy</a>
+        <a href="https://nex-remote-privacy.vercel.app/">Privacy policy</a>
         <a href="https://github.com/KimmyLps/nexsteplink-remote/blob/main/LICENSE">License</a>
       </nav>
     </footer>

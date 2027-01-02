@@ -208,6 +208,10 @@ details code { font-size: 14px; overflow-wrap: anywhere; }
 .cmd button { flex: none; min-height: 44px; min-width: 76px; padding: 0 14px; border: 0; border-radius: 6px; background: #16404a; }
 .cmd button:hover { background: #205661; }
 .down .cmd :focus-visible { outline-color: var(--teal); }
+.policy { margin-top: clamp(40px, 5vw, 72px); max-width: 72ch; }
+.policy h3 { font-size: 24px; }
+.policy p, .policy li { margin-top: 12px; color: #0b3a40; }
+.policy ul { padding-left: 20px; list-style: disc; }
 
 .open { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 48px clamp(32px, 4vw, 64px); align-items: end; }
 .open h2 { font-size: clamp(34px, 4vw, 54px); }

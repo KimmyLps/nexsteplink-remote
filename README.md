@@ -65,6 +65,17 @@ lists the checksums.
 
 </details>
 
+### Code signing policy
+
+The installers are not signed yet. We plan to have the Windows installer signed through SignPath
+Foundation. If the project is accepted, this will apply from the first signed version: free code
+signing provided by [SignPath.io](https://about.signpath.io/), certificate by
+[SignPath Foundation](https://signpath.org/).
+
+- Committers and reviewers: [KimmyLps](https://github.com/KimmyLps)
+- Approver of each signed release: [KimmyLps](https://github.com/KimmyLps)
+- [Privacy policy](https://nex-remote-privacy.vercel.app/)
+
 ## Features
 
 - SSH and local terminals in tabs, split up to four ways, with one command sent to several servers
