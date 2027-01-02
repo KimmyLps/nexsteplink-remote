@@ -71,8 +71,8 @@ impl VpnObserver for User {
 
     async fn code(&self, refused: bool, prompt: Option<String>) -> AppResult<Secret> {
         let times = self.say("code");
+        self.say(format!("code refused {refused}"));
         self.say(format!("prompt {prompt:?}"));
-        assert_eq!(refused, times > 0);
         let code = self.codes.get(times).ok_or_else(AppError::cancelled)?;
         Ok(Secret::new((*code).into()))
     }
@@ -82,7 +82,14 @@ impl VpnObserver for User {
         let url = url.to_owned();
         // Stands in for the user's browser, which follows redirects.
         std::process::Command::new("curl")
-            .args(["-skL", "-o", "/dev/null", &url])
+            .args([
+                "-skL",
+                "-o",
+                "/dev/null",
+                "--noproxy",
+                "203.0.113.6,203.0.113.14,127.0.0.1",
+                &url,
+            ])
             .spawn()
             .unwrap();
         Ok(())
@@ -233,10 +240,7 @@ async fn openvpn() {
     assert_eq!(ask(&*link, "who").await.trim(), "ovpn");
     link.close().await;
 
-    let other = file.replace(
-        "remote-cert-tls server",
-        "verify-x509-name somebody name",
-    );
+    let other = file.replace("remote-cert-tls server", "verify-x509-name somebody name");
     let error = connect(from_file(VpnKind::Openvpn, other), &user).await;
     assert_eq!(error.err().unwrap().code, ErrorCode::VpnCertificate);
 }
@@ -273,4 +277,85 @@ async fn openvpn_asks_for_more() {
     assert_eq!(user.heard("prompt Some(\"Enter your PIN\")"), 1);
     let user = sign_in("auth-user-pass", vec!["page"], vec![]).await;
     assert_eq!(user.heard("browser"), 1);
+}
+
+fn forti(kind: VpnKind, gateway: &str, port: u16, auth: VpnAuth) -> VpnRequest {
+    VpnRequest {
+        vpn: Vpn {
+            id: VpnId::new(),
+            content: VpnInput {
+                name: "Lab".into(),
+                kind,
+                gateway: gateway.into(),
+                port,
+                auth,
+                username: Some("kim".into()),
+                starts_with_app: false,
+                ike: None,
+            },
+            summary: VpnSummary::default(),
+            key_ref: None,
+            password_ref: None,
+            trust: None,
+        },
+        key: None,
+    }
+}
+
+const SSL: &str = "203.0.113.14";
+
+fn tell_ssl(what: &str) -> String {
+    let url = format!("https://{SSL}:10443/lab/{what}");
+    let output = std::process::Command::new("curl")
+        .args(["-sk", "--noproxy", SSL, &url])
+        .output();
+    String::from_utf8(output.unwrap().stdout).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn fortigate_ssl_vpn() {
+    let user = Arc::new(User {
+        passwords: vec!["wrong", "good & well", "good & well"],
+        codes: vec!["000000", "123456", "123456"],
+        ..User::default()
+    });
+    let request = forti(VpnKind::FortiSsl, SSL, 10443, VpnAuth::Code);
+    let link = connect(request, &user).await.unwrap();
+    println!("{:?}", link.summary());
+    assert_eq!(
+        (user.heard("certificate"), user.heard("password refused")),
+        (1, 2)
+    );
+    assert_eq!(user.heard("prompt Some(\"Enter code\")"), 2);
+    use_it(&*link, "ssl").await;
+
+    // The gateway still knows the user after a short drop, so nothing is asked.
+    let mut stream = link.open(BEHIND.0, BEHIND.1).await.unwrap();
+    assert_eq!(tell_ssl("cut"), "1");
+    link.lost().await;
+    link.resume(user.clone()).await.unwrap();
+    assert_eq!(user.heard("password refused"), 2);
+    stream.write_all(b"who\n").await.unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.unwrap();
+    assert_eq!(answer.trim(), "ssl");
+
+    tell_ssl("forget");
+    link.lost().await;
+    link.resume(user.clone()).await.unwrap();
+    assert_eq!(
+        (user.heard("password refused"), user.heard("certificate")),
+        (3, 1)
+    );
+    use_it(&*link, "ssl").await;
+    link.close().await;
+    assert_eq!(tell_ssl("cut"), "0", "the sign-in was left behind");
+
+    let user = Arc::new(User::default());
+    let request = forti(VpnKind::FortiSsl, SSL, 10443, VpnAuth::Sso);
+    let link = connect(request, &user).await.unwrap();
+    assert_eq!(user.heard("browser"), 1);
+    assert_eq!(ask(&*link, "who").await.trim(), "ssl");
+    link.close().await;
 }

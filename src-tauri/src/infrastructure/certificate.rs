@@ -3,7 +3,7 @@
 
 use crate::domain::rancher::CertificateTrust;
 use rustls::{
-    DigitallySignedStruct, Error, RootCertStore, SignatureScheme,
+    ClientConfig, DigitallySignedStruct, Error, RootCertStore, SignatureScheme,
     client::{
         WebPkiServerVerifier,
         danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
@@ -67,7 +67,7 @@ impl Presented {
 }
 
 #[derive(Debug)]
-pub(super) struct Checker {
+struct Checker {
     provider: Arc<CryptoProvider>,
     /// Missing when this computer has no list of issuers.
     computer: Option<Verifier>,
@@ -77,8 +77,29 @@ pub(super) struct Checker {
     refused: Arc<Mutex<Option<Presented>>>,
 }
 
+/// A client that accepts what the computer knows and `accepted`, and nothing else. What it turns
+/// away is left in `refused`.
+pub(super) fn tls_client(
+    accepted: Option<CertificateTrust>,
+    refused: &Arc<Mutex<Option<Presented>>>,
+) -> Result<ClientConfig, Error> {
+    let provider = ring_provider();
+    let checker = Checker::new(provider.clone(), accepted, Arc::clone(refused));
+    Ok(ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(checker))
+        .with_no_client_auth())
+}
+
+pub(super) fn ring_provider() -> Arc<CryptoProvider> {
+    // The SSH library brings this one along. A second one would only make the app bigger.
+    #[allow(deprecated)]
+    Arc::new(rustls::crypto::ring::default_provider())
+}
+
 impl Checker {
-    pub(super) fn new(
+    fn new(
         provider: Arc<CryptoProvider>,
         accepted: Option<CertificateTrust>,
         refused: Arc<Mutex<Option<Presented>>>,

@@ -1,8 +1,6 @@
 //! Reads the `.ovpn` file of an OpenVPN client.
 
-use super::{
-    Net, ProfileProblem, ProfileProblemKind as Problem, VpnAuth, VpnProfile, VpnSummary,
-};
+use super::{Net, ProfileProblem, ProfileProblemKind as Problem, VpnAuth, VpnProfile, VpnSummary};
 use crate::domain::secret::Secret;
 use std::{collections::HashMap, net::Ipv4Addr};
 use zeroize::Zeroizing;
@@ -136,7 +134,10 @@ pub fn outside_files(text: &str) -> Vec<(String, String)> {
             }
             continue;
         }
-        if let Some(name) = line.strip_prefix('<').and_then(|rest| rest.strip_suffix('>')) {
+        if let Some(name) = line
+            .strip_prefix('<')
+            .and_then(|rest| rest.strip_suffix('>'))
+        {
             block = Some(name.to_owned());
             continue;
         }
@@ -191,10 +192,14 @@ impl OvpnProfile {
         for line in text.lines() {
             let trimmed = line.trim();
             if let Some((name, mut content)) = block.take() {
-                if trimmed.strip_prefix("</").and_then(|rest| rest.strip_suffix('>')) == Some(name)
+                if trimmed
+                    .strip_prefix("</")
+                    .and_then(|rest| rest.strip_suffix('>'))
+                    == Some(name)
                 {
                     if name == "connection" {
-                        settings.extend(content.lines().map(words).filter(|words| !words.is_empty()));
+                        settings
+                            .extend(content.lines().map(words).filter(|words| !words.is_empty()));
                     } else {
                         files.insert(name, content);
                     }
@@ -205,7 +210,10 @@ impl OvpnProfile {
                 }
                 continue;
             }
-            if let Some(name) = trimmed.strip_prefix('<').and_then(|rest| rest.strip_suffix('>')) {
+            if let Some(name) = trimmed
+                .strip_prefix('<')
+                .and_then(|rest| rest.strip_suffix('>'))
+            {
                 block = Some((name, Zeroizing::new(String::new())));
                 continue;
             }
@@ -226,7 +234,9 @@ impl OvpnProfile {
         let has = |name: &str| find(name).is_some();
         let first = |name: &str| find(name).and_then(|args| args.first()).cloned();
 
-        let device = first("dev-type").or_else(|| first("dev")).unwrap_or_default();
+        let device = first("dev-type")
+            .or_else(|| first("dev"))
+            .unwrap_or_default();
         if device.starts_with("tap") {
             return Err(Problem::Tap.into());
         }

@@ -6,6 +6,7 @@ use crate::{
         vpn::openvpn::{NameCheck, OvpnProfile},
     },
     error::{AppError, AppResult},
+    infrastructure::certificate::ring_provider,
 };
 use rustls::{
     CertificateError, ClientConfig, DigitallySignedStruct, Error, RootCertStore, SignatureScheme,
@@ -13,7 +14,7 @@ use rustls::{
         danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
         verify_server_cert_signed_by_trust_anchor,
     },
-    crypto::{CryptoProvider, ring, verify_tls12_signature, verify_tls13_signature},
+    crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature},
     pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime, pem::PemObject},
     server::ParsedCertificate,
 };
@@ -36,7 +37,7 @@ struct Checker {
 
 pub(super) fn config(profile: &OvpnProfile) -> AppResult<Arc<ClientConfig>> {
     let unreadable = |what: &str| AppError::validation(format!("The {what} can't be read."));
-    let provider = Arc::new(ring::default_provider());
+    let provider = ring_provider();
     let mut roots = RootCertStore::empty();
     for certificate in CertificateDer::pem_slice_iter(profile.ca.as_bytes()) {
         let certificate = certificate.map_err(|_| unreadable("issuer in the file"))?;

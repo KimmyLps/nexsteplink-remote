@@ -2,15 +2,15 @@
 //! into connections.
 
 mod crypto;
+mod forti_ssl;
+mod gateway;
 mod openvpn;
 mod stack;
 mod wireguard;
 
 use crate::{
     application::ports::{TunnelStream, VpnConnector, VpnLink, VpnObserver, VpnRequest},
-    domain::{
-        vpn::{Net, VpnKind, VpnSummary},
-    },
+    domain::vpn::{Net, VpnKind, VpnSummary},
     error::{AppError, AppResult, ErrorCode},
 };
 use async_trait::async_trait;
@@ -140,12 +140,13 @@ fn dialer(request: VpnRequest) -> AppResult<Box<dyn Dialer>> {
         )
     };
     Ok(match request.vpn.content.kind {
-        VpnKind::Wireguard => {
-            Box::new(wireguard::Wireguard::new(&request.key.ok_or_else(key_missing)?)?)
-        }
-        VpnKind::Openvpn => {
-            Box::new(openvpn::Openvpn::new(&request.key.ok_or_else(key_missing)?)?)
-        }
+        VpnKind::Wireguard => Box::new(wireguard::Wireguard::new(
+            &request.key.ok_or_else(key_missing)?,
+        )?),
+        VpnKind::Openvpn => Box::new(openvpn::Openvpn::new(
+            &request.key.ok_or_else(key_missing)?,
+        )?),
+        VpnKind::FortiSsl => Box::new(forti_ssl::FortiSsl::new(&request.vpn)),
         _ => return Err(AppError::internal()),
     })
 }
@@ -157,7 +158,12 @@ impl VpnLink for Link {
         VpnSummary {
             address: Some(current.settings.address.to_string()),
             networks: current.networks.iter().map(ToString::to_string).collect(),
-            dns: current.settings.dns.iter().map(ToString::to_string).collect(),
+            dns: current
+                .settings
+                .dns
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
             ..VpnSummary::default()
         }
     }

@@ -91,7 +91,9 @@ impl WgProfile {
                     private_key = key(value);
                     ok = private_key.is_some();
                 }
-                (Some("[interface]"), "address") => addresses.extend(list(value).map(str::to_owned)),
+                (Some("[interface]"), "address") => {
+                    addresses.extend(list(value).map(str::to_owned))
+                }
                 (Some("[interface]"), "dns") => {
                     for item in list(value) {
                         match item.parse::<std::net::IpAddr>() {
@@ -258,7 +260,10 @@ mod tests {
         assert_eq!(profile.domains, ["lab.example"]);
         assert_eq!(profile.peers[0].keepalive, Some(25));
         let shown = profile.shown();
-        assert_eq!((shown.gateway.as_str(), shown.port), ("lab.example.org", 51000));
+        assert_eq!(
+            (shown.gateway.as_str(), shown.port),
+            ("lab.example.org", 51000)
+        );
         assert_eq!(shown.summary.networks, ["10.7.0.0/24"]);
         assert!(shown.summary.has_scripts && !shown.summary.all_traffic);
     }
@@ -271,7 +276,10 @@ mod tests {
         assert_eq!(problem("client\nremote a 1194\n").kind, Problem::IsOpenvpn);
         assert_eq!(problem("hello").kind, Problem::Unreadable);
         let typo = problem(&file().replacen(KEY, "AAEC", 1));
-        assert_eq!((typo.kind, typo.names), (Problem::Wrong, vec!["PrivateKey".into()]));
+        assert_eq!(
+            (typo.kind, typo.names),
+            (Problem::Wrong, vec!["PrivateKey".into()])
+        );
         let v6 = problem(&file().replace("10.7.0.4/24, ", ""));
         assert_eq!(v6.kind, Problem::Ipv6Only);
     }
