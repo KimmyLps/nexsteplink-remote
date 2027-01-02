@@ -38,6 +38,8 @@ cargo test
 
 `cargo test` also rewrites the TypeScript types in `src/ipc/bindings`. Commit them if they change.
 
+The website is in `website`. `npm run website` starts it, and a change on `main` publishes it.
+
 ## Pull requests
 
 1. Fork the repository and make a branch from `main`.

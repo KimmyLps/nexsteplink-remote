@@ -7,9 +7,11 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "check": "tsc && eslint src",
+    "check": "tsc && eslint src website",
     "test": "vitest run",
     "tauri": "tauri",
+    "website": "vite website -c website/vite.config.ts",
+    "website:build": "vite build website -c website/vite.config.ts",
     "package:msix": "node packaging/msix/build.mjs"
   },
   "dependencies": {
