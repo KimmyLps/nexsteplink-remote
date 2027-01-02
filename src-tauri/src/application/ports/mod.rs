@@ -7,6 +7,7 @@ mod rancher;
 mod repositories;
 mod shell;
 mod ssh;
+mod vpn;
 
 pub use backup::*;
 pub use logs::*;
@@ -15,6 +16,7 @@ pub use rancher::*;
 pub use repositories::*;
 pub use shell::*;
 pub use ssh::*;
+pub use vpn::*;
 
 use crate::{domain::secret::Secret, error::AppResult};
 use async_trait::async_trait;

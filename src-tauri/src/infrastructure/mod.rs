@@ -8,3 +8,4 @@ pub mod logging;
 pub mod platform;
 pub mod rancher;
 pub mod ssh;
+pub mod vpn;

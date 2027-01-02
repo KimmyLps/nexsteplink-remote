@@ -30,6 +30,7 @@ pub mod snippet;
 pub mod sync;
 pub mod transfer;
 pub mod tunnel;
+pub mod vpn;
 pub mod workspace;
 
 use std::time::{SystemTime, UNIX_EPOCH};

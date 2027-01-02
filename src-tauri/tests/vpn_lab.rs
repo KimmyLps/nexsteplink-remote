@@ -1,0 +1,276 @@
+//! Connects to real VPN gateways. They need root and packages that most machines don't have, so
+//! these tests only run when asked for:
+//!
+//! ```text
+//! sudo tests/vpn-lab/up.sh
+//! cargo test --test vpn_lab -- --ignored
+//! ```
+
+use async_trait::async_trait;
+use nex_remote_lib::{
+    application::ports::*,
+    domain::{ids::VpnId, rancher::CertificateTrust, secret::Secret, vpn::*},
+    error::{AppError, AppResult, ErrorCode},
+    infrastructure::vpn::VpnClient,
+};
+use sha2::{Digest, Sha256};
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+const BEHIND: (&str, u16) = ("10.10.0.10", 7000);
+
+#[derive(Default)]
+struct User {
+    passwords: Vec<&'static str>,
+    codes: Vec<&'static str>,
+    log: Mutex<Vec<String>>,
+}
+
+impl User {
+    fn say(&self, what: impl Into<String>) -> usize {
+        let mut log = self.log.lock().unwrap();
+        let what = what.into();
+        let times = log.iter().filter(|line| **line == what).count();
+        log.push(what);
+        times
+    }
+
+    fn heard(&self, what: &str) -> usize {
+        self.log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|line| line.starts_with(what))
+            .count()
+    }
+}
+
+#[async_trait]
+impl VpnObserver for User {
+    fn step(&self, step: VpnStep) {
+        self.say(format!("step {step:?}"));
+    }
+
+    async fn certificate(&self, certificate: UnknownCertificate) -> AppResult<CertificateTrust> {
+        self.say("certificate");
+        Ok(certificate.trust)
+    }
+
+    async fn sign_in(&self, refused: bool) -> AppResult<SignIn> {
+        let times = self.say("password");
+        self.say(format!("password refused {refused}"));
+        let password = self.passwords.get(times).ok_or_else(AppError::cancelled)?;
+        Ok(SignIn {
+            username: "kim".into(),
+            password: Secret::new((*password).into()),
+        })
+    }
+
+    async fn code(&self, refused: bool, prompt: Option<String>) -> AppResult<Secret> {
+        let times = self.say("code");
+        self.say(format!("prompt {prompt:?}"));
+        assert_eq!(refused, times > 0);
+        let code = self.codes.get(times).ok_or_else(AppError::cancelled)?;
+        Ok(Secret::new((*code).into()))
+    }
+
+    fn browser(&self, url: &str) -> AppResult<()> {
+        self.say("browser");
+        let url = url.to_owned();
+        // Stands in for the user's browser, which follows redirects.
+        std::process::Command::new("curl")
+            .args(["-skL", "-o", "/dev/null", &url])
+            .spawn()
+            .unwrap();
+        Ok(())
+    }
+}
+
+fn lab(file: &str) -> String {
+    let lab = std::env::var("LAB").unwrap_or_else(|_| "/tmp/vpn-lab".into());
+    std::fs::read_to_string(format!("{lab}/{file}")).expect("run tests/vpn-lab/up.sh first")
+}
+
+fn from_file(kind: VpnKind, text: String) -> VpnRequest {
+    let VpnProfile {
+        gateway,
+        port,
+        auth,
+        summary,
+    } = read_profile(kind, &text).unwrap();
+    VpnRequest {
+        vpn: Vpn {
+            id: VpnId::new(),
+            content: VpnInput {
+                name: "Lab".into(),
+                kind,
+                gateway,
+                port,
+                auth,
+                username: None,
+                starts_with_app: false,
+                ike: None,
+            },
+            summary,
+            key_ref: None,
+            password_ref: None,
+            trust: None,
+        },
+        key: Some(Secret::new(text)),
+    }
+}
+
+async fn ask(link: &dyn VpnLink, order: &str) -> String {
+    let mut stream = link.open(BEHIND.0, BEHIND.1).await.unwrap();
+    stream
+        .write_all(format!("{order}\n").as_bytes())
+        .await
+        .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.unwrap();
+    answer
+}
+
+/// Who is there, then data down and up, and both at once.
+async fn use_it(link: &dyn VpnLink, office: &str) {
+    assert_eq!(ask(link, "who").await.trim(), office);
+    let size = 20_000_000;
+    let down = async {
+        let started = Instant::now();
+        assert_eq!(ask(link, &format!("down {size}")).await.len(), size);
+        started.elapsed()
+    };
+    let up = async {
+        let started = Instant::now();
+        let mut stream = link.open(BEHIND.0, BEHIND.1).await.unwrap();
+        let data = vec![b'y'; size];
+        stream
+            .write_all(format!("up {size}\n").as_bytes())
+            .await
+            .unwrap();
+        stream.write_all(&data).await.unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).await.unwrap();
+        let expected: String = Sha256::digest(&data)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!(answer.trim(), expected);
+        started.elapsed()
+    };
+    let whole = tokio::time::timeout(Duration::from_secs(40), async { tokio::join!(down, up) });
+    let (down, up) = whole.await.expect("the data stalled");
+    println!("{office}: {size} bytes down in {down:?}, up in {up:?}");
+}
+
+async fn connect(request: VpnRequest, user: &Arc<User>) -> AppResult<Arc<dyn VpnLink>> {
+    VpnClient.connect(request, user.clone()).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn wireguard() {
+    let user = Arc::new(User::default());
+    let link = connect(from_file(VpnKind::Wireguard, lab("wg.conf")), &user)
+        .await
+        .unwrap();
+    use_it(&*link, "wg").await;
+    let refused = link.open("10.10.0.10", 1).await.err().unwrap();
+    println!("{refused:?}");
+    assert!(link.open("10.20.0.1", 1).await.is_err());
+
+    // A connection that is open carries on after the gateway is reached again.
+    let mut stream = link.open(BEHIND.0, BEHIND.1).await.unwrap();
+    link.resume(user.clone()).await.unwrap();
+    stream.write_all(b"who\n").await.unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.unwrap();
+    assert_eq!(answer.trim(), "wg");
+    link.close().await;
+
+    let wrong = lab("wg.conf").replace(&lab("wgp").trim()[..10], "AAAAAAAAAA");
+    let error = connect(from_file(VpnKind::Wireguard, wrong), &user).await;
+    println!("{:?}", error.err().unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn openvpn() {
+    let user = Arc::new(User {
+        passwords: vec!["wrong", "good", "good", "good"],
+        ..User::default()
+    });
+    let file = lab("ovpn-new.ovpn");
+    let link = connect(from_file(VpnKind::Openvpn, file.clone()), &user).await;
+    let link = link.unwrap();
+    assert_eq!(user.heard("password refused true"), 1);
+    println!("{:?}", link.summary());
+    use_it(&*link, "ovpn").await;
+
+    // The gateway changes the keys every few seconds.
+    let mut stream = link.open(BEHIND.0, BEHIND.1).await.unwrap();
+    let watch = async {
+        loop {
+            // A gateway this hasty may also want a new sign-in now and then.
+            link.lost().await;
+            link.resume(user.clone()).await.unwrap();
+            println!("the gateway ended it, and took it back");
+        }
+    };
+    tokio::select! {
+        () = watch => {}
+        () = tokio::time::sleep(Duration::from_secs(25)) => {}
+    }
+    use_it(&*link, "ovpn").await;
+    // The gateway's own token does for the password.
+    link.resume(user.clone()).await.unwrap();
+    println!("{:?}", link.summary());
+    // This gateway gives another address each time, so what was open has to end.
+    assert!(stream.write_all(b"who\n").await.is_err());
+    assert_eq!(ask(&*link, "who").await.trim(), "ovpn");
+    link.close().await;
+
+    let other = file.replace(
+        "remote-cert-tls server",
+        "verify-x509-name somebody name",
+    );
+    let error = connect(from_file(VpnKind::Openvpn, other), &user).await;
+    assert_eq!(error.err().unwrap().code, ErrorCode::VpnCertificate);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn openvpn_with_old_settings() {
+    let user = Arc::new(User::default());
+    let link = connect(from_file(VpnKind::Openvpn, lab("ovpn-old.ovpn")), &user).await;
+    let link = link.unwrap();
+    use_it(&*link, "ovpn").await;
+    link.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn openvpn_asks_for_more() {
+    let sign_in = async |more: &str, passwords, codes| {
+        let user = Arc::new(User {
+            passwords,
+            codes,
+            ..User::default()
+        });
+        let file = lab("ovpn-v2.ovpn").replace("auth-user-pass", more);
+        let link = connect(from_file(VpnKind::Openvpn, file), &user).await;
+        assert_eq!(ask(&*link.unwrap(), "who").await.trim(), "ovpn");
+        user
+    };
+    sign_in("auth-user-pass", vec!["good"], vec![]).await;
+    let both = "auth-user-pass\nstatic-challenge \"Code?\" 1";
+    let user = sign_in(both, vec!["good", "good"], vec!["123456"]).await;
+    assert_eq!(user.heard("prompt Some(\"Code?\")"), 1);
+    let user = sign_in("auth-user-pass", vec!["ask"], vec!["123456"]).await;
+    assert_eq!(user.heard("prompt Some(\"Enter your PIN\")"), 1);
+    let user = sign_in("auth-user-pass", vec!["page"], vec![]).await;
+    assert_eq!(user.heard("browser"), 1);
+}
