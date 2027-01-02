@@ -44,6 +44,8 @@ interface Block {
   isAuto: boolean;
   /** Rows after the command's first line that belong to it, such as in a loop typed line by line. */
   moreRows: number;
+  /** Something was typed before Enter. */
+  hasCommand: boolean;
 }
 
 const MAX_BLOCKS = 200;
@@ -92,6 +94,8 @@ export class Blocks {
   private blocks: Block[] = [];
   /** Where the shell said that a prompt starts. */
   private announced: IMarker | null = null;
+  /** The prompt that waits was wiped off the screen, and the shell is about to draw it again. */
+  private isWiped = false;
   /** Something was typed since the last prompt appeared or the last command started. */
   private isTyped = false;
   private firstHost: string | null = null;
@@ -115,7 +119,14 @@ export class Blocks {
     terminal.onScroll(() => this.draw());
     terminal.parser.registerOscHandler(133, (report) => this.reported(report));
     beforeErasing(terminal, (first, last) => {
-      this.remove(this.blocks.filter(({ marker }) => marker.line >= first && marker.line <= last));
+      this.wipe(this.blocks.filter(({ marker }) => marker.line >= first && marker.line <= last));
+    });
+    // A reset of the whole terminal.
+    terminal.parser.registerEscHandler({ final: "c" }, () => {
+      this.wipe(this.blocks);
+      this.announced?.dispose();
+      this.announced = null;
+      return false;
     });
   }
 
@@ -251,6 +262,7 @@ export class Blocks {
       this.isTyped = true;
       return;
     }
+    const hasCommand = this.isTyped;
     this.isTyped = false;
     const buffer = this.terminal.buffer.active;
     if (!last || buffer.type !== "normal") return;
@@ -269,6 +281,7 @@ export class Blocks {
       if (start) last.start = { marker: this.markerAt(start.line), x: start.x };
     }
     last.status = "running";
+    last.hasCommand = hasCommand;
     last.startedAt = performance.now();
     const now = new Date();
     last.clock = [now.getHours(), now.getMinutes()].map((part) => String(part).padStart(2, "0")).join(":");
@@ -302,8 +315,14 @@ export class Blocks {
     if (buffer.type !== "normal") return;
     this.forgetOverwritten();
     const line = buffer.baseY + buffer.cursorY;
+    // Windows passes the report on before it clears the screen, which leaves it on a line far below.
+    const isLeftBehind = this.announced !== null && this.announced.line > line && this.isBlank(this.announced.line, buffer.length);
+    if ((isLeftBehind || (this.isWiped && !this.announced)) && !this.isBlank(line, line + 1)) {
+      this.announced?.dispose();
+      this.announced = this.markerAt(this.topOfText(line));
+    }
     let last = this.blocks.at(-1);
-    if (last?.parts && last.marker.line === line) return;
+    if (last?.parts && last.marker.line === line && !this.isPromptAgain(last)) return;
     const parts = readPrompt(this.lineText(line, buffer.cursorX), this.isTyped);
     const isPlain = parts && this.hasPlainBackground(line, promptText(parts).length);
     if (!isPlain && !this.announced) return;
@@ -315,9 +334,17 @@ export class Blocks {
     }
     if (last) this.finish(last);
     const marker = isPlain ? this.terminal.registerMarker(0) : this.markerAt(this.announced!.line);
+    // Prompts only go down the screen, so what was on these lines is no longer there.
+    this.remove(this.blocks.filter((block) => block.marker.line >= marker.line));
     this.announced?.dispose();
     this.announced = null;
     this.add(marker, isPlain ? parts : null);
+  }
+
+  /** The screen was cleared, and the new prompt took the place of the one that did it. */
+  private isPromptAgain(block: Block): boolean {
+    if (block.status !== "running") return block.status !== "prompt";
+    return block.hasCommand && this.terminal.buffer.active.cursorX === block.start?.x && !this.commandOf(block).trim();
   }
 
   private add(marker: IMarker, parts: PromptPart[] | null): void {
@@ -335,8 +362,10 @@ export class Blocks {
       code: null,
       moreRows: 0,
       isAuto: false,
+      hasCommand: false,
     };
     this.blocks.push(block);
+    this.isWiped = false;
     this.remove(this.blocks.slice(0, -MAX_BLOCKS));
     this.isTyped = false;
     const host = partOf(parts, "host");
@@ -363,9 +392,36 @@ export class Blocks {
 
   /** Clearing the screen, or a program that draws on it, takes the prompt's line away. */
   private forgetOverwritten(): void {
+    const { baseY, cursorY, length } = this.terminal.buffer.active;
+    const isGone = ({ marker: { line }, text }: Block, index: number) => {
+      if (line < 0) return true;
+      if (line < baseY) return false;
+      if (text) return !this.lineText(line).startsWith(text);
+      // Only the place of this prompt is known. Windows clears the screen by writing empty lines.
+      return line > baseY + cursorY && this.isBlank(line, this.blocks[index + 1]?.marker.line ?? length);
+    };
+    this.wipe(this.blocks.filter(isGone));
+  }
+
+  /** Removes what is no longer on the screen. */
+  private wipe(blocks: Block[]): void {
+    const last = this.blocks.at(-1);
+    if (last?.status === "prompt" && !last.parts && blocks.includes(last)) this.isWiped = true;
+    this.remove(blocks);
+  }
+
+  private isBlank(from: number, to: number): boolean {
+    for (let line = from; line < to; line++) {
+      if (this.lineText(line).trim()) return false;
+    }
+    return true;
+  }
+
+  /** The first of the lines with text that lead to this one. */
+  private topOfText(line: number): number {
     const { baseY } = this.terminal.buffer.active;
-    const isGone = ({ marker: { line }, text }: Block) => line < 0 || (line >= baseY && !this.lineText(line).startsWith(text));
-    this.remove(this.blocks.filter(isGone));
+    while (line > baseY && !this.isBlank(line - 1, line)) line--;
+    return line;
   }
 
   private remove(blocks: Block[]): void {
