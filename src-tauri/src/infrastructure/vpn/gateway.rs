@@ -87,23 +87,34 @@ impl Gateway {
                         tracing::debug!(kind = ?error.kind(), "no TLS with the gateway");
                         return Err(no_answer());
                     };
-                    let trust = observer.certificate(UnknownCertificate {
-                        host: self.host.clone(),
-                        fingerprint: presented.fingerprint.clone(),
-                        issuer: presented.issuer_name,
-                        valid_until: presented.valid_until,
-                        changed,
-                        trust: CertificateTrust {
-                            fingerprint: presented.fingerprint,
-                            issuer: presented.issuer,
-                        },
-                    });
+                    let trust = accept(observer, &self.host, presented, changed);
                     *lock(&self.trust) = Some(trust.await?);
                     asked = true;
                 }
             }
         }
     }
+}
+
+/// Has the user look at a certificate. Returns what to remember when they accept it.
+pub(super) async fn accept(
+    observer: &dyn VpnObserver,
+    host: &str,
+    presented: Presented,
+    changed: bool,
+) -> AppResult<CertificateTrust> {
+    let question = UnknownCertificate {
+        host: host.to_owned(),
+        fingerprint: presented.fingerprint.clone(),
+        issuer: presented.issuer_name,
+        valid_until: presented.valid_until,
+        changed,
+        trust: CertificateTrust {
+            fingerprint: presented.fingerprint,
+            issuer: presented.issuer,
+        },
+    };
+    observer.certificate(question).await
 }
 
 /// Waits for the browser to come back from the sign-in page.

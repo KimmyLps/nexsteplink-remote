@@ -1187,7 +1187,7 @@ fn read_given(asked: &[(u16, &[u8])]) -> Option<Given> {
             .filter(|name| !name.is_empty())
             .collect(),
         networks: all(SPLIT_NETWORKS)
-            .flat_map(|list| list.chunks_exact(14))
+            .flat_map(|list| list.as_chunks::<14>().0)
             .filter_map(|one| {
                 let mask: [u8; 4] = one[4..8].try_into().ok()?;
                 let first: [u8; 4] = one[..4].try_into().ok()?;
@@ -1236,8 +1236,8 @@ impl V1 {
             match body.get(4) {
                 Some(1) => self.over = true,
                 Some(3) => {
-                    for spi in body.get(8..).unwrap_or_default().chunks_exact(4) {
-                        let spi = u32::from_be_bytes(spi.try_into().expect("four bytes"));
+                    for spi in body.get(8..).unwrap_or_default().as_chunks::<4>().0 {
+                        let spi = u32::from_be_bytes(*spi);
                         if let Some(known) = esp.by_gateway_spi(spi) {
                             esp.retire(known.spi_in);
                         }

@@ -92,6 +92,29 @@ pub(super) fn tls_client(
         .with_no_client_auth())
 }
 
+/// The same decision outside TLS, about a certificate and those that came with it.
+pub(super) fn check(
+    accepted: Option<CertificateTrust>,
+    certificates: &[&[u8]],
+    host: &str,
+) -> Result<(), Option<Presented>> {
+    let refused = Arc::default();
+    let checker = Checker::new(ring_provider(), accepted, Arc::clone(&refused));
+    let mut all = certificates.iter().map(|one| CertificateDer::from(*one));
+    let (leaf, host) = (
+        all.next().ok_or(None)?,
+        ServerName::try_from(host).map_err(|_| None)?,
+    );
+    let others: Vec<_> = all.collect();
+    match checker.verify_server_cert(&leaf, &others, &host, &[], UnixTime::now()) {
+        Ok(_) => Ok(()),
+        Err(_) => Err(refused
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()),
+    }
+}
+
 pub(super) fn ring_provider() -> Arc<CryptoProvider> {
     // The SSH library brings this one along. A second one would only make the app bigger.
     #[allow(deprecated)]

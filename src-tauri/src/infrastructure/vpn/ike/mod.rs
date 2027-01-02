@@ -1,26 +1,36 @@
 //! IPsec for dial-in users: IKE in both versions, then ESP inside UDP.
 
+mod eap;
 mod esp;
 mod group;
+mod proof;
+mod sso;
 mod v1;
+mod v2;
 mod wire;
 
-use super::{Carrier, Dialer, Line, QUEUE, Settings, Wires, look_up, no_answer};
+use super::{
+    Carrier, Dialer, Line, QUEUE, Settings, Wires, failed,
+    gateway::{Gateway, accept},
+    lock, look_up, no_answer,
+};
 use crate::{
     application::ports::{VpnObserver, VpnRequest},
     domain::{
+        rancher::CertificateTrust,
         secret::Secret,
-        vpn::{DH_GROUPS, IkeMode, IkeSettings, IkeVersion, Net, VpnStep},
+        vpn::{DH_GROUPS, IkeMode, IkeSettings, IkeVersion, Net, VpnAuth, VpnStep},
     },
     error::{AppError, AppResult, ErrorCode},
+    infrastructure::certificate::check,
 };
 use async_trait::async_trait;
 use esp::Esp;
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
     sync::{
-        Arc,
-        atomic::{AtomicU16, Ordering},
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU16, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -233,7 +243,11 @@ pub(super) struct Ipsec {
     host: String,
     port: u16,
     settings: IkeSettings,
+    auth: VpnAuth,
     key: Secret,
+    trust: Mutex<Option<CertificateTrust>>,
+    /// Where the organisation's own page begins.
+    sso: Option<Gateway>,
     /// The group that the gateway took the last time, or zero.
     group: AtomicU16,
 }
@@ -244,7 +258,17 @@ impl Ipsec {
         Ok(Self {
             host: content.host().to_owned(),
             port: content.port,
+            sso: content.ike.as_ref().and_then(|ike| {
+                let port = ike.sso_port?;
+                Some(Gateway::new(
+                    content.host(),
+                    port,
+                    request.vpn.trust.clone(),
+                ))
+            }),
             settings: content.ike.clone().unwrap_or_default(),
+            auth: content.auth,
+            trust: Mutex::new(request.vpn.trust.clone()),
             key: request.key.unwrap_or_else(|| Secret::new(String::new())),
             group: AtomicU16::new(0),
         })
@@ -308,6 +332,99 @@ impl Ipsec {
     }
 }
 
+impl Ipsec {
+    async fn version_2(&self, to: SocketAddr, observer: &dyn VpnObserver) -> AppResult<Up> {
+        let mut wrong = false;
+        loop {
+            let sign_in = match &self.sso {
+                Some(gateway) => sso::sign_in(gateway, observer).await?,
+                None => observer.sign_in(wrong).await?,
+            };
+            let judge = Judge {
+                ipsec: self,
+                observer,
+                has_asked: AtomicBool::new(false),
+            };
+            let outcome = loop {
+                let mut udp = Udp::new(to).await?;
+                let known = self.group.load(Ordering::Relaxed);
+                let asked = v2::Asked {
+                    settings: &self.settings,
+                    key: self.key.expose().as_bytes(),
+                    sign_in: &sign_in,
+                    group: self
+                        .settings
+                        .group
+                        .unwrap_or(if known == 0 { 14 } else { known }),
+                    takes_codes: self.auth != VpnAuth::Password,
+                };
+                match v2::connect(&mut udp, observer, &asked, &judge).await {
+                    Ok(v2::Outcome::Connected {
+                        control,
+                        esp,
+                        given,
+                        group,
+                    }) => {
+                        self.group.store(group, Ordering::Relaxed);
+                        break Some(Up {
+                            udp,
+                            control,
+                            esp,
+                            given,
+                        });
+                    }
+                    Ok(v2::Outcome::Refused) => break None,
+                    // The gateway gave up while the user was looking at its certificate.
+                    Err(error)
+                        if error.code == ErrorCode::VpnUnreachable
+                            && judge.has_asked.swap(false, Ordering::Relaxed) => {}
+                    Err(error) => return Err(error),
+                }
+            };
+            if let Some(up) = outcome {
+                return Ok(up);
+            }
+            if self.sso.is_some() {
+                return Err(refused());
+            }
+            wrong = true;
+        }
+    }
+}
+
+struct Judge<'a> {
+    ipsec: &'a Ipsec,
+    observer: &'a dyn VpnObserver,
+    has_asked: AtomicBool,
+}
+
+#[async_trait]
+impl v2::Judge for Judge<'_> {
+    async fn judge(&self, shown: v2::Shown<'_>) -> AppResult<()> {
+        let Some(own) = shown.certificates.first() else {
+            return Err(failed("the gateway didn't show its certificate"));
+        };
+        // Anyone can show a certificate. Only its owner can sign with it.
+        if !proof::is_signed(own, shown.method, shown.proof, shown.signed) {
+            return Err(AppError::new(
+                ErrorCode::VpnCertificate,
+                "The gateway isn't the owner of the certificate it shows.",
+            ));
+        }
+        let host = &self.ipsec.host;
+        let known = lock(&self.ipsec.trust).clone();
+        let changed = known.is_some();
+        let Err(presented) = check(known, &shown.certificates, host) else {
+            return Ok(());
+        };
+        let presented = presented.ok_or_else(|| failed("an unreadable certificate"))?;
+        self.has_asked.store(true, Ordering::Relaxed);
+        let trust = accept(self.observer, host, presented, changed).await?;
+        *lock(&self.ipsec.trust) = Some(trust);
+        Ok(())
+    }
+}
+
 /// A connection that is ready for packets.
 struct Up {
     udp: Udp,
@@ -325,7 +442,7 @@ impl Dialer for Ipsec {
         observer.step(VpnStep::Verify);
         let up = match self.settings.version {
             IkeVersion::V1 => self.version_1(to, observer).await?,
-            IkeVersion::V2 => return Err(AppError::internal()),
+            IkeVersion::V2 => self.version_2(to, observer).await?,
         };
         let (to_gateway, outgoing) = mpsc::channel(QUEUE);
         let (incoming, from_gateway) = mpsc::channel(QUEUE);
