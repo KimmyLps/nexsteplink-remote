@@ -30,10 +30,10 @@ export function sharesPort(tunnels: Tunnel[], port: number, except: string | nul
   return tunnels.find((tunnel) => tunnel.id !== except && tunnel.kind !== "remote" && tunnel.listenPort === port);
 }
 
-/** The first port from `port` on that no saved tunnel listens on. */
-export function freePort(tunnels: Tunnel[], port: number, except: string | null): number {
+/** The first port from `port` on that no saved tunnel listens on, nor anything else of the app. */
+export function freePort(tunnels: Tunnel[], port: number, except: string | null, others: (number | null)[] = []): number {
   let free = port;
-  while (free < 65535 && sharesPort(tunnels, free, except)) free++;
+  while (free < 65535 && (sharesPort(tunnels, free, except) || others.includes(free))) free++;
   return free;
 }
 

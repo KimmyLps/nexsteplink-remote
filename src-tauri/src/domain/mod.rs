@@ -4,6 +4,7 @@ pub mod backup;
 pub mod config;
 pub mod connection;
 pub mod containers;
+pub mod destination;
 pub mod folder;
 pub mod history;
 pub mod host_trust;

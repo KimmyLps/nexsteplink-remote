@@ -14,6 +14,8 @@ import { Route } from "./Route";
 export function TunnelDialog({ tunnel, serverId: preferred }: { tunnel: Tunnel | null; serverId?: string }) {
   const t = useText();
   const tunnels = useStore((state) => state.tunnels);
+  const destinations = useStore((state) => state.destinations);
+  const others = destinations.map(({ localPort }) => localPort);
   const [kind, setKind] = useState<TunnelKind>(tunnel?.kind ?? "local");
   const [serverId, setServerId] = useState(() => {
     const { selectedServer, servers } = get();
@@ -44,9 +46,9 @@ export function TunnelDialog({ tunnel, serverId: preferred }: { tunnel: Tunnel |
     if (herePort === null || (kind !== "socks" && therePort === null)) {
       return setError(t("พอร์ตต้องอยู่ระหว่าง 1 ถึง 65535", "Ports must be between 1 and 65535"));
     }
-    const twin = isRemote ? undefined : sharesPort(tunnels, herePort, id);
+    const twin = isRemote ? undefined : (sharesPort(tunnels, herePort, id) ?? destinations.find(({ localPort }) => localPort === herePort));
     if (twin) {
-      const free = freePort(tunnels, herePort, id);
+      const free = freePort(tunnels, herePort, id, others);
       return setError(
         t(`พอร์ต ${herePort} ใช้กับ ${twin.name} อยู่แล้ว ลอง ${free}`, `Port ${herePort} is already used by ${twin.name}. Try ${free}.`),
       );
@@ -125,7 +127,7 @@ export function TunnelDialog({ tunnel, serverId: preferred }: { tunnel: Tunnel |
                 onClick={() =>
                   change(() => {
                     setThere(String(port));
-                    setHere(String(freePort(tunnels, usual, id)));
+                    setHere(String(freePort(tunnels, usual, id, others)));
                     if (!name) setName(`${label} ${server}`);
                   })
                 }

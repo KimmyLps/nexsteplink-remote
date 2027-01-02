@@ -8,6 +8,7 @@ import { asAppError, ipc } from "../ipc/client";
 import { isVpnUp, vpnTo, type VpnLook } from "../lib/vpns";
 import { isTunnelOn, startTunnel, tunnelLook } from "./automation";
 import { refreshCatalog } from "./data";
+import { callForSignIn, vpnGivenUp, vpnTurnedOn } from "./destinations";
 import { attempt, errorText } from "./errors";
 import { workIn } from "./kept";
 import { loadClusters, loadPlace } from "./rancher";
@@ -39,6 +40,12 @@ export async function readVpnStatuses(): Promise<void> {
 
 export function vpnOf(state: State, id: string | null): VpnView | undefined {
   return id === null ? undefined : state.vpns.find((vpn) => vpn.id === id);
+}
+
+/** What the gateway said this time, or else what is known from before. */
+export function vpnNetworks(state: State, { id, summary }: VpnView): string[] {
+  const given = state.vpnStatuses[id]?.networks ?? [];
+  return given.length ? given : summary.networks;
 }
 
 export function vpnName(id: string | null): string {
@@ -88,11 +95,13 @@ export function vpnUpdated(status: VpnStatus): void {
   const isShown = dialog?.kind === "vpnSignIn" && dialog.vpnId === id;
   switch (state.kind) {
     case "asking":
+      callForSignIn(id);
       return askNext();
     case "on":
       if (before === "on") return;
-      if (isShown) {
-        set({ dialog: null });
+      if (isShown) set({ dialog: null });
+      // Something that runs next may open a dialog of its own.
+      if (!vpnTurnedOn(id) && isShown) {
         say(tr(`VPN ${vpnName(id)} เปิดแล้ว`, `VPN ${vpnName(id)} is on`));
       }
       watched.delete(id);
@@ -100,10 +109,12 @@ export function vpnUpdated(status: VpnStatus): void {
       void ipc.listVpns().then((vpns) => set({ vpns }), () => {});
       return carryOn(id);
     case "failed":
+      vpnGivenUp(id);
       if (watched.delete(id) && !get().dialog) set({ dialog: { kind: "vpnSignIn", vpnId: id } });
       return;
     case "expired":
     case "off":
+      vpnGivenUp(id);
       if (isShown) set({ dialog: null });
       watched.delete(id);
       for (const [paneId, at] of justEnded) {
@@ -158,7 +169,8 @@ export function answerVpn(id: string, answer: VpnAnswer): void {
 export function vpnUses(state: State, id: string) {
   const panes = Object.values(state.panes).filter((pane) => !pane.pod && pane.status === "ready" && vpnTo(state.servers, pane.serverId) === id);
   const tunnels = state.tunnels.filter((tunnel) => isTunnelOn(tunnelLook(state, tunnel.id).look) && vpnTo(state.servers, tunnel.serverId) === id);
-  return { panes, tunnels, ranchers: state.ranchers.filter(({ vpnId }) => vpnId === id) };
+  const destinations = state.destinations.filter((one) => one.vpnId === id);
+  return { panes, tunnels, destinations, ranchers: state.ranchers.filter(({ vpnId }) => vpnId === id) };
 }
 
 export function toggleVpn(vpn: VpnView): void {
@@ -166,8 +178,13 @@ export function toggleVpn(vpn: VpnView): void {
   const state = get();
   const look = vpnLook(state, id);
   if (!isVpnUp(look)) return startVpn(id);
-  const { panes, tunnels, ranchers } = vpnUses(state, id);
-  if (look === "starting" || look === "asking" || (!panes.length && !tunnels.length)) return stopVpn(id);
+  const { panes, tunnels, ranchers, destinations } = vpnUses(state, id);
+  const inUse = destinations.flatMap((one) => {
+    const count = state.destinationStatuses[one.id]?.connections ?? 0;
+    return count ? [tr(`${one.name} ${count} การเชื่อมต่อ`, `${one.name}, ${count} ${count === 1 ? "connection" : "connections"}`)] : [];
+  });
+  if (state.browserWindows[id]?.isOpen) inUse.push(tr("หน้าต่างเบราว์เซอร์ที่ผ่าน VPN นี้", "The browser window that goes through this VPN"));
+  if (look === "starting" || look === "asking" || (!panes.length && !tunnels.length && !inUse.length)) return stopVpn(id);
   const work = panes.filter((pane) => workIn(pane) !== null);
   let detail = tr(
     "สิ่งที่เปิดอยู่ผ่าน VPN นี้จะถูกตัด ข้อความในเทอร์มินัลยังอยู่ครบ",
@@ -180,6 +197,7 @@ export function toggleVpn(vpn: VpnView): void {
       kind === "terminal" ? tr(`เทอร์มินัล ${serverName(serverId)}`, `Terminal ${serverName(serverId)}`) : tr(`ไฟล์ของ ${serverName(serverId)}`, `Files of ${serverName(serverId)}`),
     ),
     ...tunnels.map((tunnel) => `Tunnel ${tunnel.name}`),
+    ...inUse,
     ...(ranchers.length ? ["Rancher"] : []),
   ];
   ask({
@@ -209,9 +227,10 @@ async function refreshVpns(): Promise<void> {
 
 export function deleteVpn(vpn: VpnView): void {
   const { id, name } = vpn;
-  const { servers, ranchers, dialog } = get();
+  const { servers, ranchers, destinations, dialog } = get();
   const own = servers.filter((server) => server.vpnId === id).map((server) => server.name);
   if (ranchers.some(({ vpnId }) => vpnId === id)) own.push("Rancher");
+  own.push(...destinations.filter(({ vpnId }) => vpnId === id).map((one) => one.name));
   ask({
     title: tr(`ลบ VPN ${name}`, `Delete VPN ${name}`),
     detail: own.length

@@ -63,4 +63,5 @@ id_types!(
     LogSourceId,
     LogSetId,
     VpnId,
+    DestinationId,
 );

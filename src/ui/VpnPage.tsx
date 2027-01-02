@@ -5,8 +5,9 @@ import { ENVIRONMENTS } from "../lib/format";
 import { authText, duration, isVpnUp, sharedNetwork, VPN_KINDS, type VpnLook } from "../lib/vpns";
 import { errorText } from "../state/errors";
 import { get, set, tr, useStore, useText, type State } from "../state/store";
-import { goToVpnQuestion, readVpnStatuses, startVpn, toggleVpn, vpnLook, vpnUses } from "../state/vpns";
+import { goToVpnQuestion, readVpnStatuses, startVpn, toggleVpn, vpnLook, vpnNetworks, vpnUses } from "../state/vpns";
 import { showPane } from "../state/sessions";
+import { Destinations } from "./Destinations";
 import { Empty, IconButton } from "./parts";
 
 const POLL_MS = 5000;
@@ -39,7 +40,7 @@ export function VpnPage() {
     return () => clearInterval(timer);
   }, [isAnyUp]);
   const on = vpns.filter(({ id }) => vpnLook(state, id) === "on").length;
-  const shared = sharedNetwork(vpns.map((vpn) => ({ name: vpn.name, networks: networksOf(state, vpn) })));
+  const shared = sharedNetwork(vpns.map((vpn) => ({ name: vpn.name, networks: vpnNetworks(state, vpn) })));
   return (
     <section className="page">
       <div className="row" style={{ flexWrap: "wrap", gap: 12 }}>
@@ -75,12 +76,9 @@ export function VpnPage() {
           )}
           <p className="mut" style={{ maxWidth: "76ch" }}>
             {t(
-              "VPN เหล่านี้อยู่ในโปรแกรมนี้เท่านั้น จึงไม่ต้องใช้สิทธิ์ผู้ดูแลเครื่อง และเบราว์เซอร์หรือโปรแกรมอื่นไม่ผ่าน VPN ไปด้วย ถ้าโปรแกรมอื่นต้องเข้าเครื่องหลัง VPN ให้สร้าง tunnel แล้วต่อที่ localhost",
-              "These VPNs live inside this app only, so they need no admin rights, and your browser and other programs do not go through them. If another program must reach a server behind a VPN, create a tunnel and connect it to localhost.",
-            )}{" "}
-            <button className="lnk" style={{ textDecoration: "underline" }} onClick={() => set({ screen: "tunnels" })}>
-              {t("ไปที่ Tunnel", "Go to Tunnels")}
-            </button>
+              "VPN เหล่านี้อยู่ในโปรแกรมนี้เท่านั้น จึงไม่ต้องใช้สิทธิ์ผู้ดูแลเครื่อง โปรแกรมอื่นไม่ผ่าน VPN ไปด้วย ยกเว้นปลายทางที่คุณเพิ่มไว้ด้านล่าง",
+              "These VPNs live inside this app only, so they need no admin rights. Other programs do not go through them, except to the destinations you add below.",
+            )}
           </p>
         </>
       ) : (
@@ -94,17 +92,12 @@ export function VpnPage() {
           <button className="btn pri" onClick={newVpn}>{t("เพิ่ม VPN", "Add VPN")}</button>
         </Empty>
       )}
+      <Destinations />
     </section>
   );
 }
 
 const listed = (names: string[], and: string) => names.slice(0, -1).join(", ") + and + names.at(-1);
-
-/** What the gateway said this time, or else what the file says. */
-function networksOf(state: State, { id, summary }: VpnView): string[] {
-  const given = state.vpnStatuses[id]?.networks ?? [];
-  return given.length ? given : summary.networks;
-}
 
 /** The state in words, and its tone. */
 function describe(state: State, { id, kind }: VpnView, now: number): [string, string] {
@@ -144,7 +137,7 @@ function VpnRow({ vpn, now }: { vpn: VpnView; now: number }) {
   const [text, tone] = describe(state, vpn, now);
   const servers = state.servers.filter((server) => server.vpnId === id);
   const { ranchers } = vpnUses(state, id);
-  const networks = networksOf(state, vpn);
+  const networks = vpnNetworks(state, vpn);
   const address = look === "on" || look === "retrying" ? state.vpnStatuses[id]?.address : null;
   const fixes: Partial<Record<VpnLook, [string, () => void]>> = {
     asking: [t("เข้าระบบ", "Sign in"), () => goToVpnQuestion(id, showPane)],

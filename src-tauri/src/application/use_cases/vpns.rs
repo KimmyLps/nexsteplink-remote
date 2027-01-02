@@ -21,7 +21,10 @@ use std::{
     },
     time::Duration,
 };
-use tokio::sync::{oneshot, watch};
+use tokio::{
+    sync::{oneshot, watch},
+    time::Instant,
+};
 use tokio_util::sync::CancellationToken;
 use ts_rs::TS;
 use zeroize::Zeroizing;
@@ -31,6 +34,9 @@ const RETRY_SECONDS: [u64; 5] = [1, 2, 5, 10, 30];
 const RETURN_TIME: Duration = Duration::from_secs(30);
 /// Signing in on a web page takes longer than typing a code.
 const BROWSER_TIME: Duration = Duration::from_secs(300);
+/// How long programs have to leave alone a VPN that the user doesn't want. Database programs try
+/// again by themselves, and every try starts this time anew.
+const QUIET_TIME: Duration = Duration::from_secs(60);
 
 /// Who needs the VPN, which decides what it may do to get it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +47,9 @@ pub enum Asking {
     Page,
     /// Nobody is watching, so nothing can be asked.
     Nobody,
+    /// A program outside the app, which can't be kept waiting for an answer. The user is asked,
+    /// and the VPN stays on for when the program tries again.
+    Program,
 }
 
 /// A file the user chose, and what it says. Its text stays here.
@@ -95,6 +104,8 @@ pub struct VpnService {
     active: Mutex<HashMap<VpnId, Arc<Active>>>,
     /// Turned off by the user, so nothing but the user turns them on again.
     stopped: Mutex<HashSet<VpnId>>,
+    /// When the user last turned one off or didn't sign in, or a program asked for it after that.
+    quiet: Mutex<HashMap<VpnId, Instant>>,
     picked: Mutex<Option<Secret>>,
     /// Can be brought back until the next one, or until the app closes.
     deleted: Mutex<Option<Vpn>>,
@@ -117,6 +128,10 @@ fn about(id: VpnId, mut error: AppError) -> AppError {
 
 fn expired() -> AppError {
     AppError::new(ErrorCode::VpnExpired, "The VPN needs you to sign in again.")
+}
+
+fn sign_in_needed() -> AppError {
+    AppError::new(ErrorCode::VpnSignInNeeded, "The VPN needs you to sign in.")
 }
 
 /// Ends the wait when the one who waited has gone.
@@ -162,6 +177,7 @@ impl VpnService {
             prompt_timeout,
             active: Mutex::default(),
             stopped: Mutex::default(),
+            quiet: Mutex::default(),
             picked: Mutex::default(),
             deleted: Mutex::default(),
         })
@@ -299,7 +315,7 @@ impl VpnService {
                 }
             }
             if key.is_some() || !old.content.connects_like(&vpn.content) {
-                self.stop(id);
+                self.cut(id);
             }
         }
         Ok((&vpn).into())
@@ -309,7 +325,7 @@ impl VpnService {
     pub async fn delete(&self, id: VpnId) -> AppResult<()> {
         let vpn = self.repository.find(id).await?.ok_or_else(|| gone(id))?;
         self.repository.delete(id).await?;
-        self.stop(id);
+        self.cut(id);
         let earlier = lock(&self.deleted).replace(vpn);
         self.forget(earlier).await;
         Ok(())
@@ -379,8 +395,18 @@ impl VpnService {
         }
     }
 
-    /// Turns it off, and everything open through it with it.
+    /// Turns it off because the user wants that, so programs don't turn it on again at once.
     pub fn stop(&self, id: VpnId) {
+        self.hush(id);
+        self.cut(id);
+    }
+
+    fn hush(&self, id: VpnId) {
+        lock(&self.quiet).insert(id, Instant::now());
+    }
+
+    /// Turns it off, and everything open through it with it.
+    pub fn cut(&self, id: VpnId) {
         lock(&self.stopped).insert(id);
         let active = lock(&self.active).get(&id).cloned();
         if let Some(active) = active {
@@ -416,8 +442,11 @@ impl VpnService {
     ) -> AppResult<Arc<dyn VpnLink>> {
         loop {
             let active = self.join(id, asking).await?;
+            if asking == Asking::Program {
+                active.is_wanted.store(true, Relaxed);
+            }
             let waiting = Waiting::new(self, active.clone());
-            let result = self.wait(&active).await;
+            let result = self.wait(&active, asking).await;
             drop(waiting);
             match result {
                 // It was started by something that couldn't ask, and now someone can.
@@ -430,7 +459,24 @@ impl VpnService {
         }
     }
 
-    async fn wait(&self, active: &Active) -> AppResult<Arc<dyn VpnLink>> {
+    /// The link of one that is on.
+    pub fn current(&self, id: VpnId) -> Option<Arc<dyn VpnLink>> {
+        let active = lock(&self.active).get(&id).cloned()?;
+        let View { state, link } = active.view.borrow().clone();
+        link.filter(|_| matches!(state, VpnState::On { .. }))
+    }
+
+    /// What it leads to, as far as that is known.
+    pub async fn networks(&self, id: VpnId) -> AppResult<Vec<String>> {
+        let now = self.current(id).map(|link| link.summary().networks);
+        if let Some(networks) = now.filter(|networks| !networks.is_empty()) {
+            return Ok(networks);
+        }
+        let saved = self.repository.find(id).await?.ok_or_else(|| gone(id))?;
+        Ok(saved.summary.networks)
+    }
+
+    async fn wait(&self, active: &Active, asking: Asking) -> AppResult<Arc<dyn VpnLink>> {
         let mut view = active.view.subscribe();
         let mut patience = None;
         loop {
@@ -440,6 +486,9 @@ impl VpnService {
                 (VpnState::Failed { error, .. }, _) => return Err(error),
                 (VpnState::Expired, _) => return Err(expired()),
                 (VpnState::Off, _) => return Err(AppError::cancelled()),
+                (VpnState::Asking { .. }, _) if asking == Asking::Program => {
+                    return Err(sign_in_needed());
+                }
                 (VpnState::Retrying { .. }, _) => {
                     patience.get_or_insert_with(|| tokio::time::Instant::now() + RETURN_TIME);
                 }
@@ -472,6 +521,7 @@ impl VpnService {
         }
         if asking == Asking::User {
             lock(&self.stopped).remove(&id);
+            lock(&self.quiet).remove(&id);
         }
         let active = {
             let mut all = lock(&self.active);
@@ -486,15 +536,19 @@ impl VpnService {
                     }
                     return Ok(active);
                 }
-                Some((_, VpnState::Expired)) if asking != Asking::User => {
+                Some(_) | None if asking == Asking::Program && self.is_quiet(id) => {
+                    let message = "You turned this VPN off. Turn it on in the app.";
+                    return Err(about(id, AppError::new(ErrorCode::VpnOff, message)));
+                }
+                Some((_, VpnState::Expired)) if matches!(asking, Asking::Page | Asking::Nobody) => {
                     return Err(about(id, expired()));
                 }
                 Some((_, VpnState::Failed { error, .. }))
-                    if asking == Asking::Page || (asking == Asking::Nobody && !error.retryable) =>
+                    if asking == Asking::Page || (asking != Asking::User && !error.retryable) =>
                 {
                     return Err(about(id, error));
                 }
-                None if lock(&self.stopped).contains(&id) => {
+                None if asking != Asking::Program && lock(&self.stopped).contains(&id) => {
                     let error = AppError::new(ErrorCode::VpnSignInNeeded, "The VPN is off.");
                     return Err(about(id, error));
                 }
@@ -519,12 +573,26 @@ impl VpnService {
                 page: Mutex::default(),
             });
             all.insert(id, active.clone());
+            lock(&self.stopped).remove(&id);
             active
         };
         self.events.publish(EventBody::VpnUpdated(active.status()));
         let (service, run) = (self.clone(), active.clone());
         self.lifecycle.spawn(async move { service.run(run).await });
         Ok(active)
+    }
+
+    fn is_quiet(&self, id: VpnId) -> bool {
+        let mut quiet = lock(&self.quiet);
+        let Some(since) = quiet.get_mut(&id) else {
+            return false;
+        };
+        if since.elapsed() >= QUIET_TIME {
+            quiet.remove(&id);
+            return false;
+        }
+        *since = Instant::now();
+        true
     }
 
     /// Changes the state of a run that hasn't been stopped.
@@ -560,7 +628,10 @@ impl VpnService {
                 Err(error) => {
                     let step = *lock(&observer.step);
                     return match error.code {
-                        ErrorCode::Cancelled => self.end(&active),
+                        ErrorCode::Cancelled => {
+                            self.hush(active.id);
+                            self.end(&active);
+                        }
                         ErrorCode::VpnSignInNeeded => {
                             self.change(&active, VpnState::Expired, None);
                         }
@@ -613,7 +684,8 @@ impl VpnService {
             return Ok(());
         };
         let (before, old_password) = (vpn.clone(), vpn.password_ref.clone());
-        if vpn.summary.networks.is_empty() || !vpn.content.kind.has_profile() {
+        // What the gateway says now is better than the file or the last time.
+        if !found.networks.is_empty() || !vpn.content.kind.has_profile() {
             vpn.summary.networks.clone_from(&found.networks);
             vpn.summary.dns.clone_from(&found.dns);
         }
@@ -780,10 +852,7 @@ impl Observer {
             return Err(expired());
         }
         if !self.active.may_ask.load(Relaxed) {
-            return Err(AppError::new(
-                ErrorCode::VpnSignInNeeded,
-                "The VPN needs you to sign in.",
-            ));
+            return Err(sign_in_needed());
         }
         Ok(())
     }
@@ -919,6 +988,7 @@ impl VpnObserver for Observer {
                 }
             );
             if is_waiting {
+                service.hush(active.id);
                 service.end(&active);
             }
         });

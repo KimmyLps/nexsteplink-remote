@@ -35,6 +35,13 @@ pub async fn notice_try(core: Core<'_>, title: String, detail: String) -> AppRes
     Ok(())
 }
 
+/// Calls the user over when they are looking at something else.
+#[tauri::command]
+pub async fn notice_call(core: Core<'_>, title: String, detail: String) -> AppResult<()> {
+    core.notify.call_over(&title, &detail);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn chat_save(
     core: Core<'_>,

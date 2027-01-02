@@ -72,6 +72,7 @@ lists the checksums.
 - Servers brought in from `~/.ssh/config` or MobaXterm
 - Servers reached through one or more jump servers, each with its own identity check
 - VPNs inside the app: WireGuard, OpenVPN and FortiGate (SSL VPN and IPsec), several at once, each only for the servers that use it. The rest of the computer keeps its own connection
+- Database programs on your computer reach a database behind a VPN through a port on `127.0.0.1`, and websites behind it open in a separate window of Edge, Chrome, Firefox, Brave, Vivaldi or Opera
 - Commands that run by themselves on connecting, one after the other
 - Saved SSH tunnels that turn on with a switch or with the app, without an open terminal
 - Folders synced one way, after showing which files differ

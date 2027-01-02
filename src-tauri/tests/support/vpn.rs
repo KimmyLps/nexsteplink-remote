@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use nex_remote_lib::{
     application::ports::*,
     domain::{
+        destination::BrowserKind,
         rancher::CertificateTrust,
         secret::Secret,
         vpn::{VpnAnswer, VpnStep, VpnSummary},
@@ -43,6 +44,9 @@ pub struct FakeVpns {
     pub tried: Mutex<Vec<String>>,
     pub pages: Mutex<Vec<String>>,
     pub signed_in: Arc<tokio::sync::Notify>,
+    /// Browsers that were opened: the port of their proxy, and the page.
+    pub windows: Mutex<Vec<(u16, String)>>,
+    pub window_closed: Arc<tokio::sync::Notify>,
 }
 
 impl FakeVpns {
@@ -154,6 +158,29 @@ impl WebBrowser for FakeVpns {
 }
 
 #[async_trait]
+impl BrowserWindows for FakeVpns {
+    fn installed(&self) -> Vec<BrowserKind> {
+        vec![BrowserKind::Edge, BrowserKind::Firefox]
+    }
+
+    fn patience(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(300)
+    }
+
+    fn open(
+        &self,
+        request: &WindowRequest,
+    ) -> AppResult<futures_util::future::BoxFuture<'static, ()>> {
+        let window = (request.proxy_port, request.url.clone());
+        self.windows.lock().unwrap().push(window);
+        let closed = self.window_closed.clone();
+        Ok(Box::pin(async move { closed.notified().await }))
+    }
+
+    async fn keep_only(&self, _profiles: Vec<String>) {}
+}
+
+#[async_trait]
 impl VpnLink for FakeLink {
     fn summary(&self) -> VpnSummary {
         VpnSummary {
@@ -183,6 +210,13 @@ impl VpnLink for FakeLink {
             }
         });
         Ok(Box::new(here))
+    }
+
+    async fn look_up(&self, host: &str) -> AppResult<std::net::Ipv4Addr> {
+        match host {
+            "sso.internal.example.com" => Ok([10, 20, 0, 30].into()),
+            _ => Err(AppError::new(ErrorCode::SshDnsFailed, "unknown")),
+        }
     }
 
     async fn lost(&self) {

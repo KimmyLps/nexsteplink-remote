@@ -29,7 +29,7 @@ commands: Array<string>,
  */
 vpns: Array<string>, 
 /**
- * Servers and Ranchers whose VPN is neither here nor in the file.
+ * Servers, Ranchers and destinations whose VPN is neither here nor in the file.
  */
 withoutVpn: Array<string>, 
 /**

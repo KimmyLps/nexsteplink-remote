@@ -658,6 +658,32 @@ CREATE UNIQUE INDEX uq_host_trust_identity
   ON host_trust_records(hostname, port, vpn_id, algorithm, fingerprint);
 ```
 
+### 6.17 Destinations for other programs (v1.x)
+
+```sql
+-- Places that programs outside the app reach through one of its VPNs. Not in NR-DB-002.
+-- `vpn_id` has no foreign key on purpose: once its VPN is gone, a destination must refuse to
+-- connect rather than lead to the same address without it.
+CREATE TABLE destinations (
+  id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  host TEXT NOT NULL,
+  port INTEGER NOT NULL,
+  url TEXT,
+  vpn_id TEXT NOT NULL,
+  local_port INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+-- A browser that is still open keeps using the port it was started with.
+CREATE TABLE vpn_browser_ports (
+  vpn_id TEXT PRIMARY KEY NOT NULL,
+  port INTEGER NOT NULL
+);
+```
+
 - `settings_json` and `summary_json` hold no secret. The imported file, shared key and password are in the OS vault, and the columns hold references.
 - A server behind a jump server has no `vpn_id` of its own. The first machine on the way decides.
 
@@ -692,6 +718,8 @@ CREATE UNIQUE INDEX uq_host_trust_identity
 | `kept_config` | Release | v1.x |
 | `left_work` | Terminal | v1.x |
 | `vpns` | VPN | v1.x |
+| `destinations` | VPN | v1.x |
+| `vpn_browser_ports` | VPN | v1.x |
 
 ## 8. Repository Layer
 

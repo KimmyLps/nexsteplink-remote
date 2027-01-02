@@ -5,6 +5,7 @@ mod catalog;
 mod configs;
 mod connection;
 mod data;
+mod destinations;
 mod dialogs;
 mod edits;
 mod files;
@@ -132,6 +133,17 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         vpns::vpn_stop,
         vpns::vpn_answer,
         vpns::vpn_statuses,
+        destinations::destination_list,
+        destinations::destination_statuses,
+        destinations::destination_save,
+        destinations::destination_delete,
+        destinations::destination_retry,
+        destinations::destination_port,
+        destinations::destination_test,
+        destinations::destination_open,
+        destinations::rancher_page_open,
+        destinations::browser_list,
+        destinations::browser_windows,
         sync::sync_list,
         sync::sync_save,
         sync::sync_delete,
@@ -215,6 +227,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         notify::notes_seen,
         notify::notes_clear,
         notify::notice_try,
+        notify::notice_call,
         notify::chat_save,
         notify::chat_delete,
         notify::chat_try,

@@ -1,4 +1,4 @@
-use super::notify::NotifySettings;
+use super::{destination::BrowserKind, notify::NotifySettings};
 use crate::error::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -209,6 +209,9 @@ pub struct AppSettings {
     pub history: HistorySettings,
     #[serde(default)]
     pub notify: NotifySettings,
+    /// Opens the websites behind a VPN. `None` until the user has picked one.
+    #[serde(default)]
+    pub vpn_browser: Option<BrowserKind>,
 }
 
 /// Whether a font name can go into a style sheet as it is.

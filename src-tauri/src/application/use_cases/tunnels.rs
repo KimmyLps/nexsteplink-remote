@@ -543,19 +543,19 @@ async fn carry(
 }
 
 const SOCKS_VERSION: u8 = 5;
-const SOCKS_OK: u8 = 0;
-const SOCKS_REFUSED: u8 = 5;
+pub(super) const SOCKS_OK: u8 = 0;
+pub(super) const SOCKS_REFUSED: u8 = 5;
 const SOCKS_BAD_COMMAND: u8 = 7;
 const SOCKS_BAD_ADDRESS: u8 = 8;
 
 /// The bound address is of no use to a program, so it is always 0.0.0.0:0.
-fn socks_answer(code: u8) -> [u8; 10] {
+pub(super) fn socks_answer(code: u8) -> [u8; 10] {
     [SOCKS_VERSION, code, 0, 1, 0, 0, 0, 0, 0, 0]
 }
 
 /// The server's half of a SOCKS 5 greeting (RFC 1928), without passwords: only programs on this
 /// computer can get here. Names are passed on, so the server looks them up.
-async fn socks_target<S>(stream: &mut S) -> std::io::Result<TunnelTarget>
+pub(super) async fn socks_target<S>(stream: &mut S) -> std::io::Result<TunnelTarget>
 where
     S: AsyncRead + AsyncWrite + Unpin + ?Sized,
 {

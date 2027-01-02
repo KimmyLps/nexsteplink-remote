@@ -114,6 +114,13 @@ impl NotifyService {
         self.show(title, detail, None);
     }
 
+    /// Calls the user over when they are looking at something else. Leaves no note.
+    pub fn call_over(&self, title: &str, detail: &str) {
+        if self.desktop.is_away() {
+            self.show(title, detail, None);
+        }
+    }
+
     pub async fn mark_seen(&self) -> AppResult<()> {
         self.notes.mark_seen().await
     }

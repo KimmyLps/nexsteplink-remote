@@ -334,11 +334,13 @@ impl Stack {
 
     pub(super) async fn open(&self, host: &str, port: u16) -> AppResult<TunnelStream> {
         let address = self.look_up(host).await?;
+        let generation;
         let stream = {
             let mut inner = self.shared.lock();
             let inner = &mut *inner;
+            generation = inner.generation;
             if inner.ended {
-                return Err(unreachable());
+                return Err(dropped());
             }
             let local = inner.port();
             let buffer = || SocketBuffer::new(vec![0; BUFFER]);
@@ -356,7 +358,7 @@ impl Stack {
             VpnStream {
                 shared: self.shared.clone(),
                 handle: inner.sockets.add(socket),
-                generation: inner.generation,
+                generation,
             }
         };
         self.shared.wake.notify_one();
@@ -374,7 +376,9 @@ impl Stack {
         });
         match tokio::time::timeout(CONNECT_TIMEOUT, connected).await {
             Ok(true) => Ok(Box::new(stream)),
-            Ok(false) => Err(unreachable()),
+            // Answered with a refusal, unless it was this side that ended everything.
+            Ok(false) if self.is_still(generation) => Err(unreachable()),
+            Ok(false) => Err(dropped()),
             Err(_) => {
                 let _ = stream.with(|socket| socket.abort());
                 Err(AppError::new(
@@ -385,8 +389,13 @@ impl Stack {
         }
     }
 
+    fn is_still(&self, generation: u64) -> bool {
+        let inner = self.shared.lock();
+        !inner.ended && inner.generation == generation
+    }
+
     /// Asks the VPN's name servers, then this computer's own.
-    async fn look_up(&self, host: &str) -> AppResult<Ipv4Addr> {
+    pub(super) async fn look_up(&self, host: &str) -> AppResult<Ipv4Addr> {
         match host.parse::<IpAddr>() {
             Ok(IpAddr::V4(address)) => return Ok(address),
             Ok(IpAddr::V6(_)) => {
@@ -489,6 +498,10 @@ impl Stack {
         })
         .await
     }
+}
+
+fn dropped() -> AppError {
+    AppError::new(ErrorCode::VpnUnreachable, "The VPN dropped.")
 }
 
 fn unreachable() -> AppError {

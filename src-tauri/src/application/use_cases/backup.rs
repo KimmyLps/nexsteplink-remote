@@ -2,8 +2,8 @@
 //! joins what is on another one.
 
 use super::{
-    connections::lock, credentials::CredentialService, releases::ReleaseService, sync::SyncService,
-    tunnels::TunnelService, vpns::VpnService,
+    connections::lock, credentials::CredentialService, destinations::DestinationService,
+    releases::ReleaseService, sync::SyncService, tunnels::TunnelService, vpns::VpnService,
 };
 use crate::{
     application::ports::{BackupFiles, BelongingsRepository, DatabaseBackup},
@@ -52,6 +52,7 @@ pub struct BackupService {
     credentials: Arc<CredentialService>,
     releases: Arc<ReleaseService>,
     vpns: Arc<VpnService>,
+    destinations: Arc<DestinationService>,
     tunnels: Arc<TunnelService>,
     sync: Arc<SyncService>,
     moving: Mutex<Moving>,
@@ -66,6 +67,7 @@ impl BackupService {
         credentials: Arc<CredentialService>,
         releases: Arc<ReleaseService>,
         vpns: Arc<VpnService>,
+        destinations: Arc<DestinationService>,
         tunnels: Arc<TunnelService>,
         sync: Arc<SyncService>,
     ) -> Self {
@@ -76,6 +78,7 @@ impl BackupService {
             credentials,
             releases,
             vpns,
+            destinations,
             tunnels,
             sync,
             moving: Mutex::default(),
@@ -198,6 +201,7 @@ impl BackupService {
             return Err(error);
         }
         self.settle(&before, &Added::default());
+        self.destinations.refresh().await;
         let still_used = save.references();
         let old_refs = before
             .references()
@@ -284,7 +288,7 @@ impl BackupService {
             .map(|vpn| vpn.id)
             .chain(gone.vpns.iter().copied())
         {
-            self.vpns.stop(vpn);
+            self.vpns.cut(vpn);
         }
         for tunnel in &changed.tunnels {
             self.tunnels.stop(tunnel.id);
@@ -317,6 +321,7 @@ impl BackupService {
             return Err(error);
         }
         self.settle(&last.before, &last.added);
+        self.destinations.refresh().await;
         self.discard(last.new_refs).await;
         Ok(())
     }

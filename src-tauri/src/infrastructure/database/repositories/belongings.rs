@@ -2,6 +2,7 @@
 
 use super::{
     automation::{save_on_connect, save_sync_pair, save_tunnel},
+    destinations::write_destination,
     host_trust::write_trust,
     library::{put, write_snippet},
     logs::write_log_set,
@@ -75,6 +76,8 @@ async fn remove_all(tx: &mut Transaction<'_, Sqlite>, added: &Added) -> AppResul
     let commands = "DELETE FROM server_on_connect WHERE server_id = ?";
     remove(tx, commands, &added.on_connect).await?;
     remove(tx, "DELETE FROM servers WHERE id = ?", &added.servers).await?;
+    let destinations = "DELETE FROM destinations WHERE id = ?";
+    remove(tx, destinations, &added.destinations).await?;
     remove(tx, "DELETE FROM vpns WHERE id = ?", &added.vpns).await?;
     remove(tx, "DELETE FROM server_tags WHERE id = ?", &added.tags).await?;
     // Children were added after their parents.
@@ -117,6 +120,7 @@ impl BelongingsRepository for SqliteBelongings {
             groups: SqliteGroups(pool()).list().await?,
             tags: SqliteTags(pool()).list().await?,
             vpns: SqliteVpns(pool()).list().await?,
+            destinations: SqliteDestinations(pool()).list().await?,
             servers: SqliteServers(pool()).list().await?,
             on_connect: SqliteOnConnect(pool()).list().await?,
             apps: SqliteReleases(pool()).list().await?,
@@ -146,6 +150,9 @@ impl BelongingsRepository for SqliteBelongings {
         }
         for vpn in &save.vpns {
             write_vpn(&mut **tx, vpn).await?;
+        }
+        for destination in &save.destinations {
+            write_destination(&mut **tx, destination).await?;
         }
         for server in &save.servers {
             write_server(tx, server).await?;

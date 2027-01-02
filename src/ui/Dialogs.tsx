@@ -15,6 +15,8 @@ import { ServerDialog } from "./ServerDialog";
 import { SnippetDialog } from "./SnippetsPage";
 import { SyncPairDialog } from "./SyncPairDialog";
 import { AssignTagsDialog, ManageTagsDialog } from "./TagDialogs";
+import { DestinationDialog, DestinationUse } from "./DestinationDialog";
+import { BrowserDialog } from "./BrowserDialog";
 import { TunnelDialog } from "./TunnelDialog";
 import { VpnSignInDialog } from "./VpnAsk";
 import { VpnDialog } from "./VpnDialog";
@@ -40,6 +42,12 @@ export function Dialogs() {
       return <TunnelDialog tunnel={dialog.tunnel} serverId={dialog.serverId} />;
     case "vpn":
       return <VpnDialog vpn={dialog.vpn} kindTo={dialog.kindTo} />;
+    case "destination":
+      return <DestinationDialog destination={dialog.destination} />;
+    case "browsers":
+      return <BrowserDialog page={dialog.page} />;
+    case "destinationUse":
+      return <DestinationUse key={dialog.id} id={dialog.id} isNew={dialog.isNew} oldPort={dialog.oldPort} />;
     case "vpnSignIn":
       return <VpnSignInDialog key={dialog.vpnId} vpnId={dialog.vpnId} />;
     case "syncPair":
