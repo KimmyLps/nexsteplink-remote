@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds simulated VPN gateways on this machine, one network namespace each, for `vpn_lab.rs`.
 # Every office uses the same inside addresses on purpose. Run as root on a throwaway machine.
-# Needs: wireguard-go wireguard-tools openvpn strongswan-swanctl charon-systemd
+# Needs: wireguard-go wireguard-tools openvpn strongswan-swanctl strongswan-charon
 #        libcharon-extra-plugins openssl python3
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
