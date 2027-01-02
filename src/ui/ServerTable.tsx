@@ -5,9 +5,11 @@ import type { ServerView } from "../ipc/bindings/ServerView";
 import type { ServerActivity } from "../lib/activity";
 import { groupRows, isWithin, NO_GROUP, type TableRow } from "../lib/groups";
 import { passedNames } from "../lib/jumps";
+import { vpnTo } from "../lib/vpns";
 import { moveGroup, moveServers, serverCount, setCollapsed, setPicked } from "../state/organise";
 import { openServer } from "../state/sessions";
 import { get, set, useStore, useText, type Pane, type PaneStatus } from "../state/store";
+import { vpnOf } from "../state/vpns";
 import { activityText } from "./names";
 import { ARIA_CHECKED, CheckMark, IconButton, Led, overallStatus, TagName, Tape, type CheckState } from "./parts";
 import { useRowDrag, type Dragged } from "./row-drag";
@@ -213,6 +215,11 @@ const ServerRow = memo(function ServerRow(props: {
   const t = useText();
   const { server, status, picked } = props;
   const passed = useStore((state) => passedNames(state.servers, server.id));
+  const vpnId = useStore((state) => vpnTo(state.servers, server.id));
+  const vpn = useStore((state) => vpnOf(state, vpnId))?.name;
+  let way = passed && t(` ผ่าน ${passed}`, ` through ${passed}`);
+  if (vpn) way = t(` ผ่าน VPN ${vpn}`, ` through VPN ${vpn}`) + (passed && `, ${passed}`);
+  else if (vpnId) way = t(" VPN ที่ใช้ถูกลบไปแล้ว", ", its VPN was deleted");
   const tags = props.tags.filter((tag) => server.tagIds.includes(tag.id));
   return (
     <tr
@@ -235,9 +242,9 @@ const ServerRow = memo(function ServerRow(props: {
             <Led status={status} />
             <span className="nmh">
               <span className="cut">{server.name}</span>
-              <span className="mut cut hst" title={passed ? `${server.hostname}${t(` ผ่าน ${passed}`, ` through ${passed}`)}` : server.hostname}>
+              <span className="mut cut hst" title={server.hostname + way}>
                 <span className="mono">{server.hostname}</span>
-                {passed && t(` ผ่าน ${passed}`, ` through ${passed}`)}
+                {way}
               </span>
             </span>
           </button>

@@ -6,6 +6,7 @@ import { ENVIRONMENTS } from "../lib/format";
 import { keyText } from "../lib/images";
 import { trackLabel } from "../lib/release";
 import { fillVariables, isMissingValues } from "../lib/snippets";
+import { isVpnUp } from "../lib/vpns";
 import { parseSshCommand } from "../lib/ssh-command";
 import { isTunnelOn, openPair, toggleTunnel, tunnelLook } from "../state/automation";
 import { insertCommand } from "../state/commands";
@@ -15,10 +16,12 @@ import { showWorkload } from "../state/rancher";
 import { canCompare, openConfig } from "../state/config";
 import { openRelease } from "../state/release";
 import { openBeside, openServer, showTab } from "../state/sessions";
+import { toggleVpn, vpnLook } from "../state/vpns";
 import { focusedPane, get, searchText, serverOf, set, useStore, useText, type State } from "../state/store";
 import { closeOverlays, CloseButton, Modal, Tape } from "./parts";
 import { switchTheme } from "./Shell";
 import { newTunnel } from "./TunnelsPage";
+import { newVpn } from "./VpnPage";
 
 interface Item {
   key: string;
@@ -113,6 +116,16 @@ function useItems(query: string, light: boolean): Item[] {
       t(`ดู log ชุด ${name}`, `Read the logs of ${name}`),
       "log",
       () => showPlaces(places, id),
+    ]),
+    ["vpn", t("เพิ่ม VPN", "Add VPN"), "vpn wireguard openvpn fortigate forticlient ipsec ssl", newVpn],
+    ...state.vpns.map((vpn): (typeof actions)[number] => [
+      `vpn ${vpn.id}`,
+      isVpnUp(vpnLook(state, vpn.id)) ? t(`ปิด VPN ${vpn.name}`, `Turn off VPN ${vpn.name}`) : t(`เปิด VPN ${vpn.name}`, `Turn on VPN ${vpn.name}`),
+      "vpn เปิด ปิด connect",
+      () => {
+        set({ palette: false, screen: "vpn" });
+        toggleVpn(vpn);
+      },
     ]),
     ["tunnel", t("สร้าง tunnel", "New tunnel"), "port forward tunnel socks", () => newTunnel()],
     ...state.tunnels.map(({ id, name }): (typeof actions)[number] => {

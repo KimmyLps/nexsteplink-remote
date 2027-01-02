@@ -16,6 +16,8 @@ import { SnippetDialog } from "./SnippetsPage";
 import { SyncPairDialog } from "./SyncPairDialog";
 import { AssignTagsDialog, ManageTagsDialog } from "./TagDialogs";
 import { TunnelDialog } from "./TunnelDialog";
+import { VpnSignInDialog } from "./VpnAsk";
+import { VpnDialog } from "./VpnDialog";
 
 export function Dialogs() {
   const dialog = useStore((state) => state.dialog);
@@ -36,6 +38,10 @@ export function Dialogs() {
       return <NeedsTmuxDialog serverId={dialog.serverId} check={dialog.check} />;
     case "tunnel":
       return <TunnelDialog tunnel={dialog.tunnel} serverId={dialog.serverId} />;
+    case "vpn":
+      return <VpnDialog vpn={dialog.vpn} kindTo={dialog.kindTo} />;
+    case "vpnSignIn":
+      return <VpnSignInDialog key={dialog.vpnId} vpnId={dialog.vpnId} />;
     case "syncPair":
       return <SyncPairDialog pair={dialog.pair} />;
     case "rancher":

@@ -21,6 +21,9 @@ import {
 import { ask, get, say, set, useStore, useText, type WorkloadDialog } from "../state/store";
 import { CloseButton, closeOverlays, Modal } from "./parts";
 import { MarkTape } from "./Rollout";
+import { stopVpn, vpnLook } from "../state/vpns";
+import { VpnAsk } from "./VpnAsk";
+import { VpnSelect } from "./VpnSelect";
 
 const BOX = { overflow: "auto", padding: "22px 24px", gap: 16 } as const;
 
@@ -32,6 +35,9 @@ export function RancherDialog({ rancher }: { rancher: RancherView | null }) {
   const t = useText();
   const vaultAvailable = useStore((state) => state.vaultAvailable);
   const [address, setAddress] = useState(rancher ? rancherHost(rancher.address) : "");
+  const [vpnId, setVpnId] = useState(rancher?.vpnId ?? null);
+  const hasVpns = useStore((state) => state.vpns.length > 0);
+  const vpnState = useStore((state) => (vpnId ? vpnLook(state, vpnId) : "off"));
   const [token, setToken] = useState("");
   const [certificate, setCertificate] = useState<Certificate | null>(null);
   const [isBusy, setBusy] = useState(false);
@@ -47,7 +53,7 @@ export function RancherDialog({ rancher }: { rancher: RancherView | null }) {
     setBusy(true);
     setError(null);
     try {
-      const saved = await connectRancher({ id: rancher?.id ?? null, address: address.trim(), token, trust });
+      const saved = await connectRancher({ id: rancher?.id ?? null, address: address.trim(), token, trust, vpnId });
       if (rancher) {
         closeOverlays();
         say(t("เปลี่ยน token แล้ว การตั้งค่าเดิมยังอยู่ครบ", "Token replaced. Your settings are unchanged."));
@@ -76,8 +82,18 @@ export function RancherDialog({ rancher }: { rancher: RancherView | null }) {
     void connect(null);
   };
 
-  if (certificate) return <CertificateStep certificate={certificate} isBusy={isBusy} onTrust={() => void connect(certificate.fingerprint)} />;
   const title = rancher ? t("เปลี่ยน token", "Replace the token") : t("เพิ่ม Rancher", "Add Rancher");
+  if (isBusy && vpnId && (vpnState === "starting" || vpnState === "asking")) {
+    const stop = () => stopVpn(vpnId);
+    return (
+      <Modal key="vpn" label={title} width={540} onClose={stop}>
+        <div className="vdl">
+          <VpnAsk vpnId={vpnId} onCancel={stop} onRetry={() => void connect(null)} />
+        </div>
+      </Modal>
+    );
+  }
+  if (certificate) return <CertificateStep certificate={certificate} isBusy={isBusy} onTrust={() => void connect(certificate.fingerprint)} />;
   return (
     <Modal label={title} width={560}>
       <form className="col" style={BOX} onSubmit={submit}>
@@ -97,6 +113,12 @@ export function RancherDialog({ rancher }: { rancher: RancherView | null }) {
             onChange={(event) => setAddress(event.target.value)}
           />
         </label>
+        {!rancher && hasVpns && (
+          <label className="fld">
+            <span>VPN</span>
+            <VpnSelect value={vpnId} none={t("ไม่ใช้", "None")} onChange={setVpnId} />
+          </label>
+        )}
         <label className="fld">
           <span>Token</span>
           <input

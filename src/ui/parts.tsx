@@ -153,7 +153,7 @@ const FOCUSABLE = "button:not([tabindex='-1']):not(:disabled), input:not(:disabl
  * Keeps the keyboard inside, focuses `data-autofocus`, and closes on Escape. One that `isLight` holds nothing
  * typed that could be lost, so a press outside closes it too.
  */
-export function Modal(props: { label: string; children: ReactNode; className?: string; alert?: boolean; width?: number; isLight?: boolean }) {
+export function Modal(props: { label: string; children: ReactNode; className?: string; alert?: boolean; width?: number; isLight?: boolean; onClose?: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const before = document.activeElement;
@@ -187,7 +187,7 @@ export function Modal(props: { label: string; children: ReactNode; className?: s
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.preventDefault();
-            closeOverlays();
+            (props.onClose ?? closeOverlays)();
           }
           if (event.key !== "Tab") return;
           const items = [...event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)];

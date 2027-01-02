@@ -3,7 +3,7 @@ import type { BackupTodo } from "../ipc/bindings/BackupTodo";
 import { isStrongPassphrase, passphraseStrength, todoLines } from "./backup";
 
 const english = (_: string, text: string) => text;
-const NOTHING: BackupTodo = { keys: [], passwords: [], tokens: [], chats: [], reviews: [], folders: [], commands: [], skipped: [], hosts: [] };
+const NOTHING: BackupTodo = { keys: [], passwords: [], tokens: [], chats: [], reviews: [], folders: [], commands: [], skipped: [], hosts: [], vpns: [], withoutVpn: [] };
 
 describe("backup", () => {
   it("wants a long passphrase that isn't too simple", () => {

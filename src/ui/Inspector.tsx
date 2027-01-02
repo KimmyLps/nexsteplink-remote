@@ -6,9 +6,10 @@ import { formatDate } from "../lib/format";
 import { NO_GROUP } from "../lib/groups";
 import { jumpChoices } from "../lib/jumps";
 import { entrance } from "../lib/tunnels";
+import { vpnTo } from "../lib/vpns";
 import { loadAutomation } from "../state/automation";
 import { attempt } from "../state/errors";
-import { connectThrough, moveServers, setPicked } from "../state/organise";
+import { connectThrough, goThroughVpn, moveServers, setPicked } from "../state/organise";
 import { openServer } from "../state/sessions";
 import { ask, get, say, set, tr, useStore, useText } from "../state/store";
 import { KIND_CLASSES } from "../terminal/blocks";
@@ -18,6 +19,7 @@ import { activityText, authName } from "./names";
 import { GroupOptions, IconButton, ServerOptions, TagName, Tape } from "./parts";
 import { toInput } from "./ServerDialog";
 import { newTunnel, TunnelSwitch } from "./TunnelsPage";
+import { ServerVpnField } from "./VpnSelect";
 
 function LatencyLine({ latencies }: { latencies: number[] }) {
   const recent = latencies.slice(-30);
@@ -82,12 +84,16 @@ export function Inspector({ server, activity }: { server: ServerView; activity: 
   const t = useText();
   const language = useStore((state) => state.settings.appearance.language);
   const hostKeys = useStore((state) => state.hostKeys);
-  const keys = hostKeys.filter((key) => key.hostname === server.hostname && key.port === server.port);
   const groups = useStore((state) => state.groups);
   const tags = useStore((state) => state.tags).filter((tag) => server.tagIds.includes(tag.id));
-  const trusted = keys.filter((key) => key.status === "trusted");
   const servers = useStore((state) => state.servers);
   const jumps = jumpChoices(servers, server.id);
+  const sameAddress = hostKeys.filter((key) => key.hostname === server.hostname && key.port === server.port);
+  // Behind another VPN the same address may be another machine.
+  const vpnId = vpnTo(servers, server.id);
+  const own = sameAddress.filter((key) => key.vpnId === vpnId);
+  const keys = own.some(({ status }) => status === "trusted") ? own : sameAddress;
+  const trusted = keys.filter((key) => key.status === "trusted");
   const behind = servers.filter((other) => other.jumpServerId === server.id);
   const latencies = activity?.latencies ?? [];
   const average = Math.round(latencies.reduce((sum, value) => sum + value, 0) / Math.max(latencies.length, 1));
@@ -149,6 +155,7 @@ export function Inspector({ server, activity }: { server: ServerView; activity: 
           </select>
         </label>
       )}
+      <ServerVpnField vpnId={server.vpnId} jumpServerId={server.jumpServerId} onChange={(vpnId) => void goThroughVpn(server.id, vpnId)} />
       {behind.length > 0 && (
         <div className="col" style={{ gap: 5, alignItems: "flex-start" }}>
           <h2>{t("เครื่องที่เชื่อมต่อผ่านเครื่องนี้", "Servers that connect through this one")}</h2>

@@ -2,8 +2,9 @@ import { Copy, Pencil, Plus } from "lucide-react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import type { Tunnel } from "../ipc/bindings/Tunnel";
 import { entrance } from "../lib/tunnels";
-import { isTunnelOn, movePort, signInForTunnel, toggleTunnel, tunnelLook, tunnelsOn } from "../state/automation";
+import { isTunnelOn, movePort, signInForTunnel, startTunnel, toggleTunnel, tunnelLook, tunnelsOn } from "../state/automation";
 import { errorText } from "../state/errors";
+import { vpnName } from "../state/vpns";
 import { serverName } from "../state/sessions";
 import { say, set, tr, useStore, useText, type State } from "../state/store";
 import { Empty, IconButton } from "./parts";
@@ -108,6 +109,8 @@ function TunnelRow({ tunnel }: { tunnel: Tunnel }) {
   const state = useStore();
   const { look, status } = tunnelLook(state, tunnel.id);
   const [text, tone] = describe(state, tunnel);
+  const error = look === "failed" ? status?.error : null;
+  const lockedVpn = error && ["VPN_EXPIRED", "VPN_SIGN_IN_NEEDED"].includes(error.code) ? error.vpnId : null;
   const free = look === "failed" && status?.error?.details?.kind === "freePort" ? status.error.details.port : null;
   const copied = entrance(tunnel);
   const copy = () =>
@@ -124,6 +127,11 @@ function TunnelRow({ tunnel }: { tunnel: Tunnel }) {
         <span className={tone} role="status">{text}</span>
         {tunnel.startWithApp && (
           <span className="mut" style={{ fontSize: 12 }}>{t("เปิดเองพร้อมโปรแกรม", "Starts with the app")}</span>
+        )}
+        {lockedVpn && (
+          <button className="btn" style={fix} onClick={() => void startTunnel(tunnel.id)}>
+            {t(`เปิด VPN ${vpnName(lockedVpn)}`, `Turn on VPN ${vpnName(lockedVpn)}`)}
+          </button>
         )}
         {look === "signIn" && (
           <button className="btn" style={fix} onClick={() => signInForTunnel(tunnel)}>

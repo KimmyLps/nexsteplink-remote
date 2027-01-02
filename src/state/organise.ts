@@ -218,6 +218,28 @@ export function deleteTag(tag: ServerTag): void {
   });
 }
 
+/** From the next connection on. Only for a server that is reached directly. */
+export async function goThroughVpn(serverId: string, vpnId: string | null): Promise<void> {
+  const server = get().servers.find((server) => server.id === serverId);
+  if (!server) return;
+  const save = async (vpnId: string | null) => {
+    const { id, hasCredential, ...input } = get().servers.find((server) => server.id === serverId) ?? server;
+    const saved = await ipc.updateServer(id, { ...input, vpnId }, { action: "keep" });
+    set(({ servers }) => ({ servers: servers.map((other) => (other.id === id ? saved.server : other)) }));
+  };
+  const before = server.vpnId;
+  await attempt(async () => {
+    await save(vpnId);
+    const vpn = get().vpns.find((vpn) => vpn.id === vpnId);
+    say(
+      vpn
+        ? tr(`${server.name} จะผ่าน VPN ${vpn.name} ตั้งแต่การเชื่อมต่อครั้งถัดไป`, `${server.name} goes through VPN ${vpn.name} from the next connection`)
+        : tr(`${server.name} จะไม่ผ่าน VPN`, `${server.name} no longer uses a VPN`),
+      () => void attempt(() => save(before)),
+    );
+  });
+}
+
 /** Changes which server another one is reached through. */
 export async function connectThrough(serverId: string, jumpServerId: string | null): Promise<void> {
   const server = get().servers.find((server) => server.id === serverId);

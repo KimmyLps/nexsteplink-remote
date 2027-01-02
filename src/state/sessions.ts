@@ -18,6 +18,7 @@ import { loadRollouts, rolloutUpdated } from "./rancher";
 import { refreshLogs } from "./logs";
 import { loadReleaseRuns, releaseUpdated } from "./release";
 import { loadRound, roundUpdated } from "./round";
+import { noteVpnEnd, readVpnStatuses, vpnUpdated } from "./vpns";
 import { ask, focusedPane, get, patchPane, say, serverOf, set, tr, type Pane, type PaneStatus, type Tab } from "./store";
 
 export const MAX_PANES = 4;
@@ -65,6 +66,7 @@ export function newPane(serverId: string | null, kind: Pane["kind"], folder: str
     keeping: null,
     away: null,
     returned: null,
+    vpnEnd: null,
     work: null,
     isLeft: false,
   };
@@ -118,6 +120,7 @@ export async function connect(paneId: string, secret: string | null = null, reme
     replacedBy: null,
     away: null,
     returned: null,
+    vpnEnd: null,
     work: null,
     isLeft: false,
   });
@@ -335,6 +338,11 @@ export function showTab(tabId: string, focus?: string): void {
   }));
 }
 
+export function showPane(pane: Pane): void {
+  const tab = get().tabs.find((tab) => tab.panes.includes(pane.id));
+  if (tab) showTab(tab.id, pane.id);
+}
+
 export function focusPane(paneId: string): void {
   const { tabs } = get();
   const tab = tabs.find((tab) => tab.panes.includes(paneId));
@@ -419,10 +427,12 @@ function onSessionClosed(sessionId: string, reason: SessionCloseReason, exitCode
           retryable: true,
           details: null,
           jumpServerId: null,
+          vpnId: null,
         }
       : null;
   patchPane(pane.id, { status: "closed", sessionId: null, error, exitCode, returned: null, ...(pane.isLeft ? {} : { kept: null, work }) });
   if (pane.pod) void findReplacement(pane.id);
+  else if (error) noteVpnEnd(pane);
   releasePanel(pane.serverId);
   if (reason === "connectionLost") serverDropped(pane.serverId);
 }
@@ -458,6 +468,9 @@ export function handleEvent(event: AppEvent): void {
     case "tunnel.updated":
       tunnelUpdated(event.payload);
       return;
+    case "vpn.updated":
+      vpnUpdated(event.payload);
+      return;
     case "sync.updated":
       syncUpdated(event.payload);
       return;
@@ -488,7 +501,7 @@ export function handleEvent(event: AppEvent): void {
 
 /** Compares with Rust after events were lost. */
 async function resync(): Promise<void> {
-  const [sessions, jobs] = await Promise.all([ipc.listSessions(), ipc.listTransfers(), loadRunning(), loadRollouts(), loadReleaseRuns(), loadRound()]);
+  const [sessions, jobs] = await Promise.all([ipc.listSessions(), ipc.listTransfers(), loadRunning(), loadRollouts(), loadReleaseRuns(), loadRound(), readVpnStatuses()]);
   const live = new Set(sessions.map((session) => session.id));
   const { panes, panelSessions } = get();
   const known = [...Object.values(panes), ...Object.values(panelSessions)].flatMap(({ sessionId }) => sessionId ?? []);

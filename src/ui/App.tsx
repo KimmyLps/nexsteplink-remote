@@ -13,6 +13,7 @@ const PAGES: Record<Screen, ComponentType> = {
   tabs: lazy(() => import("./Workspace").then(({ Workspace }) => ({ default: Workspace }))),
   snippets: lazy(() => import("./SnippetsPage").then(({ SnippetsPage }) => ({ default: SnippetsPage }))),
   import: lazy(() => import("./ImportPage").then(({ ImportPage }) => ({ default: ImportPage }))),
+  vpn: lazy(() => import("./VpnPage").then(({ VpnPage }) => ({ default: VpnPage }))),
   tunnels: lazy(() => import("./TunnelsPage").then(({ TunnelsPage }) => ({ default: TunnelsPage }))),
   sync: lazy(() => import("./SyncPage").then(({ SyncPage }) => ({ default: SyncPage }))),
   release: lazy(() => import("./ReleasePage").then(({ ReleasePage }) => ({ default: ReleasePage }))),
