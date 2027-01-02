@@ -397,6 +397,11 @@ pub struct Net {
     prefix: u8,
 }
 
+/// Whether one computer can have this address.
+pub fn is_for_one(address: Ipv4Addr) -> bool {
+    !(address.is_unspecified() || address.is_multicast() || address.is_broadcast())
+}
+
 impl Net {
     pub fn new(address: Ipv4Addr, prefix: u8) -> Option<Self> {
         (prefix <= 32).then(|| Self {

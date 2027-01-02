@@ -195,3 +195,43 @@ impl DatabaseBackup for Database {
         result
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn issuers_kept_before_they_were_checked_are_forgotten() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = SqlitePool::connect_with(options(&dir.path().join(FILE_NAME)))
+            .await
+            .unwrap();
+        let before = MIGRATIONS.iter().filter(|one| one.version <= 20).cloned();
+        let before = Migrator {
+            migrations: before.collect::<Vec<_>>().into(),
+            ..Migrator::DEFAULT
+        };
+        before.run(&pool).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO ranchers
+               (id, address, trusted_fingerprint, trusted_issuer, created_at, updated_at)
+               VALUES ('a', 'rancher.test', 'A1:B2', x'30', 0, 0);
+             INSERT INTO vpns
+               (id, name, settings_json, summary_json, trusted_fingerprint, trusted_issuer,
+                created_at, updated_at)
+               VALUES ('a', 'Office', '{}', '{}', 'A1:B2', x'30', 0, 0);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        MIGRATIONS.run(&pool).await.unwrap();
+        for table in ["ranchers", "vpns"] {
+            let sql = format!("SELECT trusted_fingerprint, trusted_issuer FROM {table}");
+            let kept: (String, Option<Vec<u8>>) = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(kept, ("A1:B2".to_owned(), None), "{table}");
+        }
+    }
+}

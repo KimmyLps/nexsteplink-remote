@@ -1,6 +1,8 @@
 //! Reads the `.conf` file of a WireGuard client.
 
-use super::{Net, ProfileProblem, ProfileProblemKind as Problem, VpnAuth, VpnProfile, VpnSummary};
+use super::{
+    Net, ProfileProblem, ProfileProblemKind as Problem, VpnAuth, VpnProfile, VpnSummary, is_for_one,
+};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::net::Ipv4Addr;
 use zeroize::Zeroizing;
@@ -177,7 +179,7 @@ impl WgProfile {
         };
         let address = addresses.iter().find_map(|text| {
             let address = text.split('/').next()?;
-            address.parse().ok()
+            address.parse().ok().filter(|one| is_for_one(*one))
         });
         let Some(address) = address else {
             let v6 = addresses.iter().any(|address| address.contains(':'));
@@ -250,6 +252,19 @@ mod tests {
         match WgProfile::read(text) {
             Ok(_) => panic!("read"),
             Err(problem) => problem,
+        }
+    }
+
+    #[test]
+    fn an_address_that_no_computer_can_have_is_wrong() {
+        for address in ["0.0.0.0/0", "224.0.0.1/32", "255.255.255.255/32"] {
+            let key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+            let file = format!(
+                "[Interface]\nPrivateKey = {key}\nAddress = {address}\n\
+                 [Peer]\nPublicKey = {key}\nAllowedIPs = 10.0.0.0/8\nEndpoint = gate:51820\n"
+            );
+            let problem = WgProfile::read(&file).err().unwrap();
+            assert_eq!(problem, ProfileProblem::new(Problem::Wrong, ["Address"]));
         }
     }
 

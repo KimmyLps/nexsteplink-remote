@@ -11,7 +11,7 @@ mod wireguard;
 
 use crate::{
     application::ports::{TunnelStream, VpnConnector, VpnLink, VpnObserver, VpnRequest},
-    domain::vpn::{Net, VpnKind, VpnSummary},
+    domain::vpn::{Net, VpnKind, VpnSummary, is_for_one},
     error::{AppError, AppResult, ErrorCode},
 };
 use async_trait::async_trait;
@@ -95,6 +95,16 @@ trait Dialer: Send + Sync {
     async fn dial(&self, observer: &dyn VpnObserver) -> AppResult<Carrier>;
 }
 
+/// Connects, and refuses an address that the stack can't work with: it would end the whole app.
+async fn dial(dialer: &dyn Dialer, observer: &dyn VpnObserver) -> AppResult<Carrier> {
+    let carrier = dialer.dial(observer).await?;
+    if !is_for_one(carrier.settings.address) {
+        carrier.line.stop().await;
+        return Err(failed("an address that no computer can have"));
+    }
+    Ok(carrier)
+}
+
 struct Link {
     dialer: Box<dyn Dialer>,
     stack: Stack,
@@ -117,19 +127,7 @@ impl VpnConnector for VpnClient {
         request: VpnRequest,
         observer: Arc<dyn VpnObserver>,
     ) -> AppResult<Arc<dyn VpnLink>> {
-        let dialer = dialer(request)?;
-        let carrier = dialer.dial(&*observer).await?;
-        let stack = Stack::new(&carrier.settings, carrier.wires);
-        Ok(Arc::new(Link {
-            dialer,
-            stack,
-            current: Mutex::new(Current {
-                settings: carrier.settings,
-                networks: carrier.networks,
-                strict: carrier.strict,
-                line: carrier.line,
-            }),
-        }))
+        Ok(Arc::new(Link::new(dialer(request)?, &*observer).await?))
     }
 }
 
@@ -199,7 +197,7 @@ impl VpnLink for Link {
     async fn resume(&self, observer: Arc<dyn VpnObserver>) -> AppResult<()> {
         let old = lock(&self.current).line.clone();
         old.stop().await;
-        let carrier = self.dialer.dial(&*observer).await?;
+        let carrier = dial(&*self.dialer, &*observer).await?;
         let same = lock(&self.current).settings == carrier.settings;
         if same {
             self.stack.resume(carrier.wires).await;
@@ -223,6 +221,21 @@ impl VpnLink for Link {
 }
 
 impl Link {
+    async fn new(dialer: Box<dyn Dialer>, observer: &dyn VpnObserver) -> AppResult<Self> {
+        let carrier = dial(&*dialer, observer).await?;
+        let stack = Stack::new(&carrier.settings, carrier.wires);
+        Ok(Self {
+            dialer,
+            stack,
+            current: Mutex::new(Current {
+                settings: carrier.settings,
+                networks: carrier.networks,
+                strict: carrier.strict,
+                line: carrier.line,
+            }),
+        })
+    }
+
     fn check_route(&self, address: Ipv4Addr) -> AppResult<()> {
         let current = lock(&self.current);
         if current.strict && !current.networks.iter().any(|net| net.contains(address)) {
@@ -280,4 +293,91 @@ async fn udp_socket(towards: std::net::SocketAddr) -> AppResult<tokio::net::UdpS
     tokio::net::UdpSocket::bind(any)
         .await
         .map_err(|_| no_answer())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        application::ports::{SignIn, UnknownCertificate},
+        domain::{rancher::CertificateTrust, secret::Secret, vpn::VpnStep},
+    };
+    use std::collections::VecDeque;
+    use tokio::sync::mpsc;
+
+    struct Nobody;
+
+    #[async_trait]
+    impl VpnObserver for Nobody {
+        fn step(&self, _: VpnStep) {}
+        async fn certificate(&self, _: UnknownCertificate) -> AppResult<CertificateTrust> {
+            unreachable!()
+        }
+        async fn sign_in(&self, _: bool) -> AppResult<SignIn> {
+            unreachable!()
+        }
+        async fn code(&self, _: bool, _: Option<String>) -> AppResult<Secret> {
+            unreachable!()
+        }
+        fn browser(&self, _: &str) -> AppResult<()> {
+            unreachable!()
+        }
+    }
+
+    /// A gateway that gives these addresses, one each time.
+    struct Gives(Mutex<VecDeque<[u8; 4]>>);
+
+    fn gives<const N: usize>(addresses: [[u8; 4]; N]) -> Box<Gives> {
+        Box::new(Gives(Mutex::new(addresses.into())))
+    }
+
+    #[async_trait]
+    impl Dialer for Gives {
+        async fn dial(&self, _: &dyn VpnObserver) -> AppResult<Carrier> {
+            let address = lock(&self.0).pop_front().ok_or_else(no_answer)?;
+            let (to_gateway, _) = mpsc::channel(QUEUE);
+            let (_, from_gateway) = mpsc::channel(QUEUE);
+            Ok(Carrier {
+                settings: Settings {
+                    address: address.into(),
+                    mtu: 1400,
+                    dns: Vec::new(),
+                    domains: Vec::new(),
+                },
+                networks: Vec::new(),
+                strict: false,
+                wires: Wires {
+                    to_gateway,
+                    from_gateway,
+                },
+                line: Line::new(),
+            })
+        }
+    }
+
+    const NOT_FOR_ONE: [[u8; 4]; 4] = [
+        [224, 0, 0, 1],
+        [239, 255, 255, 250],
+        [255, 255, 255, 255],
+        [0, 0, 0, 0],
+    ];
+
+    #[tokio::test]
+    async fn an_address_that_no_computer_can_have_is_refused() {
+        for address in NOT_FOR_ONE {
+            let error = Link::new(gives([address]), &Nobody).await.err().unwrap();
+            assert_eq!(error.code, ErrorCode::VpnFailed, "{address:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn so_is_one_given_when_it_connects_again() {
+        for address in NOT_FOR_ONE {
+            let link = Link::new(gives([[10, 0, 0, 1], address]), &Nobody);
+            let link = link.await.unwrap();
+            let error = link.resume(Arc::new(Nobody)).await.unwrap_err();
+            assert_eq!(error.code, ErrorCode::VpnFailed, "{address:?}");
+            assert_eq!(link.summary().address.as_deref(), Some("10.0.0.1"));
+        }
+    }
 }
