@@ -197,7 +197,10 @@ async fn wireguard() {
     let mut answer = String::new();
     stream.read_to_string(&mut answer).await.unwrap();
     assert_eq!(answer.trim(), "wg");
+    let mut open = link.open(BEHIND.0, BEHIND.1).await.unwrap();
     link.close().await;
+    let heard = tokio::time::timeout(Duration::from_secs(2), open.read_u8()).await;
+    assert!(heard.unwrap().is_err());
 
     let wrong = lab("wg.conf").replace(&lab("wgp").trim()[..10], "AAAAAAAAAA");
     let error = connect(from_file(VpnKind::Wireguard, wrong), &user).await;
@@ -220,17 +223,9 @@ async fn openvpn() {
 
     // The gateway changes the keys every few seconds.
     let mut stream = link.open(BEHIND.0, BEHIND.1).await.unwrap();
-    let watch = async {
-        loop {
-            // A gateway this hasty may also want a new sign-in now and then.
-            link.lost().await;
-            link.resume(user.clone()).await.unwrap();
-            println!("the gateway ended it, and took it back");
-        }
-    };
     tokio::select! {
-        () = watch => {}
-        () = tokio::time::sleep(Duration::from_secs(25)) => {}
+        () = link.lost() => panic!("new keys ended the connection"),
+        () = tokio::time::sleep(Duration::from_secs(40)) => {}
     }
     use_it(&*link, "ovpn").await;
     // The gateway's own token does for the password.

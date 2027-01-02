@@ -78,6 +78,8 @@ struct Inner {
     next_port: u16,
     /// Goes up when every connection is thrown away, so old streams don't touch new sockets.
     generation: u64,
+    /// The VPN was turned off: nothing opens any more.
+    ended: bool,
     started: Instant,
 }
 
@@ -175,6 +177,7 @@ impl Inner {
             closing: Vec::new(),
             next_port: 49152 + (config_seed() % 16000) as u16,
             generation,
+            ended: false,
             started: Instant::now(),
         }
     }
@@ -220,6 +223,15 @@ impl Inner {
         delay.into_iter().chain(closing).min()
     }
 
+    fn abort_all(&mut self) {
+        for (_, socket) in self.sockets.iter_mut() {
+            if let smoltcp::socket::Socket::Tcp(socket) = socket {
+                // Wakes whoever waits for it.
+                socket.abort();
+            }
+        }
+    }
+
     fn port(&mut self) -> u16 {
         loop {
             self.next_port = match self.next_port {
@@ -242,6 +254,12 @@ impl Inner {
 
 fn config_seed() -> u64 {
     uuid::Uuid::new_v4().as_u64_pair().1
+}
+
+impl Drop for Stack {
+    fn drop(&mut self) {
+        self.end();
+    }
 }
 
 impl Shared {
@@ -290,16 +308,28 @@ impl Stack {
         {
             let mut inner = self.shared.lock();
             let generation = inner.generation + 1;
-            let sockets = &mut inner.sockets;
-            for (_, socket) in sockets.iter_mut() {
-                if let smoltcp::socket::Socket::Tcp(socket) = socket {
-                    // Wakes whoever waits for it.
-                    socket.abort();
-                }
-            }
+            inner.abort_all();
             *inner = Inner::new(settings, wires.to_gateway, generation);
         }
         let _ = self.wires.send(wires.from_gateway).await;
+    }
+
+    /// Ends every connection for good. Whoever uses one hears of it at once.
+    pub(super) fn end(&self) {
+        let mut inner = self.shared.lock();
+        if inner.ended {
+            return;
+        }
+        inner.ended = true;
+        inner.abort_all();
+        // Tells the other sides too, when the gateway still listens.
+        inner.run();
+        inner.generation += 1;
+        inner.sockets = SocketSet::new(Vec::new());
+        inner.names = None;
+        inner.closing.clear();
+        inner.device.outgoing = None;
+        inner.device.incoming.clear();
     }
 
     pub(super) async fn open(&self, host: &str, port: u16) -> AppResult<TunnelStream> {
@@ -307,6 +337,9 @@ impl Stack {
         let stream = {
             let mut inner = self.shared.lock();
             let inner = &mut *inner;
+            if inner.ended {
+                return Err(unreachable());
+            }
             let local = inner.port();
             let buffer = || SocketBuffer::new(vec![0; BUFFER]);
             let mut socket = tcp::Socket::new(buffer(), buffer());
@@ -611,5 +644,76 @@ impl Drop for VpnStream {
             inner.closing.push((self.handle, deadline));
         }
         self.shared.wake.notify_one();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    fn settings(address: [u8; 4]) -> Settings {
+        Settings {
+            address: address.into(),
+            mtu: 1400,
+            dns: Vec::new(),
+            domains: Vec::new(),
+        }
+    }
+
+    /// A stack, and a machine behind it that accepts one connection on port 22.
+    fn lab() -> (Stack, Stack) {
+        let (to_far, from_near) = mpsc::channel(64);
+        let (to_near, from_far) = mpsc::channel(64);
+        let near = Stack::new(
+            &settings([10, 0, 0, 1]),
+            Wires {
+                to_gateway: to_far,
+                from_gateway: from_far,
+            },
+        );
+        let far = Stack::new(
+            &settings([10, 0, 0, 2]),
+            Wires {
+                to_gateway: to_near,
+                from_gateway: from_near,
+            },
+        );
+        let buffer = || SocketBuffer::new(vec![0; 4096]);
+        let mut socket = tcp::Socket::new(buffer(), buffer());
+        socket.listen(22).unwrap();
+        far.shared.lock().sockets.add(socket);
+        (near, far)
+    }
+
+    #[tokio::test]
+    async fn turning_it_off_ends_what_is_open() {
+        let soon = Duration::from_secs(2);
+        for dropped in [false, true] {
+            let (near, _far) = lab();
+            let mut stream = near.open("10.0.0.2", 22).await.unwrap();
+            stream.write_all(b"hello").await.unwrap();
+            let waiting = tokio::spawn(async move { stream.read_u8().await });
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert!(!waiting.is_finished());
+            if dropped {
+                drop(near);
+            } else {
+                near.end();
+                assert!(near.open("10.0.0.2", 22).await.is_err());
+            }
+            let heard = tokio::time::timeout(soon, waiting).await.unwrap().unwrap();
+            assert_eq!(heard.unwrap_err().kind(), io::ErrorKind::ConnectionReset);
+        }
+    }
+
+    #[tokio::test]
+    async fn turning_it_off_ends_what_is_being_opened() {
+        let (near, _far) = lab();
+        let (opened, ()) = tokio::join!(near.open("10.0.0.9", 22), async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            near.end();
+        });
+        assert!(opened.is_err());
     }
 }

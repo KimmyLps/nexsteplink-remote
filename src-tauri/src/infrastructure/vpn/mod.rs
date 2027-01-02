@@ -211,6 +211,7 @@ impl VpnLink for Link {
     }
 
     async fn close(&self) {
+        self.stack.end();
         let line = lock(&self.current).line.clone();
         line.stop().await;
     }

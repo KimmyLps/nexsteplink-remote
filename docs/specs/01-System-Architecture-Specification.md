@@ -29,6 +29,7 @@ MVP ต้องทำงานแบบ Local-first โดยไม่ต้อ
 - Agentless Monitoring
 - SSH Tunneling
 - Jump Host
+- VPN inside the app (WireGuard, OpenVPN, FortiGate)
 - RDP / VNC
 - Log Viewer
 
@@ -232,6 +233,14 @@ pub trait ConnectionManager: Send + Sync {
     async fn get_state(&self, connection_id: &str) -> Result<ConnectionState, AppError>;
 }
 ```
+
+### VPN inside the app (v1.x)
+
+- A VPN exists only inside the app. It has no network card, driver or route on the computer, and needs no administrator.
+- Each protocol is a `Dialer` in `infrastructure/vpn` that turns a sign-in into a `Carrier` of IP packets. A small TCP/IP stack (smoltcp) in front of it gives ordinary TCP streams.
+- SSH, tunnels, jump servers and Rancher take their first connection from that stack when they use a VPN. Every VPN has a stack of its own, so the same private address behind two of them is two machines.
+- A server whose VPN is gone or can't be used refuses to connect. It is never tried directly instead.
+- Turning a VPN off ends everything open through it. After a drop the app connects again, and what was open goes on when the gateway gives the same address.
 
 ## 9. Terminal Architecture
 

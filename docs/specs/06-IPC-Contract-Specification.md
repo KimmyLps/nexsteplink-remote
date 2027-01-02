@@ -30,6 +30,7 @@
 | Import | `import_sources`, `import_read`, `import_pick`, `import_add` |
 | On connect | `on_connect_list`, `on_connect_save` |
 | Tunnel | `tunnel_list`, `tunnel_save`, `tunnel_delete`, `tunnel_start`, `tunnel_stop`, `tunnel_statuses` |
+| VPN | `vpn_list`, `vpn_read`, `vpn_pick`, `vpn_save`, `vpn_delete`, `vpn_restore`, `vpn_password_forget`, `vpn_start`, `vpn_stop`, `vpn_answer`, `vpn_statuses` |
 | Sync | `sync_list`, `sync_save`, `sync_delete`, `sync_compare`, `sync_run`, `sync_cancel`, `sync_close`, `sync_runs` |
 | Rancher | `rancher_list`, `rancher_connect`, `rancher_delete`, `rancher_clusters`, `rancher_load`, `rancher_mark`, `workload_detail`, `workload_log`, `workload_change`, `rollout_list`, `rollout_dismiss` |
 | Release | `release_list`, `release_save`, `release_delete`, `release_history`, `release_tags`, `release_images`, `release_connect`, `release_start`, `release_proceed`, `release_answer`, `release_stop`, `release_retry`, `release_close`, `release_runs`, `release_output`, `release_plan_back`, `release_go_back`, `release_export`, `release_import`, `release_logins`, `release_login_forget`, `release_accept`, `release_go_on` |
@@ -62,6 +63,7 @@
 | `session.created`, `session.closed` | session เริ่มหรือจบ |
 | `transfer.updated` | สถานะหรือความคืบหน้าของการโอนเปลี่ยน |
 | `tunnel.updated` | สถานะหรือจำนวนการเชื่อมต่อของ tunnel เปลี่ยน |
+| `vpn.updated` | สถานะหรือคำถามของ VPN เปลี่ยน |
 | `sync.updated` | สถานะหรือความคืบหน้าของการซิงก์เปลี่ยน |
 | `release.updated` | สถานะหรือขั้นของ release เปลี่ยน (ผลลัพธ์ของคำสั่งอ่านด้วย `release_output`) |
 | `rollout.updated` | ความคืบหน้าของการเปลี่ยน image ใน Rancher เปลี่ยน |
@@ -69,7 +71,7 @@
 | `logs.updated` | มีบรรทัดใหม่หรือสถานะของแหล่ง log เปลี่ยน (อ่านบรรทัดด้วย `logs_query`) |
 | `note.unsent` | ส่งการแจ้งเตือนเข้าแชตไม่ได้ |
 | `note.opened` | ผู้ใช้กดการแจ้งเตือนของระบบ |
-| `events.missed` | UI รับไม่ทัน ต้องเรียก `session_list`, `transfer_list`, `tunnel_statuses`, `sync_runs`, `release_runs` และ `rollout_list` ใหม่ |
+| `events.missed` | UI รับไม่ทัน ต้องเรียก `session_list`, `transfer_list`, `tunnel_statuses`, `vpn_statuses`, `sync_runs`, `release_runs` และ `rollout_list` ใหม่ |
 
 คิวจำกัด 1,024 event เนื้อหาใน terminal ไม่ผ่าน event แต่ใช้ Tauri `Channel` แบบไบต์ของแต่ละ session
 

@@ -68,8 +68,8 @@ export function VpnPage() {
           {shared && (
             <p style={{ maxWidth: "76ch" }}>
               {t(
-                `${shared.names.join(" และ ")} ใช้ช่วงที่อยู่ ${shared.network} เหมือนกัน เปิดพร้อมกันได้ เพราะแต่ละเซิร์ฟเวอร์ไปตาม VPN ที่เลือกไว้เท่านั้น`,
-                `${shared.names.join(" and ")} use the same address range, ${shared.network}. They can be on together, because each server only goes through the VPN you picked for it.`,
+                `${listed(shared.names, " และ ")} ใช้ช่วงที่อยู่ ${shared.network} เหมือนกัน เปิดพร้อมกันได้ เพราะแต่ละเซิร์ฟเวอร์ไปตาม VPN ที่เลือกไว้เท่านั้น`,
+                `${listed(shared.names, " and ")} use the same address range, ${shared.network}. They can be on together, because each server only goes through the VPN you picked for it.`,
               )}
             </p>
           )}
@@ -97,6 +97,8 @@ export function VpnPage() {
     </section>
   );
 }
+
+const listed = (names: string[], and: string) => names.slice(0, -1).join(", ") + and + names.at(-1);
 
 /** What the gateway said this time, or else what the file says. */
 function networksOf(state: State, { id, summary }: VpnView): string[] {

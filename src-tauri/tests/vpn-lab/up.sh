@@ -82,7 +82,7 @@ verify-client-cert none"
 ovpn 1194 udp 10.99.0.0 "tls-crypt ta.key
 reneg-sec 12
 hand-window 5
-auth-gen-token 3600
+auth-gen-token 3600 60
 $AUTH"
 ovpn 1195 tcp-server 10.98.0.0 "tls-auth ta.key 0
 data-ciphers AES-256-CBC
