@@ -35,6 +35,8 @@ import type { SyncRun } from "../ipc/bindings/SyncRun";
 import type { TransferJob } from "../ipc/bindings/TransferJob";
 import type { Tunnel } from "../ipc/bindings/Tunnel";
 import type { TunnelStatus } from "../ipc/bindings/TunnelStatus";
+import type { VpnStatus } from "../ipc/bindings/VpnStatus";
+import type { VpnView } from "../ipc/bindings/VpnView";
 import type { WorkloadKey } from "../ipc/bindings/WorkloadKey";
 import { DEFAULT_FONT } from "../lib/fonts";
 import { groupPath } from "../lib/groups";
@@ -50,6 +52,7 @@ export type Screen =
   | "tabs"
   | "import"
   | "snippets"
+  | "vpn"
   | "tunnels"
   | "sync"
   | "release"
@@ -113,6 +116,8 @@ export interface Pane {
   away: { at: number; tries: number; nextAt: number | null } | null;
   /** What to tell after coming back: to the same work, from the list, or that it is gone. */
   returned: "same" | "here" | "gone" | null;
+  /** It ended because its VPN did: the sign-in ran out, or the user turned it off. */
+  vpnEnd: "expired" | "off" | null;
   /** What ran when the connection dropped, or when the user left it running. */
   work: string | null;
   /** The user disconnected and let the work go on. */
@@ -206,6 +211,10 @@ export type Dialog =
   | { kind: "onConnect"; serverId: string }
   | { kind: "needsTmux"; serverId: string; check: KeepCheck }
   | { kind: "tunnel"; tunnel: Tunnel | null; serverId?: string }
+  /** Adding or changing a VPN. */
+  | { kind: "vpn"; vpn: VpnView | null; kindTo?: "forti_ipsec" }
+  /** Turning one on, for as long as that needs the user. */
+  | { kind: "vpnSignIn"; vpnId: string }
   | { kind: "syncPair"; pair: SyncPair | null }
   | { kind: "rancher"; rancher: RancherView | null }
   | { kind: "namespaces"; rancherId: string }
@@ -236,6 +245,9 @@ export interface State {
   tunnelStatuses: Record<string, TunnelStatus>;
   /** Tunnels that are off because someone has to sign in first. */
   tunnelSignIns: ReadonlySet<string>;
+  vpns: VpnView[];
+  /** By VPN. Those missing are off. */
+  vpnStatuses: Record<string, VpnStatus>;
   syncPairs: SyncPair[];
   /** The last run of each pair since the app started. */
   syncRuns: Record<string, SyncRun>;
@@ -352,6 +364,8 @@ const initial: State = {
   tunnels: [],
   tunnelStatuses: {},
   tunnelSignIns: new Set(),
+  vpns: [],
+  vpnStatuses: {},
   syncPairs: [],
   syncRuns: {},
   syncPair: null,

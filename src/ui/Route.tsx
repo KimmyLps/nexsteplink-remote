@@ -1,3 +1,4 @@
+import { Shield } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import type { Environment } from "../ipc/bindings/Environment";
 import type { TunnelRoute } from "../ipc/bindings/TunnelRoute";
@@ -69,8 +70,16 @@ export interface Hop {
 }
 
 /** The way to a server through other machines, as one cable from this computer. */
-export function Hops({ hops }: { hops: Hop[] }) {
+export function Hops({ hops, vpn }: { hops: Hop[]; vpn?: { name: string; state: HopState } }) {
   const t = useText();
+  const vpnTexts: Record<HopState, string> = {
+    planned: "",
+    waiting: t("รอ", "Waiting"),
+    working: t("กำลังเปิด", "Turning on"),
+    asking: t("รอคุณ", "Needs you"),
+    done: t("VPN เปิดแล้ว", "VPN on"),
+    failed: t("ไม่ผ่าน", "Stopped"),
+  };
   return (
     <ol className="rt hopr" aria-label={t("เส้นทางการเชื่อมต่อ", "Connection route")}>
       <li className="hop">
@@ -78,6 +87,18 @@ export function Hops({ hops }: { hops: Hop[] }) {
           <b className="cut">{t("เครื่องนี้", "This computer")}</b>
         </span>
       </li>
+      {vpn && (
+        <>
+          <li className={`cbl ${HOP_CLASSES[vpn.state]}`} aria-hidden="true" />
+          <li className={`hop vp ${HOP_CLASSES[vpn.state]}`} aria-current={["working", "asking", "failed"].includes(vpn.state) ? "step" : undefined}>
+            <span className="rtn vpg">
+              <Shield size={13} />
+              <b className="cut" title={vpn.name}>VPN {vpn.name}</b>
+            </span>
+            <small>{vpnTexts[vpn.state]}</small>
+          </li>
+        </>
+      )}
       {hops.map(({ id, name, environment, state, text, cable = state }) => {
         const { tape } = ENVIRONMENTS[environment];
         return (

@@ -5,8 +5,11 @@ import { errorText } from "../state/errors";
 import { answerPrompt, cancelConnect, closePane, connect, trustAndConnect } from "../state/sessions";
 import { get, set, tr, useStore, useText, type Pane } from "../state/store";
 import { wayTo } from "../lib/jumps";
+import { vpnTo } from "../lib/vpns";
+import { isAskedInPane, vpnAwaited, vpnLook, vpnOf } from "../state/vpns";
 import { baseName } from "../lib/paths";
 import { Hops, type HopState } from "./Route";
+import { VpnAsk } from "./VpnAsk";
 
 /** `name` is given when there is more than one machine it could be about. */
 function heading(pane: Pane, name?: string, next?: string): string {
@@ -96,10 +99,26 @@ function hopState(pane: Pane, index: number, at: number): HopState {
   return ["changedHost", "revokedHost", "failed"].includes(pane.status) ? "failed" : "working";
 }
 
+/** The VPN between this computer and the first machine, and whether the connection is still there. */
+function useVpn(pane: Pane) {
+  const vpn = useStore((state) => vpnOf(state, vpnTo(state.servers, pane.serverId)));
+  const awaited = useStore((state) => vpnAwaited(state, pane));
+  const isAsking = useStore((state) => isAskedInPane(state, pane));
+  const isOn = useStore((state) => vpn !== undefined && vpnLook(state, vpn.id) === "on");
+  const stopped = pane.status === "failed" && vpn && pane.error?.vpnId === vpn.id ? pane.error : null;
+  let state: HopState = "done";
+  if (stopped) state = "failed";
+  else if (isAsking) state = "asking";
+  else if (awaited) state = "working";
+  else if (pane.status === "idle" && !isOn) state = "waiting";
+  return { vpn, state, stopped, isHere: awaited !== null || stopped !== null };
+}
+
 function Way({ pane }: { pane: Pane }) {
   const t = useText();
   const { way, at, next, isLong } = useWay(pane);
-  if (!isLong) return null;
+  const { vpn, state: vpnState, isHere } = useVpn(pane);
+  if (!isLong && !vpn) return null;
   const texts: Record<HopState, string> = {
     planned: "",
     waiting: t("รอ", "Waiting"),
@@ -109,14 +128,14 @@ function Way({ pane }: { pane: Pane }) {
     failed: next ? t("ไม่ส่งต่อ", "Refused") : t("ไม่ผ่าน", "Stopped"),
   };
   const hops = way.map(({ id, name, environment }, index) => {
-    const state = hopState(pane, index, at);
+    const state = isHere ? "waiting" : hopState(pane, index, at);
     // A machine that refuses was reached; the cable that fails is the one out of it.
     let cable = state;
     if (next && index === at) cable = "done";
     else if (next && index === at + 1) cable = "failed";
     return { id, name, environment, state, text: texts[state], cable };
   });
-  return <Hops hops={hops} />;
+  return <Hops hops={hops} vpn={vpn && { name: vpn.name, state: vpnState }} />;
 }
 
 export function ConnectPanel({ pane }: { pane: Pane }) {
@@ -125,11 +144,24 @@ export function ConnectPanel({ pane }: { pane: Pane }) {
   const details = pane.error?.details;
   const hostKey = details?.kind === "hostKey" ? details : null;
   const cancel = () => cancelConnect(pane.id);
+  const { vpn, stopped, isHere } = useVpn(pane);
+  const isDrawn = isLong || vpn !== undefined;
+  if (vpn && isHere) {
+    return (
+      <div className="conn">
+        <div className="connin">
+          <Way pane={pane} />
+          <VpnAsk vpnId={vpn.id} error={stopped} onCancel={cancel} onRetry={() => void connect(pane.id)} onEdit={cancel} />
+        </div>
+      </div>
+    );
+  }
+  if (pane.status === "failed" && pane.error?.code === "VPN_GONE") return <VpnGone pane={pane} />;
   return (
     <div className="conn">
       <div className="connin">
         <Way pane={pane} />
-        <div className={isLong && server && pane.status !== "idle" ? `cbox ${ENVIRONMENTS[server.environment].tape}` : "cplain"}>
+        <div className={isDrawn && server && pane.status !== "idle" ? `cbox ${ENVIRONMENTS[server.environment].tape}` : "cplain"}>
           <div className="col" style={{ gap: 3 }}>
             <h2 style={{ fontSize: 18 }}>{heading(pane, isLong ? server?.name : undefined, next?.name)}</h2>
             <p className="mut">
@@ -199,6 +231,35 @@ export function ConnectPanel({ pane }: { pane: Pane }) {
               )}
             </p>
           )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Its address may be a different machine without the VPN, so the app never goes there directly by itself. */
+function VpnGone({ pane }: { pane: Pane }) {
+  const t = useText();
+  const { way } = useWay(pane);
+  const first = way[0];
+  return (
+    <div className="conn">
+      <div className="connin">
+        <div className="cplain">
+          <h2 style={{ fontSize: 18 }}>{t("VPN ที่เครื่องนี้ใช้ถูกลบไปแล้ว", "The VPN this server used is gone")}</h2>
+          <p>
+            {t(
+              "เลือก VPN ใหม่ หรือเลือกไม่ใช้ VPN ก่อนเชื่อมต่อ โปรแกรมไม่ต่อตรงให้เอง เพราะที่อยู่เดียวกันอาจเป็นคนละเครื่อง",
+              "Pick another VPN, or none, before you connect. The app does not connect directly by itself, because the same address may be a different machine.",
+            )}
+          </p>
+          <div className="row">
+            <button className="btn pri" onClick={() => first && set({ dialog: { kind: "server", server: first } })}>
+              {t("เลือก VPN", "Pick a VPN")}
+            </button>
+            <button className="btn" onClick={() => void connect(pane.id)}>{t("ลองอีกครั้ง", "Try again")}</button>
+            <button className="btn" onClick={() => closePane(pane.id)}>{t("ปิด", "Close")}</button>
+          </div>
         </div>
       </div>
     </div>
@@ -404,10 +465,11 @@ function PromptForm({ pane }: { pane: Pane }) {
 function Failed({ pane }: { pane: Pane }) {
   const t = useText();
   const { way, server, via, next } = useWay(pane);
+  const { vpn } = useVpn(pane);
   // What the app can change about a refusal is how the server itself is reached.
   const edited = next ? way.at(-1) : server;
   const code = pane.error?.code;
-  const unreachable = code === "SSH_TIMEOUT" || code === "SSH_UNREACHABLE" || code === "SSH_DNS_FAILED";
+  const unreachable = code === "SSH_TIMEOUT" || code === "SSH_UNREACHABLE" || code === "SSH_DNS_FAILED" || code === "VPN_NO_ROUTE";
   return (
     <div className="col" style={{ gap: 14 }}>
       {unreachable && via && server && (
@@ -418,7 +480,15 @@ function Failed({ pane }: { pane: Pane }) {
           )}
         </p>
       )}
-      {unreachable && !via && (
+      {unreachable && !via && vpn && server && (
+        <p>
+          {t(
+            `VPN ${vpn.name} เปิดอยู่แล้ว ปัญหาอยู่ระหว่าง gateway กับ ${server.name} ตรวจว่าเครื่องเปิดอยู่ และบัญชี VPN ของคุณมีสิทธิ์เข้าที่อยู่นี้`,
+            `VPN ${vpn.name} is on. The problem is between its gateway and ${server.name}. Check that the server is on and that your VPN account may reach this address.`,
+          )}
+        </p>
+      )}
+      {unreachable && !via && !vpn && (
         <p>
           {t(
             `ตรวจว่าเครื่องเปิดอยู่ พอร์ต ${server?.port} ไม่ถูกไฟร์วอลล์ปิด และคุณอยู่ในเครือข่ายหรือ VPN ที่เข้าถึงได้`,

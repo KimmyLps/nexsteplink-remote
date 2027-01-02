@@ -88,7 +88,7 @@ async function sessionFor(serverId: string): Promise<string> {
   const id = await session;
   // The last terminal can close while this opens. Keeping it would keep the connection open.
   // eslint-disable-next-line @typescript-eslint/only-throw-error -- the same shape a failed call rejects with
-  if (sessions.get(serverId) !== session) throw { code: "CANCELLED", message: "", retryable: true, details: null, jumpServerId: null };
+  if (sessions.get(serverId) !== session) throw { code: "CANCELLED", message: "", retryable: true, details: null, jumpServerId: null, vpnId: null };
   return id;
 }
 

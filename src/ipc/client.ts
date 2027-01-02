@@ -100,6 +100,13 @@ import type { Tunnel } from "./bindings/Tunnel";
 import type { TunnelInput } from "./bindings/TunnelInput";
 import type { TunnelStart } from "./bindings/TunnelStart";
 import type { TunnelStatus } from "./bindings/TunnelStatus";
+import type { VpnAnswer } from "./bindings/VpnAnswer";
+import type { VpnFile } from "./bindings/VpnFile";
+import type { VpnKind } from "./bindings/VpnKind";
+import type { VpnReading } from "./bindings/VpnReading";
+import type { VpnSave } from "./bindings/VpnSave";
+import type { VpnStatus } from "./bindings/VpnStatus";
+import type { VpnView } from "./bindings/VpnView";
 import type { WorkloadChange } from "./bindings/WorkloadChange";
 import type { WorkloadDetail } from "./bindings/WorkloadDetail";
 import type { WorkloadKey } from "./bindings/WorkloadKey";
@@ -247,6 +254,22 @@ export const ipc = {
   stopTunnel: (id: string) => invoke<void>("tunnel_stop", { id }),
   tunnelStatuses: () => invoke<TunnelStatus[]>("tunnel_statuses"),
 
+  listVpns: () => invoke<VpnView[]>("vpn_list"),
+  /** What a file's text says. Without a text, the file that was picked last. */
+  readVpn: (kind: VpnKind, text: string | null) => invoke<VpnReading>("vpn_read", { kind, text }),
+  /** The text of the file stays in Rust. */
+  pickVpn: (kind: VpnKind) => invoke<VpnFile | null>("vpn_pick", { kind }),
+  saveVpn: (input: VpnSave) => invoke<VpnView>("vpn_save", { input }),
+  deleteVpn: (id: string) => invoke<void>("vpn_delete", { id }),
+  /** Brings back the one that was deleted last. */
+  restoreVpn: () => invoke<void>("vpn_restore"),
+  forgetVpnPassword: (id: string) => invoke<void>("vpn_password_forget", { id }),
+  /** Returns at once. Events say how it goes. */
+  startVpn: (id: string) => invoke<void>("vpn_start", { id }),
+  stopVpn: (id: string) => invoke<void>("vpn_stop", { id }),
+  answerVpn: (id: string, answer: VpnAnswer) => invoke<void>("vpn_answer", { id, answer }),
+  vpnStatuses: () => invoke<VpnStatus[]>("vpn_statuses"),
+
   listSyncPairs: () => invoke<SyncPair[]>("sync_list"),
   /** `folderId` is a folder just picked. Without it the pair keeps its own. */
   saveSyncPair: (id: string | null, input: SyncPairInput, folderId: string | null) =>
@@ -262,6 +285,7 @@ export const ipc = {
   listRanchers: () => invoke<RancherView[]>("rancher_list"),
   connectRancher: (request: RancherConnect) => invoke<RancherView>("rancher_connect", { request }),
   deleteRancher: (id: string) => invoke<void>("rancher_delete", { id }),
+  rancherGoThrough: (id: string, vpnId: string | null) => invoke<RancherView>("rancher_go_through", { id, vpnId }),
   listClusters: (id: string) => invoke<Cluster[]>("rancher_clusters", { id }),
   loadCluster: (id: string, cluster: string) => invoke<ClusterContents>("rancher_load", { id, cluster }),
   markNamespaces: (id: string, cluster: string, namespaces: string[], environment: Environment) =>
@@ -377,5 +401,5 @@ export const ipc = {
 /** Commands reject with an `AppError`, or with text when Tauri itself refuses a call. */
 export function asAppError(error: unknown): AppError {
   if (typeof error === "object" && error !== null && "code" in error) return error as AppError;
-  return { code: "INTERNAL", message: String(error), retryable: false, details: null, jumpServerId: null };
+  return { code: "INTERNAL", message: String(error), retryable: false, details: null, jumpServerId: null, vpnId: null };
 }

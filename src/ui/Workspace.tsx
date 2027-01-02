@@ -2,12 +2,14 @@ import { Activity, Box, CodeXml, Columns2, FolderOpen, Power, RadioTower, X } fr
 import { useEffect, useRef, type CSSProperties } from "react";
 import { ENVIRONMENTS } from "../lib/format";
 import { passedNames } from "../lib/jumps";
+import { vpnTo } from "../lib/vpns";
 import { closePane, connect, disconnect, focusPane, openBeside, paneName } from "../state/sessions";
 import { flipKeep, openLeft } from "../state/kept";
 import { paneMark } from "../state/pods";
 import { openMonitor } from "../state/monitor";
 import { activeTab, environmentOf, say, serverOf, set, useStore, useText, type Pane } from "../state/store";
 import { themeVariables } from "../terminal/looks";
+import { isAskedInPane, vpnLook, vpnOf } from "../state/vpns";
 import { terminals } from "../terminal/terminals";
 import { Broadcast } from "./Broadcast";
 import { ConnectPanel } from "./ConnectPanel";
@@ -98,6 +100,8 @@ function PaneFrame({ pane, focused, last }: { pane: Pane; focused: boolean; last
   const { tape, name } = environment ? ENVIRONMENTS[environment] : { tape: "none", name: t("ยังไม่ระบุ", "Not marked") };
   const title = paneName(pane);
   const passed = useStore((state) => passedNames(state.servers, pane.serverId));
+  const vpn = useStore((state) => (pane.pod ? undefined : vpnOf(state, vpnTo(state.servers, pane.serverId))));
+  const isAsked = useStore((state) => isAskedInPane(state, pane));
   const isTerminal = pane.kind === "terminal";
   // A terminal that has run once keeps showing its text; anything it needs is asked on top.
   const showsTerminal = isTerminal && (pane.status === "ready" || pane.status === "closed");
@@ -109,14 +113,16 @@ function PaneFrame({ pane, focused, last }: { pane: Pane; focused: boolean; last
     >
       <div className="ph">
         <div className="nm">
-          <Led status={pane.status} />
+          <Led status={isAsked ? "prompt" : pane.status} />
           {title}
           <span style={{ fontWeight: 500 }}>{name}</span>
         </div>
         <span className="mut grow cut">
           {pane.pod && podPlaceText(pane.pod)}
           {!pane.pod && (server ? `${server.username}@${server.hostname}` : t("shell ของเครื่องคุณ", "your own shell"))}
-          {passed && t(` ผ่าน ${passed}`, ` through ${passed}`)}
+          {vpn && t(` ผ่าน VPN ${vpn.name}`, ` through VPN ${vpn.name}`)}
+          {passed && vpn && `, ${passed}`}
+          {passed && !vpn && t(` ผ่าน ${passed}`, ` through ${passed}`)}
         </span>
         {pane.kept && pane.status === "ready" && <HeldMark />}
         {pane.status === "ready" && (server || pane.pod) && (
@@ -140,6 +146,7 @@ function PaneFrame({ pane, focused, last }: { pane: Pane; focused: boolean; last
         </IconButton>
       </div>
       {isTerminal && <TerminalScreen paneId={pane.id} hidden={!showsTerminal} focused={focused && pane.status === "ready"} />}
+      {vpn && pane.status === "ready" && <VpnDropStrip vpnId={vpn.id} name={vpn.name} />}
       {isTerminal && pane.status === "ready" && <OnConnectStrip pane={pane} />}
       {isTerminal && server && <KeptStrips pane={pane} />}
       {isTerminal && server && pane.status === "ready" && <MonitorStrip server={server.id} paneId={pane.id} />}
@@ -169,10 +176,31 @@ function TerminalScreen({ paneId, hidden, focused }: { paneId: string; hidden: b
   );
 }
 
+/** The terminal stays as it is while the VPN comes back, and carries on if it does in time. */
+function VpnDropStrip({ vpnId, name }: { vpnId: string; name: string }) {
+  const t = useText();
+  const state = useStore((state) => state.vpnStatuses[vpnId]?.state);
+  if (state?.kind !== "retrying") return null;
+  return (
+    <div className="bstrip off row" role="status">
+      <i className="led ask" />
+      <b>{t(`VPN ${name} หลุด`, `VPN ${name} dropped`)}</b>
+      <span className="grow">
+        {t(
+          `กำลังต่อใหม่ ครั้งที่ ${state.tries} ถ้า VPN ให้เข้าระบบใหม่ เซสชันนี้จะปิด`,
+          `Reconnecting, try ${state.tries}. If the VPN asks for a new sign-in, this session closes.`,
+        )}
+      </span>
+    </div>
+  );
+}
+
 function EndedBar({ pane }: { pane: Pane }) {
   const t = useText();
   const isLocal = pane.serverId === null;
   const left = useStore((state) => state.left).find((item) => pane.isLeft && item.id === pane.kept);
+  const vpn = useStore((state) => vpnOf(state, vpnTo(state.servers, pane.serverId)));
+  const isVpnOn = useStore((state) => vpn !== undefined && vpnLook(state, vpn.id) === "on");
   const holdsNext = useStore((state) => serverOf(state, pane.serverId)?.keepsWork ?? false);
   if (pane.isLeft && left) {
     const name = paneName(pane);
@@ -200,6 +228,22 @@ function EndedBar({ pane }: { pane: Pane }) {
       `The connection dropped and ${command} stopped with it. Check how far it got before you run it again.`,
     );
   }
+  let again = isLocal ? t("เปิด shell ใหม่", "Restart shell") : t("เชื่อมต่อใหม่", "Reconnect");
+  if (vpn && pane.vpnEnd) {
+    const isExpired = pane.vpnEnd === "expired";
+    const reason = isExpired
+      ? t(`VPN ${vpn.name} หมดเวลาเข้าระบบ เซสชันนี้จึงหยุด`, `The ${vpn.name} VPN sign-in expired, so this session stopped.`)
+      : t(`ปิด VPN ${vpn.name} แล้ว เซสชันนี้จึงหยุด`, `VPN ${vpn.name} is off, so this session stopped.`);
+    const command = lost || t("คำสั่งที่รันอยู่", "the running command");
+    text =
+      lost === null
+        ? t(`${reason} ข้อความด้านบนยังอยู่ครบ`, `${reason} Everything above is kept.`)
+        : t(
+            `${reason} ${command} หยุดไปพร้อมกัน ตรวจก่อนว่าทำไปถึงไหนแล้วค่อยรันใหม่`,
+            `${reason} So did ${command}. Check how far it got before you run it again.`,
+          );
+    if (!isVpnOn) again = isExpired ? t("เข้าระบบ VPN แล้วต่อใหม่", "Sign in and reconnect") : t("เปิด VPN แล้วต่อใหม่", "Turn it on and reconnect");
+  }
   return (
     <div className="foot row" style={{ flexDirection: "row", flexWrap: "wrap" }}>
       <p className="grow" style={{ minWidth: 180 }}>
@@ -212,7 +256,7 @@ function EndedBar({ pane }: { pane: Pane }) {
         </button>
       )}
       <button className="btn pri" onClick={() => void connect(pane.id)}>
-        {isLocal ? t("เปิด shell ใหม่", "Restart shell") : t("เชื่อมต่อใหม่", "Reconnect")}
+        {again}
       </button>
     </div>
   );

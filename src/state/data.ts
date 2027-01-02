@@ -11,6 +11,7 @@ import { loadLogSets } from "./logs";
 import { loadNotes } from "./notify";
 import { loadRanchers } from "./rancher";
 import { loadReleases } from "./release";
+import { loadVpns } from "./vpns";
 import { watchForUpdates } from "./updates";
 import { checkVault, handleEvent, newPane } from "./sessions";
 import { get, set, useStore, type Pane, type State, type Tab } from "./store";
@@ -114,6 +115,7 @@ export async function start(): Promise<void> {
   void checkVault();
   void attempt(loadLogSets);
   void attempt(loadNotes);
+  void attempt(loadVpns);
   void attempt(loadAutomation);
   void attempt(loadRanchers);
   void attempt(loadReleases);

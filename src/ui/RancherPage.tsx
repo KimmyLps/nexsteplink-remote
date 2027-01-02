@@ -25,6 +25,9 @@ import {
 } from "../state/rancher";
 import { ask, set, tr, useStore, useText, type State, type WorkloadDialog } from "../state/store";
 import { Empty, IconButton } from "./parts";
+import { goThroughForRancher, goToVpnQuestion, startVpn, vpnLook, vpnOf } from "../state/vpns";
+import { showPane } from "../state/sessions";
+import { VpnSelect } from "./VpnSelect";
 import { openPodShell } from "../state/pods";
 import { MarkTape, RolloutPods, rolloutProblem } from "./Rollout";
 
@@ -49,6 +52,8 @@ export function RancherPage() {
   usePlaces(place ? [place] : []);
   const rancher = ranchers.find(({ id }) => place?.startsWith(id)) ?? ranchers[0];
   const isLocked = useStore((state) => rancher !== undefined && needsToken(state, rancher));
+  const hasVpns = useStore((state) => state.vpns.length > 0);
+  const isCut = useStore((state) => !!rancher?.vpnId && !["on", "retrying"].includes(vpnLook(state, rancher.vpnId)));
   const selected = useStore((state) => (state.selectedWorkload?.startsWith(`${place}/`) ? selectedOf(state) : undefined));
   if (!rancher) {
     return (
@@ -79,7 +84,18 @@ export function RancherPage() {
               {!isLocked && <TokenLife rancher={rancher} />}
             </p>
           </div>
-          {!isLocked && (
+          {(hasVpns || rancher.vpnId) && (
+            <div style={{ width: 210 }}>
+              <VpnSelect
+                isLong
+                label={t("ทางไป Rancher นี้", "The way to this Rancher")}
+                value={rancher.vpnId}
+                none={t("ต่อตรง", "Directly")}
+                onChange={(vpnId) => void goThroughForRancher(rancher.id, vpnId)}
+              />
+            </div>
+          )}
+          {!isLocked && !isCut && (
             <button className="btn" onClick={() => set({ dialog: { kind: "namespaces", rancherId: rancher.id } })}>
               {t("ระบุ Production", "Mark Production")}
             </button>
@@ -92,11 +108,30 @@ export function RancherPage() {
             <Unplug size={16} />
           </IconButton>
         </div>
-        {ranchers.length > 1 && isLocked && <PlaceSelect />}
-        {isLocked ? <Locked rancher={rancher} /> : <Contents rancher={rancher} place={place} />}
+        {ranchers.length > 1 && (isLocked || isCut) && <PlaceSelect />}
+        {isCut ? <BehindVpn vpnId={rancher.vpnId!} /> : isLocked ? <Locked rancher={rancher} /> : <Contents rancher={rancher} place={place} />}
       </section>
-      {!isLocked && selected && <WorkloadPanel key={keyText(selected.key)} workload={selected} />}
+      {!isLocked && !isCut && selected && <WorkloadPanel key={keyText(selected.key)} workload={selected} />}
     </>
+  );
+}
+
+function BehindVpn({ vpnId }: { vpnId: string }) {
+  const t = useText();
+  const vpn = useStore((state) => vpnOf(state, vpnId));
+  const look = useStore((state) => vpnLook(state, vpnId));
+  const isStarting = look === "starting";
+  return (
+    <Empty
+      title={vpn ? t(`เปิด VPN ${vpn.name} ก่อนเพื่อดู Rancher`, `Turn on VPN ${vpn.name} to see Rancher`) : t("VPN ที่ Rancher ใช้ถูกลบไปแล้ว", "The VPN Rancher used is gone")}
+      detail={t("Rancher ตัวนี้ตั้งให้เข้าผ่าน VPN โปรแกรมที่รันอยู่ไม่ได้รับผลกระทบ", "This Rancher is set to go through a VPN. Running programs are not affected.")}
+    >
+      {vpn && (
+        <button className="btn pri" disabled={isStarting} onClick={() => (look === "asking" ? goToVpnQuestion(vpnId, showPane) : startVpn(vpnId))}>
+          {isStarting ? t("กำลังเปิด", "Turning on") : t("เปิด VPN", "Turn on VPN")}
+        </button>
+      )}
+    </Empty>
   );
 }
 

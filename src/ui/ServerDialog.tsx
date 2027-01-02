@@ -13,6 +13,7 @@ import { openServer } from "../state/sessions";
 import { get, say, set, tr, useStore, useText } from "../state/store";
 import { authName } from "./names";
 import { Hops } from "./Route";
+import { ServerVpnField } from "./VpnSelect";
 import { CloseButton, closeOverlays, GroupOptions, Modal, Segments, ServerOptions, TagDot } from "./parts";
 
 export function toInput(server: ServerView): ServerInput {
@@ -34,6 +35,7 @@ export function blank(): ServerInput {
     authMethod: "private_key",
     identityPath: null,
     jumpServerId: null,
+    vpnId: null,
     connectTimeout,
     keepaliveInterval: 30,
     terminalType: "xterm-256color",
@@ -202,7 +204,10 @@ export function ServerDialog({ server, command }: { server: ServerView | null; c
             <select
               className="inp"
               value={input.jumpServerId ?? ""}
-              onChange={(event) => change({ jumpServerId: event.target.value || null })}
+              onChange={(event) => {
+                const jumpServerId = event.target.value || null;
+                change(jumpServerId ? { jumpServerId, vpnId: null } : { jumpServerId });
+              }}
             >
               <option value="">{t("เชื่อมต่อโดยตรง", "Directly")}</option>
               <ServerOptions servers={jumps} />
@@ -229,6 +234,7 @@ export function ServerDialog({ server, command }: { server: ServerView | null; c
             ]}
           />
         )}
+        <ServerVpnField vpnId={input.vpnId} jumpServerId={input.jumpServerId} onChange={(vpnId) => change({ vpnId })} />
         {missingJump && (
           <p className="y">
             {t(

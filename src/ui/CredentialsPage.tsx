@@ -1,6 +1,9 @@
 import type { HostTrustView } from "../ipc/bindings/HostTrustView";
+import type { ServerView } from "../ipc/bindings/ServerView";
 import { ipc } from "../ipc/client";
 import { baseName } from "../lib/paths";
+import { vpnTo } from "../lib/vpns";
+import { vpnName } from "../state/vpns";
 import { attempt } from "../state/errors";
 import { checkVault } from "../state/sessions";
 import { ask, say, set, tr, useStore, useText } from "../state/store";
@@ -42,8 +45,12 @@ export function CredentialsPage() {
   const { servers, hostKeys, vaultAvailable } = useStore();
   const saved = servers.filter((server) => server.hasCredential || server.identityPath);
   const nameOf = (key: HostTrustView) => {
-    const names = servers.filter((server) => server.hostname === key.hostname && server.port === key.port);
-    return names.map((server) => server.name).join(", ") || `${key.hostname}:${key.port}`;
+    const isItsOwn = ({ id, hostname, port }: ServerView) =>
+      hostname === key.hostname && port === key.port && vpnTo(servers, id) === key.vpnId;
+    const names = servers.filter(isItsOwn).map(({ name }) => name).join(", ");
+    if (names) return names;
+    const place = `${key.hostname}:${key.port}`;
+    return key.vpnId ? tr(`${place} ผ่าน VPN ${vpnName(key.vpnId)}`, `${place} through VPN ${vpnName(key.vpnId)}`) : place;
   };
   const retry = async () => {
     if (await checkVault()) say(t("ที่เก็บรหัสของระบบกลับมาใช้ได้แล้ว", "The system keychain is available again"));

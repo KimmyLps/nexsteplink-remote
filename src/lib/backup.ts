@@ -6,7 +6,7 @@ import type { ClashField } from "../ipc/bindings/ClashField";
 
 type Text = (thai: string, english: string) => string;
 
-export const BACKUP_SECTIONS: BackupSection[] = ["servers", "releases", "ranchers", "snippets", "tunnels", "watch", "hosts", "look"];
+export const BACKUP_SECTIONS: BackupSection[] = ["servers", "releases", "ranchers", "vpns", "snippets", "tunnels", "watch", "hosts", "look"];
 
 export function sectionText(section: BackupSection, t: Text): { name: string; detail: string } {
   switch (section) {
@@ -21,6 +21,11 @@ export function sectionText(section: BackupSection, t: Text): { name: string; de
       return {
         name: "Rancher",
         detail: t("ที่อยู่ และการระบุว่า namespace ไหนเป็น Production", "Address, and which namespaces are Production"),
+      };
+    case "vpns":
+      return {
+        name: "VPN",
+        detail: t("ไม่มีไฟล์ คีย์ และรหัสผ่าน ต้องใส่ใหม่ในเครื่องใหม่", "Without files, keys and passwords. Enter them again on the new computer"),
       };
     case "snippets":
       return { name: t("คำสั่งที่บันทึก", "Snippets"), detail: t("พร้อมค่าเริ่มต้นของแต่ละช่อง", "With their default values") };
@@ -86,6 +91,8 @@ export function clashName({ kind, name }: BackupClash, t: Text): string {
       return t("หน้าตาและการตั้งค่าเทอร์มินัล", "Appearance and terminal settings");
     case "mark":
       return `namespace ${name}`;
+    case "vpn":
+      return `VPN ${name}`;
     case "tunnel":
       return `tunnel ${name}`;
     case "sync":
@@ -102,6 +109,7 @@ export function clashName({ kind, name }: BackupClash, t: Text): string {
 export function fieldName(field: ClashField, t: Text): string {
   const names: Record<ClashField, string> = {
     address: t("ที่อยู่", "Address"),
+    vpn: "VPN",
     jump: t("ผ่านเครื่อง", "Through"),
     signIn: t("เข้าด้วย", "Signs in with"),
     key: t("ไฟล์คีย์", "Key file"),
@@ -146,6 +154,16 @@ export function todoLines(todo: BackupTodo, t: Text): string[] {
       todo.tokens,
       (names) => `token ของ Rancher ${names} ต้องใส่ใหม่`,
       (names) => `The token of Rancher ${names} has to be entered again.`,
+    ),
+    ...line(
+      todo.vpns,
+      (names) => `VPN ${names} ต้องใส่ไฟล์หรือ pre-shared key ใหม่ก่อนเปิด`,
+      (names) => `The VPN ${names} needs its file or pre-shared key again before it turns on.`,
+    ),
+    ...line(
+      todo.withoutVpn,
+      (names) => `VPN ที่ ${names} ใช้ไม่มีทั้งในไฟล์และในเครื่องนี้ เลือกใหม่ก่อนเชื่อมต่อ`,
+      (names) => `The VPN of ${names} is neither in the file nor here. Pick one before you connect.`,
     ),
     ...line(
       todo.chats,

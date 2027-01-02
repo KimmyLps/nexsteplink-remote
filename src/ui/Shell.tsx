@@ -11,6 +11,7 @@ import {
   Settings,
   Ship,
   ShipWheel,
+  Shield,
   SquareTerminal,
   Sun,
   TextAlignStart,
@@ -19,14 +20,16 @@ import {
 import { useEffect, useRef } from "react";
 import { ENVIRONMENTS } from "../lib/format";
 import { trackLabel } from "../lib/release";
+import type { VpnLook } from "../lib/vpns";
 import { tunnelsOn } from "../state/automation";
 import { changeSettings } from "../state/data";
 import { paneMark } from "../state/pods";
 import { findTrack, openRelease, runToShow } from "../state/release";
 import { isInRound, openRound } from "../state/round";
-import { closeTab, openServer, showTab } from "../state/sessions";
+import { closeTab, openServer, showPane, showTab } from "../state/sessions";
 import { activeTab, environmentOf, focusedPane, isOpenTransfer, serverOf, set, useStore, useText, type Screen } from "../state/store";
 import { openUpdate } from "../state/updates";
+import { goToVpnQuestion, isAskedInPane, vpnLook } from "../state/vpns";
 import { BellButton } from "./Bell";
 import { MarkTape } from "./Rollout";
 import { IconButton, Led, overallStatus, serverStatus, Tape } from "./parts";
@@ -61,7 +64,7 @@ export function TopBar() {
           return (
             <div key={tab.id} ref={current ? active : undefined} className={`tab ${current ? "on" : ""}`}>
               <button onClick={() => showTab(tab.id)} aria-current={current ? "page" : undefined}>
-                <Led status={overallStatus(contents)} />
+                <Led status={contents.some((pane) => isAskedInPane(state, pane)) ? "prompt" : overallStatus(contents)} />
                 <span className="cut">
                   {tab.title}
                   {contents[0]?.kind === "files" && t(" ไฟล์", " files")}
@@ -110,6 +113,7 @@ export function Sidebar() {
   const pages: [Screen, string, typeof Server][] = [
     ["servers", t("เซิร์ฟเวอร์", "Servers"), Server],
     ["snippets", t("คำสั่งที่บันทึก", "Snippets"), Code],
+    ["vpn", "VPN", Shield],
     ["tunnels", t("Tunnel", "Tunnels"), Cable],
     ["sync", t("ซิงก์โฟลเดอร์", "Folder sync"), FolderSync],
     ["release", t("ออกเวอร์ชัน", "Releases"), Ship],
@@ -183,6 +187,7 @@ export function StatusBar({ light }: { light: boolean }) {
         </button>
       )}
       {state.screen !== "release" && <ReleaseStatus />}
+      <VpnStatusItem />
       {tunnels > 0 && (
         <button className="row" onClick={() => set({ screen: "tunnels" })}>
           <Cable size={14} />
@@ -207,6 +212,28 @@ export function StatusBar({ light }: { light: boolean }) {
         {light ? t("สว่าง", "Light") : t("มืด", "Dark")}
       </button>
     </footer>
+  );
+}
+
+/** One that waits for the user comes first, then one in trouble, then how many are on. */
+function VpnStatusItem() {
+  const t = useText();
+  const state = useStore();
+  const find = (...looks: VpnLook[]) => state.vpns.find(({ id }) => looks.includes(vpnLook(state, id)));
+  const asking = find("asking");
+  const bad = asking ?? find("expired") ?? find("retrying");
+  const on = state.vpns.filter(({ id }) => vpnLook(state, id) === "on").length;
+  if (!bad && !on) return null;
+  let text = t(`VPN เปิดอยู่ ${on}`, `VPNs on: ${on}`);
+  if (asking) text = t(`VPN ${asking.name} รอคุณเข้าระบบ`, `VPN ${asking.name} waits for you to sign in`);
+  else if (bad && vpnLook(state, bad.id) === "expired") text = t(`VPN ${bad.name} ต้องเข้าระบบใหม่`, `VPN ${bad.name} needs a new sign-in`);
+  else if (bad) text = t(`VPN ${bad.name} กำลังต่อใหม่`, `VPN ${bad.name} reconnecting`);
+  const open = () => (asking ? goToVpnQuestion(asking.id, showPane) : set({ screen: "vpn" }));
+  return (
+    <button className={`row ${bad ? "y" : ""}`} onClick={open}>
+      <Shield size={14} />
+      {text}
+    </button>
   );
 }
 
