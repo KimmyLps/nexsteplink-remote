@@ -209,10 +209,25 @@ for (const copy of all<HTMLButtonElement>("[data-copy]"))
     setTimeout(() => (copy.textContent = "Copy"), 1800);
   });
 
-/* The number of the newest release. Without an answer the page simply doesn't name one. */
-fetch("https://api.github.com/repos/KimmyLps/nexsteplink-remote/releases/latest")
-  .then((answer) => (answer.ok ? (answer.json() as Promise<{ tag_name?: string }>) : null))
-  .then((latest) => {
-    if (latest?.tag_name) one("#version").textContent = `Latest version ${latest.tag_name.replace(/^v/, "")}.`;
+/*
+ * A new release has no files until its builds end. Until then the buttons point to the newest release that has
+ * them all. Without an answer from GitHub they keep the address of the latest release, and no version is named.
+ */
+interface Release {
+  tag_name: string;
+  draft: boolean;
+  prerelease: boolean;
+  assets: { name: string; state: string }[];
+}
+const latest = "/releases/latest/download/";
+const downloads = all<HTMLAnchorElement>(`a[href*="${latest}"]`);
+const names = downloads.map((link) => link.href.split(latest)[1]!);
+fetch("https://api.github.com/repos/KimmyLps/nexsteplink-remote/releases?per_page=10")
+  .then((answer) => (answer.ok ? (answer.json() as Promise<Release[]>) : []))
+  .then((releases) => {
+    const ready = releases.find(({ draft, prerelease, assets }) => !draft && !prerelease && names.every((name) => assets.some((file) => file.name === name && file.state === "uploaded")));
+    if (!ready) return;
+    for (const link of downloads) link.href = link.href.replace(latest, `/releases/download/${encodeURIComponent(ready.tag_name)}/`);
+    one("#version").textContent = `Latest version ${ready.tag_name.replace(/^v/, "")}.`;
   })
   .catch(() => undefined);
