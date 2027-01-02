@@ -359,3 +359,75 @@ async fn fortigate_ssl_vpn() {
     assert_eq!(ask(&*link, "who").await.trim(), "ssl");
     link.close().await;
 }
+
+const IPSEC: &str = "203.0.113.10";
+
+fn ipsec(ike: IkeSettings, key: &str) -> VpnRequest {
+    let mut request = forti(VpnKind::FortiIpsec, IPSEC, 500, VpnAuth::Password);
+    request.vpn.content.ike = Some(ike);
+    request.key = Some(Secret::new(key.into()));
+    request
+}
+
+fn kim() -> Arc<User> {
+    Arc::new(User {
+        passwords: vec!["good & well"; 3],
+        ..User::default()
+    })
+}
+
+const SHARED: &str = "shared & secret";
+
+/// Keeps one connection busy for a while, so that keys change in the middle of it.
+async fn keep_talking(link: &dyn VpnLink, seconds: u64) {
+    let until = Instant::now() + Duration::from_secs(seconds);
+    while Instant::now() < until {
+        assert_eq!(ask(link, "who").await.trim(), "ipsec");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn ipsec_the_old_way() {
+    let settings = IkeSettings {
+        version: IkeVersion::V1,
+        peer_id: Some("staff".into()),
+        ..IkeSettings::default()
+    };
+    let wrong = kim();
+    let error = connect(ipsec(settings.clone(), "other"), &wrong)
+        .await
+        .err();
+    assert_eq!(error.unwrap().code, ErrorCode::VpnSharedKey);
+
+    let user = Arc::new(User {
+        passwords: vec!["wrong", "good & well"],
+        ..User::default()
+    });
+    let link = connect(ipsec(settings, SHARED), &user).await.unwrap();
+    println!("{:?}", link.summary());
+    assert_eq!(link.summary().networks, ["10.10.0.0/24"]);
+    use_it(&*link, "ipsec").await;
+    keep_talking(&*link, 20).await;
+    link.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn ipsec_main_mode() {
+    let settings = IkeSettings {
+        version: IkeVersion::V1,
+        mode: IkeMode::Main,
+        ..IkeSettings::default()
+    };
+    let wrong = kim();
+    let error = connect(ipsec(settings.clone(), "other"), &wrong)
+        .await
+        .err();
+    assert_eq!(error.unwrap().code, ErrorCode::VpnSharedKey);
+    let user = kim();
+    let link = connect(ipsec(settings, SHARED), &user).await.unwrap();
+    use_it(&*link, "ipsec").await;
+    link.close().await;
+}

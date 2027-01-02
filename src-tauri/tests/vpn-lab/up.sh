@@ -104,6 +104,89 @@ inline() { printf '<%s>\n%s\n</%s>\n' "$1" "$(cat "$2")" "$1"; }
   printf 'client\ndev tun\nremote 203.0.113.6 1196 udp\nauth-user-pass\n'
   inline ca ca.pem; inline tls-crypt-v2 v2c.key
 } >ovpn-v2.ovpn
+# IPsec, 203.0.113.10. Two ways of IKEv1 and two of IKEv2, with keys that change often.
+mkdir -p swan/x509ca swan/x509 swan/private
+cp ca.pem swan/x509ca/; cp gate.pem swan/x509/; cp gate.key swan/private/
+cat >strongswan.conf <<C
+charon {
+  load_modular = yes
+  i_dont_care_about_security_and_use_aggressive_mode_psk = yes
+  half_open_timeout = 120
+  plugins { include /etc/strongswan.d/charon/*.conf
+    # Without the kernel, which not every machine can do IPsec in.
+    kernel-libipsec { load = 100 }
+    vici { socket = unix://$LAB/vici } }
+  filelog { all { path = $LAB/swan.log
+    default = 1
+    ike = 2
+    cfg = 2 } }
+}
+C
+cat >swan/swanctl.conf <<C
+connections {
+  aggressive { version=1
+    aggressive=yes
+    proposals=aes128-sha1-modp1536,aes256-sha1-modp1536
+    pools=split
+    dpd_delay=3s
+    local { auth=psk }
+    remote-1 { auth=psk
+      id=keyid:staff }
+    remote-2 { auth=xauth }
+    children { n { local_ts=10.10.0.0/24
+      esp_proposals=aes128-sha1-modp1536,aes256-sha1-modp1536
+      rekey_time=6s
+      life_time=12s } } }
+  main { version=1
+    proposals=aes256-sha256-modp3072
+    pools=plain
+    local { auth=psk }
+    remote-1 { auth=psk }
+    remote-2 { auth=xauth }
+    children { n { local_ts=0.0.0.0/0
+      esp_proposals=aes256gcm16
+      rekey_time=1h } } }
+  shared { version=2
+    proposals=aes256-sha256-modp1536,aes256gcm16-prfsha384-ecp384
+    pools=split
+    rekey_time=14s
+    local { auth=psk }
+    remote { auth=eap-mschapv2
+      id=staff
+      eap_id=%any }
+    children { n { local_ts=10.10.0.0/24
+      esp_proposals=aes256-sha256-modp1536
+      rekey_time=6s } } }
+  certificate { version=2
+    proposals=aes256gcm16-prfsha384-x25519
+    pools=plain
+    send_cert=always
+    local { auth=pubkey
+      certs=gate.pem
+      id=gate.lab }
+    remote { auth=eap-mschapv2
+      eap_id=%any }
+    children { n { local_ts=10.10.0.0/24
+      esp_proposals=aes256gcm16 } } }
+}
+pools {
+  split { addrs=10.99.0.0/28
+    dns=10.10.0.53
+    split_include=10.10.0.0/24 }
+  plain { addrs=10.98.0.0/28 }
+}
+secrets {
+  ike-all { secret="shared & secret" }
+  xauth-kim { id=kim
+    secret="good & well" }
+  eap-kim { id=kim
+    secret="good & well" }
+}
+C
+STRONGSWAN_CONF="$LAB/strongswan.conf" ip netns exec ipsec /usr/lib/ipsec/charon >/dev/null 2>&1 &
+sleep 2
+STRONGSWAN_CONF="$LAB/strongswan.conf" SWANCTL_DIR="$LAB/swan" ip netns exec ipsec \
+  swanctl --load-all --uri "unix://$LAB/vici" >swanctl.log 2>&1
 # FortiGate SSL VPN, 203.0.113.14
 ip netns exec ssl python3 "$HERE/forti_ssl.py" 203.0.113.14 10443 gate.pem gate.key >ssl.log 2>&1 &
 sleep 1

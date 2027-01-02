@@ -4,6 +4,7 @@
 mod crypto;
 mod forti_ssl;
 mod gateway;
+mod ike;
 mod openvpn;
 mod stack;
 mod wireguard;
@@ -147,7 +148,12 @@ fn dialer(request: VpnRequest) -> AppResult<Box<dyn Dialer>> {
             &request.key.ok_or_else(key_missing)?,
         )?),
         VpnKind::FortiSsl => Box::new(forti_ssl::FortiSsl::new(&request.vpn)),
-        _ => return Err(AppError::internal()),
+        VpnKind::FortiIpsec => {
+            if request.vpn.content.needs_key() && request.key.is_none() {
+                return Err(key_missing());
+            }
+            Box::new(ike::Ipsec::new(request)?)
+        }
     })
 }
 
