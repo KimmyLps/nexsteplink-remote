@@ -24,6 +24,8 @@ pub struct UnknownCertificate {
     pub fingerprint: String,
     pub issuer: String,
     pub valid_until: Option<String>,
+    /// Another one was accepted before.
+    pub changed: bool,
     /// What to remember when the user accepts it.
     pub trust: CertificateTrust,
 }

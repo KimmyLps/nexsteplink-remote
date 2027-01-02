@@ -104,5 +104,7 @@ inline() { printf '<%s>\n%s\n</%s>\n' "$1" "$(cat "$2")" "$1"; }
   printf 'client\ndev tun\nremote 203.0.113.6 1196 udp\nauth-user-pass\n'
   inline ca ca.pem; inline tls-crypt-v2 v2c.key
 } >ovpn-v2.ovpn
+# FortiGate SSL VPN, 203.0.113.14
+ip netns exec ssl python3 "$HERE/forti_ssl.py" 203.0.113.14 10443 gate.pem gate.key >ssl.log 2>&1 &
 sleep 1
 echo "the lab is up"

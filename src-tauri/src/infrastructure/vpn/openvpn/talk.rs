@@ -165,7 +165,11 @@ impl Talk {
         self.out
             .iter()
             .take(WINDOW)
-            .map(|piece| piece.sent.map_or_else(Instant::now, |sent| sent + piece.wait))
+            .map(|piece| {
+                piece
+                    .sent
+                    .map_or_else(Instant::now, |sent| sent + piece.wait)
+            })
             .min()
     }
 

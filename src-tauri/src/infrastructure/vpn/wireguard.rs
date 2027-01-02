@@ -1,6 +1,8 @@
 //! WireGuard, with boringtun for the protocol itself.
 
-use super::{ANSWER, Carrier, Dialer, Line, QUEUE, Settings, Wires, look_up, no_answer, udp_socket};
+use super::{
+    ANSWER, Carrier, Dialer, Line, QUEUE, Settings, Wires, look_up, no_answer, udp_socket,
+};
 use crate::{
     application::ports::VpnObserver,
     domain::{
@@ -185,7 +187,10 @@ impl Engine {
     async fn tick(&mut self) -> bool {
         let mut there = true;
         for peer in &mut self.peers {
-            if peer.unanswered.is_some_and(|since| since.elapsed() > SILENCE) {
+            if peer
+                .unanswered
+                .is_some_and(|since| since.elapsed() > SILENCE)
+            {
                 there = false;
             }
             loop {

@@ -606,12 +606,18 @@ mod tests {
         let (vpn, _) = forti(VpnKind::FortiSsl, VpnAuth::Code)
             .validated(None)
             .unwrap();
-        assert_eq!((vpn.host(), vpn.realm()), ("vpn.example.com", Some("staff")));
+        assert_eq!(
+            (vpn.host(), vpn.realm()),
+            ("vpn.example.com", Some("staff"))
+        );
         assert_eq!(vpn.username.as_deref(), Some("kimmy"));
         let (vpn, _) = forti(VpnKind::FortiIpsec, VpnAuth::Password)
             .validated(None)
             .unwrap();
-        assert_eq!((vpn.gateway.as_str(), vpn.realm()), ("vpn.example.com", None));
+        assert_eq!(
+            (vpn.gateway.as_str(), vpn.realm()),
+            ("vpn.example.com", None)
+        );
         assert!(vpn.ike.is_some());
     }
 

@@ -164,8 +164,8 @@ impl Inner {
             .take(3)
             .map(|server| IpAddress::from(*server))
             .collect();
-        let names = (!servers.is_empty())
-            .then(|| sockets.add(dns::Socket::new(&servers, Vec::new())));
+        let names =
+            (!servers.is_empty()).then(|| sockets.add(dns::Socket::new(&servers, Vec::new())));
         Self {
             interface,
             device,
@@ -330,15 +330,16 @@ impl Stack {
         };
         self.shared.wake.notify_one();
         let connected = poll_fn(|context| {
-            stream.with(|socket| match socket.state() {
-                tcp::State::SynSent | tcp::State::SynReceived => {
-                    socket.register_send_waker(context.waker());
-                    Poll::Pending
-                }
-                tcp::State::Closed => Poll::Ready(false),
-                _ => Poll::Ready(true),
-            })
-            .unwrap_or(Poll::Ready(false))
+            stream
+                .with(|socket| match socket.state() {
+                    tcp::State::SynSent | tcp::State::SynReceived => {
+                        socket.register_send_waker(context.waker());
+                        Poll::Pending
+                    }
+                    tcp::State::Closed => Poll::Ready(false),
+                    _ => Poll::Ready(true),
+                })
+                .unwrap_or(Poll::Ready(false))
         });
         match tokio::time::timeout(CONNECT_TIMEOUT, connected).await {
             Ok(true) => Ok(Box::new(stream)),
@@ -368,7 +369,12 @@ impl Stack {
         let mut names = Vec::new();
         if !host.contains('.') {
             let inner = self.shared.lock();
-            names.extend(inner.domains.iter().map(|domain| format!("{host}.{domain}")));
+            names.extend(
+                inner
+                    .domains
+                    .iter()
+                    .map(|domain| format!("{host}.{domain}")),
+            );
         }
         names.push(host.to_owned());
         for name in &names {
@@ -604,10 +610,7 @@ impl Drop for VpnStream {
             if inner.generation != self.generation {
                 return;
             }
-            inner
-                .sockets
-                .get_mut::<tcp::Socket>(self.handle)
-                .close();
+            inner.sockets.get_mut::<tcp::Socket>(self.handle).close();
             let deadline = Instant::now() + CLOSING;
             inner.closing.push((self.handle, deadline));
         }

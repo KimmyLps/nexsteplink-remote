@@ -1,8 +1,6 @@
 //! Protects the packets themselves.
 
-use super::super::crypto::{
-    BLOCK, Digest, Replay, cbc_decrypt, cbc_encrypt, random, same, sign,
-};
+use super::super::crypto::{BLOCK, Digest, Replay, cbc_decrypt, cbc_encrypt, random, same, sign};
 use crate::domain::vpn::openvpn::Compression;
 use ring::{aead, hmac};
 use std::time::Instant;

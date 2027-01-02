@@ -1,6 +1,5 @@
 //! Talks to Rancher over HTTPS.
 
-mod certificate;
 mod shell;
 
 use crate::{
@@ -9,11 +8,10 @@ use crate::{
     },
     domain::rancher::{CertificateTrust, RancherAddress},
     error::{AppError, AppResult, ErrorCode, ErrorDetails},
+    infrastructure::certificate::{Presented, tls_client},
 };
 use async_trait::async_trait;
-use certificate::{Checker, Presented};
 use reqwest::{Client, Method, header, redirect::Policy};
-use rustls::{ClientConfig, crypto::ring};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -58,17 +56,8 @@ impl HttpsRancher {
         {
             return Ok(line.clone());
         }
-        let refused = Arc::default();
-        // The SSH library brings this one along. A second one would only make the app bigger.
-        #[allow(deprecated)]
-        let provider = Arc::new(ring::default_provider());
-        let checker = Checker::new(provider.clone(), access.trust.clone(), Arc::clone(&refused));
-        let tls = ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .map_err(|_| failed())?
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(checker))
-            .with_no_client_auth();
+        let refused: Arc<Mutex<Option<Presented>>> = Arc::default();
+        let tls = tls_client(access.trust.clone(), &refused).map_err(|_| failed())?;
         let client = Client::builder()
             .tls_backend_preconfigured(tls)
             .https_only(true)

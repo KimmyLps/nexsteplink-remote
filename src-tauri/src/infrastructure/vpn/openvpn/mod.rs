@@ -156,7 +156,11 @@ impl Openvpn {
 
     async fn connect(&self, remote: &Remote, config: &Arc<ClientConfig>) -> AppResult<Engine> {
         let mut last = no_answer();
-        for address in look_up(&remote.host, remote.port).await?.into_iter().take(3) {
+        for address in look_up(&remote.host, remote.port)
+            .await?
+            .into_iter()
+            .take(3)
+        {
             let opened = async {
                 let transport = Transport::open(address, remote.tcp).await?;
                 let mut engine = Engine::new(self, transport, config.clone())?;
@@ -743,7 +747,9 @@ impl Engine {
             .find_map(|part| part.strip_prefix("cipher "))
             .map(str::to_owned);
         let allowed = |name: &String| {
-            self.ciphers.iter().any(|own| own.eq_ignore_ascii_case(name))
+            self.ciphers
+                .iter()
+                .any(|own| own.eq_ignore_ascii_case(name))
                 || self
                     .fallback
                     .as_ref()
@@ -792,9 +798,16 @@ impl Engine {
                 .keys
                 .last()
                 .is_some_and(|key| key.made.elapsed() > SETTLE);
-        let index = if ready { count - 1 } else { count.saturating_sub(2) };
+        let index = if ready {
+            count - 1
+        } else {
+            count.saturating_sub(2)
+        };
         let marked = data::mark(used.compression, payload.to_vec());
-        let sealed = self.keys.get_mut(index).and_then(|key| key.seal(used.peer, &marked));
+        let sealed = self
+            .keys
+            .get_mut(index)
+            .and_then(|key| key.seal(used.peer, &marked));
         let Some(sealed) = sealed else {
             return Err(io::ErrorKind::InvalidData.into());
         };
@@ -938,7 +951,8 @@ mod tests {
 
     #[test]
     fn questions_from_the_gateway() {
-        let question = Question::read("CRV1:R,E:Om01u7Fh4LrGBS7uh0SWmzwabUiGiW6l:Y3Ix:Your PIN: please");
+        let question =
+            Question::read("CRV1:R,E:Om01u7Fh4LrGBS7uh0SWmzwabUiGiW6l:Y3Ix:Your PIN: please");
         let question = question.unwrap();
         assert_eq!(question.username, "cr1");
         assert_eq!(question.text, "Your PIN: please");
@@ -950,7 +964,9 @@ mod tests {
         let plain = [0, 0, 0, 0, 0];
         assert!(!wants_key_again(&plain));
         assert!(wants_key_again(&[&plain[..], &[0, 1, 0, 2, 0, 1]].concat()));
-        assert!(!wants_key_again(&[&plain[..], &[0, 1, 0, 2, 0, 0]].concat()));
+        assert!(!wants_key_again(
+            &[&plain[..], &[0, 1, 0, 2, 0, 0]].concat()
+        ));
         assert!(!wants_key_again(&[&plain[..], &[0, 1, 0, 9, 0]].concat()));
     }
 }
