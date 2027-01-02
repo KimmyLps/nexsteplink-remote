@@ -35,6 +35,11 @@ import type { SyncRun } from "../ipc/bindings/SyncRun";
 import type { TransferJob } from "../ipc/bindings/TransferJob";
 import type { Tunnel } from "../ipc/bindings/Tunnel";
 import type { TunnelStatus } from "../ipc/bindings/TunnelStatus";
+import type { BrowserKind } from "../ipc/bindings/BrowserKind";
+import type { BrowserWindow } from "../ipc/bindings/BrowserWindow";
+import type { Destination } from "../ipc/bindings/Destination";
+import type { DestinationStatus } from "../ipc/bindings/DestinationStatus";
+import type { DestinationTest } from "../ipc/bindings/DestinationTest";
 import type { VpnStatus } from "../ipc/bindings/VpnStatus";
 import type { VpnView } from "../ipc/bindings/VpnView";
 import type { WorkloadKey } from "../ipc/bindings/WorkloadKey";
@@ -202,6 +207,14 @@ export interface WorkloadDialog {
   to: string;
 }
 
+/** A website in the app that opens in a browser. */
+export interface WebPage {
+  kind: "site" | "rancher";
+  id: string;
+  name: string;
+  vpnId: string | null;
+}
+
 export type Dialog =
   | { kind: "server"; server: ServerView | null; command?: string }
   | { kind: "group"; group: ServerGroup | null; parentId: string | null; serverIds?: string[] }
@@ -215,6 +228,12 @@ export type Dialog =
   | { kind: "vpn"; vpn: VpnView | null; kindTo?: "forti_ipsec" }
   /** Turning one on, for as long as that needs the user. */
   | { kind: "vpnSignIn"; vpnId: string }
+  /** Adding or changing a place that other programs reach through a VPN. */
+  | { kind: "destination"; destination: Destination | null }
+  /** What to set in the program. `oldPort` when only that has changed. */
+  /** Picking the browser for websites behind a VPN, and the one that waits for it. */
+  | { kind: "browsers"; page: WebPage | null }
+  | { kind: "destinationUse"; id: string; isNew?: boolean; oldPort?: number }
   | { kind: "syncPair"; pair: SyncPair | null }
   | { kind: "rancher"; rancher: RancherView | null }
   | { kind: "namespaces"; rancherId: string }
@@ -248,6 +267,15 @@ export interface State {
   vpns: VpnView[];
   /** By VPN. Those missing are off. */
   vpnStatuses: Record<string, VpnStatus>;
+  destinations: Destination[];
+  /** By destination. Websites have none. */
+  destinationStatuses: Record<string, DestinationStatus>;
+  /** The last test of each, since the app started. */
+  destinationTests: Record<string, DestinationTest | "running" | undefined>;
+  /** VPNs with a browser window of their own that is open. */
+  browserWindows: Record<string, BrowserWindow | undefined>;
+  /** Those that can open such a window. */
+  browsers: BrowserKind[];
   syncPairs: SyncPair[];
   /** The last run of each pair since the app started. */
   syncRuns: Record<string, SyncRun>;
@@ -354,6 +382,7 @@ const initial: State = {
     security: { verifyHostKey: true, rememberCredentials: true },
     history: { retentionDays: 30 },
     notify: { desktop: [], isAlways: false, diskLimit: 85 },
+    vpnBrowser: null,
   },
   snippets: [],
   activity: [],
@@ -366,6 +395,11 @@ const initial: State = {
   tunnelSignIns: new Set(),
   vpns: [],
   vpnStatuses: {},
+  destinations: [],
+  destinationStatuses: {},
+  destinationTests: {},
+  browserWindows: {},
+  browsers: [],
   syncPairs: [],
   syncRuns: {},
   syncPair: null,

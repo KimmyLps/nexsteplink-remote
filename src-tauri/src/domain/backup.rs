@@ -3,6 +3,7 @@
 //! Nothing here is ever deleted or overwritten by itself: what differs is the user's choice.
 
 use super::{
+    destination::{Destination, DestinationInput},
     host_trust::{HostTrustRecord, TrustStatus},
     ids::*,
     login::{RunAs, SavedLogin},
@@ -98,6 +99,7 @@ pub struct Belongings {
     pub groups: Vec<ServerGroup>,
     pub tags: Vec<ServerTag>,
     pub vpns: Vec<Vpn>,
+    pub destinations: Vec<Destination>,
     pub servers: Vec<ServerProfile>,
     pub on_connect: Vec<OnConnect>,
     pub apps: Vec<ReleaseApp>,
@@ -124,7 +126,7 @@ impl Belongings {
             BackupSection::Servers => self.servers.len(),
             BackupSection::Releases => self.apps.len(),
             BackupSection::Ranchers => self.ranchers.len(),
-            BackupSection::Vpns => self.vpns.len(),
+            BackupSection::Vpns => self.vpns.len() + self.destinations.len(),
             BackupSection::Snippets => self.snippets.len(),
             BackupSection::Tunnels => self.tunnels.len() + self.sync_pairs.len(),
             BackupSection::Watch => self.log_sets.len() + self.chats.len(),
@@ -154,7 +156,10 @@ impl Belongings {
                     self.ranchers.clear();
                     self.marks.clear();
                 }
-                BackupSection::Vpns => self.vpns.clear(),
+                BackupSection::Vpns => {
+                    self.vpns.clear();
+                    self.destinations.clear();
+                }
                 BackupSection::Snippets => self.snippets.clear(),
                 BackupSection::Tunnels => {
                     self.tunnels.clear();
@@ -306,6 +311,10 @@ impl Belongings {
             (one.content, _) = one.content.validated(None)?;
             Ok(one)
         })?;
+        self.destinations = each(self.destinations, |mut one| {
+            one.content = one.content.validated()?;
+            Ok(one)
+        })?;
         self.on_connect = each(self.on_connect, OnConnect::validated)?;
         self.snippets = each(self.snippets, |mut one| {
             one.content = one.content.validated()?;
@@ -424,6 +433,7 @@ pub enum BackupChoice {
 pub enum ClashKind {
     Server,
     Vpn,
+    Destination,
     App,
     Mark,
     Snippet,
@@ -512,7 +522,7 @@ pub struct BackupTodo {
     pub commands: Vec<String>,
     /// VPNs that need their file or key again.
     pub vpns: Vec<String>,
-    /// Servers and Ranchers whose VPN is neither here nor in the file.
+    /// Servers, Ranchers and destinations whose VPN is neither here nor in the file.
     pub without_vpn: Vec<String>,
     /// Left out, because a server or Rancher they use is neither here nor in the file.
     pub skipped: Vec<String>,
@@ -537,6 +547,7 @@ pub struct Added {
     pub groups: Vec<GroupId>,
     pub tags: Vec<TagId>,
     pub vpns: Vec<VpnId>,
+    pub destinations: Vec<DestinationId>,
     pub servers: Vec<ServerId>,
     /// Commands on connect of servers that were here before.
     pub on_connect: Vec<ServerId>,
@@ -1016,6 +1027,33 @@ pub fn merge(
         .map(|one| (one.id, one.content.name.clone()))
         .collect();
     let vpn_name = |id: VpnId| vpn_names.get(&id).cloned().unwrap_or_else(|| "?".into());
+    joining.join(
+        BackupSection::Vpns,
+        ClashKind::Destination,
+        (holds.destinations, &here.destinations),
+        |one| one.id,
+        |one| one.content.name.clone(),
+        |a, b| a.content == b.content,
+        |a, b| {
+            let mut changes = Changes(Vec::new());
+            let route = |one: &Destination| {
+                let DestinationInput {
+                    host,
+                    port,
+                    local_port,
+                    ..
+                } = &one.content;
+                let here = local_port.map(|port| format!("127.0.0.1:{port} "));
+                format!("{}{host}:{port}", here.unwrap_or_default())
+            };
+            changes.add(ClashField::Route, None, route(a), route(b));
+            let vpn = |one: &Destination| vpn_name(one.content.vpn_id);
+            changes.add(ClashField::Vpn, None, vpn(a), vpn(b));
+            changes.0
+        },
+        |all| &mut all.destinations,
+        |added| &mut added.destinations,
+    );
 
     /* Servers, with what belongs to them */
     let groups = sort(
@@ -1504,6 +1542,11 @@ pub fn merge(
     for rancher in &joining.save.ranchers {
         if is_lost(rancher.vpn_id) {
             todo.without_vpn.push(rancher.address.as_str().to_owned());
+        }
+    }
+    for destination in &joining.save.destinations {
+        if is_lost(Some(destination.content.vpn_id)) {
+            todo.without_vpn.push(destination.content.name.clone());
         }
     }
     for chat in &joining.save.chats {

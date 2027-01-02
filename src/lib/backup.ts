@@ -24,7 +24,7 @@ export function sectionText(section: BackupSection, t: Text): { name: string; de
       };
     case "vpns":
       return {
-        name: "VPN",
+        name: t("VPN และปลายทางของโปรแกรมอื่น", "VPNs and destinations for other programs"),
         detail: t("ไม่มีไฟล์ คีย์ และรหัสผ่าน ต้องใส่ใหม่ในเครื่องใหม่", "Without files, keys and passwords. Enter them again on the new computer"),
       };
     case "snippets":
@@ -93,6 +93,8 @@ export function clashName({ kind, name }: BackupClash, t: Text): string {
       return `namespace ${name}`;
     case "vpn":
       return `VPN ${name}`;
+    case "destination":
+      return t(`ปลายทาง ${name}`, `Destination ${name}`);
     case "tunnel":
       return `tunnel ${name}`;
     case "sync":

@@ -158,6 +158,7 @@ impl SettingsRepository for SqliteSettings {
             security: self.section("security").await?,
             history: self.section("history").await?,
             notify: self.section("notify").await?,
+            vpn_browser: self.section("vpnBrowser").await?,
         };
         Ok(settings.validated().unwrap_or_default())
     }
@@ -170,6 +171,7 @@ impl SettingsRepository for SqliteSettings {
         put(&mut tx, "security", &settings.security).await?;
         put(&mut tx, "history", &settings.history).await?;
         put(&mut tx, "notify", &settings.notify).await?;
+        put(&mut tx, "vpnBrowser", &settings.vpn_browser).await?;
         tx.commit().await.map_err(db_error)
     }
 }

@@ -5,15 +5,17 @@ use crate::{
         config::CoreConfig,
         lifecycle::Lifecycle,
         ports::{
-            ChatApi, CredentialStore, DesktopNotices, ImportPlaces, LocalShell, RancherApi,
-            SshConnector, VpnConnector, WebBrowser,
+            BrowserWindows, ChatApi, CredentialStore, DesktopNotices, ImportPlaces, LocalShell,
+            RancherApi, SshConnector, VpnConnector, WebBrowser,
         },
         use_cases::{
             backup::BackupService,
+            browsing::BrowsingService,
             catalog::CatalogService,
             configs::ConfigService,
             connections::ConnectionService,
             credentials::CredentialService,
+            destinations::DestinationService,
             edits::EditService,
             imports::ImportService,
             kept::KeptService,
@@ -48,6 +50,7 @@ pub struct Adapters {
     pub desktop: Arc<dyn DesktopNotices>,
     pub vpn: Arc<dyn VpnConnector>,
     pub browser: Arc<dyn WebBrowser>,
+    pub windows: Arc<dyn BrowserWindows>,
 }
 
 pub struct AppState {
@@ -61,6 +64,9 @@ pub struct AppState {
     pub sessions: Arc<SessionService>,
     pub transfers: Arc<TransferService>,
     pub vpns: Arc<VpnService>,
+    /// Ports for programs outside the app.
+    pub destinations: Arc<DestinationService>,
+    pub browsing: Arc<BrowsingService>,
     pub tunnels: Arc<TunnelService>,
     pub sync: Arc<SyncService>,
     pub rancher: Arc<RancherService>,
@@ -120,7 +126,7 @@ impl AppState {
             Arc::new(SqliteVpns(pool.clone())),
             credentials.clone(),
             adapters.vpn,
-            adapters.browser,
+            adapters.browser.clone(),
             events.clone(),
             lifecycle.clone(),
             config.prompt_timeout,
@@ -136,8 +142,27 @@ impl AppState {
             lifecycle.clone(),
             &config,
         );
+        let saved_tunnels = Arc::new(SqliteTunnels(pool.clone()));
+        let saved_destinations = Arc::new(SqliteDestinations(pool.clone()));
+        let saved_ranchers = Arc::new(SqliteRanchers(pool.clone()));
+        let destinations = DestinationService::new(
+            saved_destinations.clone(),
+            saved_tunnels.clone(),
+            vpns.clone(),
+            events.clone(),
+            lifecycle.clone(),
+        );
+        let browsing = BrowsingService::new(
+            saved_destinations,
+            saved_ranchers.clone(),
+            vpns.clone(),
+            adapters.windows,
+            adapters.browser,
+            events.clone(),
+            lifecycle.clone(),
+        );
         let tunnels = TunnelService::new(
-            Arc::new(SqliteTunnels(pool.clone())),
+            saved_tunnels,
             connections.clone(),
             events.clone(),
             lifecycle.clone(),
@@ -150,7 +175,7 @@ impl AppState {
         );
         let rancher = RancherService::new(
             adapters.rancher,
-            Arc::new(SqliteRanchers(pool.clone())),
+            saved_ranchers,
             credentials.clone(),
             vpns.clone(),
             events.clone(),
@@ -215,6 +240,7 @@ impl AppState {
             credentials,
             releases.clone(),
             vpns.clone(),
+            destinations.clone(),
             tunnels.clone(),
             sync.clone(),
         );
@@ -229,6 +255,8 @@ impl AppState {
             sessions,
             transfers,
             vpns,
+            destinations,
+            browsing,
             tunnels,
             sync,
             rancher,

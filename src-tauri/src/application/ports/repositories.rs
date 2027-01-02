@@ -1,6 +1,7 @@
 use crate::{
     domain::{
         config::KeptConfig,
+        destination::Destination,
         history::{Activity, HistoryEntry, HistoryStatus},
         host_trust::HostTrustRecord,
         ids::*,
@@ -75,6 +76,17 @@ pub trait VpnRepository: Send + Sync {
     async fn save(&self, vpn: &Vpn, servers: Option<&[ServerId]>) -> AppResult<()>;
     /// Servers and Ranchers keep pointing to it, so that they aren't tried without it.
     async fn delete(&self, id: VpnId) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait DestinationRepository: Send + Sync {
+    /// In the order they were added.
+    async fn list(&self) -> AppResult<Vec<Destination>>;
+    async fn save(&self, destination: &Destination) -> AppResult<()>;
+    async fn delete(&self, id: DestinationId) -> AppResult<()>;
+    /// The port that the browser of a VPN was started with the last time.
+    async fn browser_port(&self, vpn: VpnId) -> AppResult<Option<u16>>;
+    async fn set_browser_port(&self, vpn: VpnId, port: u16) -> AppResult<()>;
 }
 
 #[async_trait]

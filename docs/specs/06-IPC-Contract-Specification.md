@@ -31,6 +31,7 @@
 | On connect | `on_connect_list`, `on_connect_save` |
 | Tunnel | `tunnel_list`, `tunnel_save`, `tunnel_delete`, `tunnel_start`, `tunnel_stop`, `tunnel_statuses` |
 | VPN | `vpn_list`, `vpn_read`, `vpn_pick`, `vpn_save`, `vpn_delete`, `vpn_restore`, `vpn_password_forget`, `vpn_start`, `vpn_stop`, `vpn_answer`, `vpn_statuses` |
+| ปลายทางของโปรแกรมอื่น | `destination_list`, `destination_statuses`, `destination_save`, `destination_delete`, `destination_retry`, `destination_port`, `destination_test`, `destination_open`, `rancher_page_open`, `browser_list`, `browser_windows`, `notice_call` |
 | Sync | `sync_list`, `sync_save`, `sync_delete`, `sync_compare`, `sync_run`, `sync_cancel`, `sync_close`, `sync_runs` |
 | Rancher | `rancher_list`, `rancher_connect`, `rancher_delete`, `rancher_clusters`, `rancher_load`, `rancher_mark`, `workload_detail`, `workload_log`, `workload_change`, `rollout_list`, `rollout_dismiss` |
 | Release | `release_list`, `release_save`, `release_delete`, `release_history`, `release_tags`, `release_images`, `release_connect`, `release_start`, `release_proceed`, `release_answer`, `release_stop`, `release_retry`, `release_close`, `release_runs`, `release_output`, `release_plan_back`, `release_go_back`, `release_export`, `release_import`, `release_logins`, `release_login_forget`, `release_accept`, `release_go_on` |
@@ -64,6 +65,8 @@
 | `transfer.updated` | สถานะหรือความคืบหน้าของการโอนเปลี่ยน |
 | `tunnel.updated` | สถานะหรือจำนวนการเชื่อมต่อของ tunnel เปลี่ยน |
 | `vpn.updated` | สถานะหรือคำถามของ VPN เปลี่ยน |
+| `destination.updated` | พอร์ตหรือการใช้งานของปลายทางเปลี่ยน |
+| `browser.updated` | หน้าต่างเบราว์เซอร์ที่ผ่าน VPN เปิดหรือปิด |
 | `sync.updated` | สถานะหรือความคืบหน้าของการซิงก์เปลี่ยน |
 | `release.updated` | สถานะหรือขั้นของ release เปลี่ยน (ผลลัพธ์ของคำสั่งอ่านด้วย `release_output`) |
 | `rollout.updated` | ความคืบหน้าของการเปลี่ยน image ใน Rancher เปลี่ยน |

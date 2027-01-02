@@ -6,6 +6,7 @@ pub use bus::{BroadcastBus, Subscription};
 
 use crate::domain::{
     connection::ConnectionState,
+    destination::{BrowserWindow, DestinationStatus},
     ids::{AttemptId, EventId, NoteId, PromptId, ServerId, SessionId},
     notify::Unsent,
     rancher::Rollout,
@@ -38,6 +39,10 @@ pub enum EventBody {
     TunnelUpdated(TunnelStatus),
     #[serde(rename = "vpn.updated")]
     VpnUpdated(VpnStatus),
+    #[serde(rename = "destination.updated")]
+    DestinationUpdated(DestinationStatus),
+    #[serde(rename = "browser.updated")]
+    BrowserUpdated(BrowserWindow),
     #[serde(rename = "sync.updated")]
     SyncUpdated(SyncRun),
     #[serde(rename = "rollout.updated")]

@@ -104,6 +104,8 @@ pub enum ErrorCode {
     VpnGone,
     /// The VPN is off and only the user can sign in to it.
     VpnSignInNeeded,
+    /// The user has just turned it off, so programs don't turn it on again at once.
+    VpnOff,
     VpnUnreachable,
     /// The certificate isn't one this computer or the user has accepted, or isn't the gateway's.
     VpnCertificate,
@@ -132,6 +134,8 @@ pub enum ErrorCode {
     /// The address isn't one that this VPN leads to.
     VpnNoRoute,
     VpnFailed,
+    /// Neither Edge nor Chrome is on this computer.
+    BrowserMissing,
     DbBusy,
     DbFailed,
     BackupInvalid,

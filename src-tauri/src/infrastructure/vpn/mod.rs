@@ -186,6 +186,10 @@ impl VpnLink for Link {
         self.stack.open(host, port).await
     }
 
+    async fn look_up(&self, host: &str) -> AppResult<Ipv4Addr> {
+        self.stack.look_up(host).await
+    }
+
     async fn lost(&self) {
         let gone = lock(&self.current).line.gone.clone();
         gone.cancelled().await;

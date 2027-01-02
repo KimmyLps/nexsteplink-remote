@@ -1,4 +1,4 @@
-import { Plus, RotateCw, Unplug, X } from "lucide-react";
+import { ExternalLink, Plus, RotateCw, Unplug, X } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { Environment } from "../ipc/bindings/Environment";
 import type { Pod } from "../ipc/bindings/Pod";
@@ -25,6 +25,7 @@ import {
 } from "../state/rancher";
 import { ask, set, tr, useStore, useText, type State, type WorkloadDialog } from "../state/store";
 import { Empty, IconButton } from "./parts";
+import { openPage } from "../state/destinations";
 import { goThroughForRancher, goToVpnQuestion, startVpn, vpnLook, vpnOf } from "../state/vpns";
 import { showPane } from "../state/sessions";
 import { VpnSelect } from "./VpnSelect";
@@ -53,6 +54,7 @@ export function RancherPage() {
   const rancher = ranchers.find(({ id }) => place?.startsWith(id)) ?? ranchers[0];
   const isLocked = useStore((state) => rancher !== undefined && needsToken(state, rancher));
   const hasVpns = useStore((state) => state.vpns.length > 0);
+  const hasOwnVpn = useStore((state) => !!rancher?.vpnId && vpnOf(state, rancher.vpnId) !== undefined);
   const isCut = useStore((state) => !!rancher?.vpnId && !["on", "retrying"].includes(vpnLook(state, rancher.vpnId)));
   const selected = useStore((state) => (state.selectedWorkload?.startsWith(`${place}/`) ? selectedOf(state) : undefined));
   if (!rancher) {
@@ -94,6 +96,12 @@ export function RancherPage() {
                 onChange={(vpnId) => void goThroughForRancher(rancher.id, vpnId)}
               />
             </div>
+          )}
+          {(!rancher.vpnId || hasOwnVpn) && (
+            <button className="btn" onClick={() => void openPage({ kind: "rancher", id: rancher.id, name: "Rancher", vpnId: rancher.vpnId })}>
+              <ExternalLink size={15} />
+              {t("เปิดในเบราว์เซอร์", "Open in browser")}
+            </button>
           )}
           {!isLocked && !isCut && (
             <button className="btn" onClick={() => set({ dialog: { kind: "namespaces", rancherId: rancher.id } })}>

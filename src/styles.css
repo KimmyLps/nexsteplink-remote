@@ -390,3 +390,12 @@ html,body,#root{height:100%}
 @container (max-width:860px){.tun.vpn{grid-template-columns:38px minmax(0,1fr) auto}}
 @media (max-width:640px){.vks{grid-template-columns:minmax(0,1fr)}}
 .vdl{overflow:hidden auto;padding:20px 22px}.vdl .vbox{border:0;padding:0;margin:0;background:none}.vuse{max-height:190px;overflow:auto;padding:2px}
+/* places for other programs */
+.prt{display:flex;flex-direction:column;gap:14px}.tun.vpn.dst{align-items:center;grid-template-columns:38px minmax(150px,.8fr) minmax(0,2fr) 262px}.dst .vrt{justify-content:flex-start}.dic{display:flex;justify-content:center;color:var(--mut)}.dac{justify-content:flex-end;flex-wrap:wrap;gap:6px}
+.nx .cpa{display:inline-flex;align-items:center;gap:8px;background:var(--raise);border:1px solid var(--mut);border-radius:7px;padding:6px 11px;flex:none}.nx .cpa:hover{border-color:var(--acc)}
+.dsm{border:1px solid var(--line);border-radius:9px;background:var(--bg);padding:14px;display:flex;flex-direction:column;gap:11px}.dsm .cbl{max-width:none}
+.gds{list-style:none;counter-reset:g;margin:0;padding:0;display:flex;flex-direction:column;gap:20px}.gds>li{counter-increment:g;display:grid;grid-template-columns:26px minmax(0,1fr);gap:12px}.gds>li:before{content:counter(g);width:26px;height:26px;border-radius:50%;border:1.5px solid var(--acc);color:var(--acc);font-weight:700;display:flex;align-items:center;justify-content:center;font-size:13px}.gds>li>.col{padding-top:2px}
+.gdt{width:100%;border-collapse:collapse;border:1px solid var(--line);border-radius:8px}.gdt th,.gdt td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);font-weight:500;overflow-wrap:anywhere}.gdt thead th{color:var(--mut);font-size:12.5px;padding:5px 10px}.gdt tbody tr:last-child>*{border-bottom:0}.gdt td:last-child{width:1%;white-space:nowrap}.gdt td b{font-size:15px}.nx .gdt .btn{height:28px}.nx .btn.did{border-color:var(--ok);color:var(--ok)}
+.ghl{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+@container (max-width:1120px){.tun.vpn.dst{grid-template-columns:38px minmax(0,1fr) auto}.tun.dst>.dway{grid-column:2/-1;grid-row:2}}
+.brs{display:flex;flex-direction:column;gap:6px}.brs label{display:flex;align-items:center;gap:11px;padding:10px 13px;border:1px solid var(--line);border-radius:8px;cursor:pointer}.brs label:hover{background:var(--raise)}.brs label.on{border-color:var(--acc)}.brs input{accent-color:var(--acc);margin:0}

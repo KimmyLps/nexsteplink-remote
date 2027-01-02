@@ -5,6 +5,7 @@ import type { VpnQuestion } from "../ipc/bindings/VpnQuestion";
 import type { VpnView } from "../ipc/bindings/VpnView";
 import { formatDate } from "../lib/format";
 import { VPN_KINDS, VPN_STEPS } from "../lib/vpns";
+import { waitingFor } from "../state/destinations";
 import { errorText } from "../state/errors";
 import { get, set, tr, useStore, useText } from "../state/store";
 import { answerVpn, startVpn, stopVpn, vpnOf } from "../state/vpns";
@@ -103,6 +104,7 @@ export function VpnAsk({ vpnId, error, onCancel, onRetry, onEdit }: Props) {
   const t = useText();
   const vpn = useStore((state) => vpnOf(state, vpnId));
   const state = useStore((state) => state.vpnStatuses[vpnId]?.state);
+  const waiting = useStore((state) => waitingFor(state, vpnId).map(({ name }) => name).join(", "));
   if (!vpn) return null;
   const question = !error && state?.kind === "asking" ? state.question : null;
   const failure = error ?? (state?.kind === "failed" ? state.error : null);
@@ -122,6 +124,7 @@ export function VpnAsk({ vpnId, error, onCancel, onRetry, onEdit }: Props) {
       <div className="col" style={{ gap: 3 }}>
         <h2 style={{ fontSize: 18 }}>{title}</h2>
         <p className="mut">{`${VPN_KINDS[vpn.kind]}, ${vpn.gateway}:${vpn.port}`}</p>
+        {waiting && <p className="wrap">{t(`${waiting} ต้องใช้ VPN นี้`, `${waiting} needs this VPN`)}</p>}
       </div>
       {!isOff && (
         <ol className="trk">

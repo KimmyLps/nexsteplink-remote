@@ -96,6 +96,12 @@ import type { TerminalOpened } from "./bindings/TerminalOpened";
 import type { TagIdea } from "./bindings/TagIdea";
 import type { TerminalSize } from "./bindings/TerminalSize";
 import type { TransferJob } from "./bindings/TransferJob";
+import type { BrowserKind } from "./bindings/BrowserKind";
+import type { BrowserWindow } from "./bindings/BrowserWindow";
+import type { Destination } from "./bindings/Destination";
+import type { DestinationInput } from "./bindings/DestinationInput";
+import type { DestinationStatus } from "./bindings/DestinationStatus";
+import type { DestinationTest } from "./bindings/DestinationTest";
 import type { Tunnel } from "./bindings/Tunnel";
 import type { TunnelInput } from "./bindings/TunnelInput";
 import type { TunnelStart } from "./bindings/TunnelStart";
@@ -270,6 +276,23 @@ export const ipc = {
   answerVpn: (id: string, answer: VpnAnswer) => invoke<void>("vpn_answer", { id, answer }),
   vpnStatuses: () => invoke<VpnStatus[]>("vpn_statuses"),
 
+  listDestinations: () => invoke<Destination[]>("destination_list"),
+  /** Those missing have no port. */
+  destinationStatuses: () => invoke<DestinationStatus[]>("destination_statuses"),
+  /** An id that was deleted brings that one back. */
+  saveDestination: (id: string | null, input: DestinationInput) => invoke<Destination>("destination_save", { id, input }),
+  deleteDestination: (id: string) => invoke<void>("destination_delete", { id }),
+  retryDestination: (id: string) => invoke<void>("destination_retry", { id }),
+  /** A free port on this computer to use instead of `port`. */
+  suggestPort: (port: number, except: string | null) => invoke<number>("destination_port", { port, except }),
+  testDestination: (id: string) => invoke<DestinationTest>("destination_test", { id }),
+  /** Waits for the VPN, and for the user to sign in to it. */
+  openDestination: (id: string, browser: BrowserKind | null) => invoke<void>("destination_open", { id, browser }),
+  openRancherPage: (id: string, browser: BrowserKind | null) => invoke<void>("rancher_page_open", { id, browser }),
+  /** Those on this computer that can open a window of their own through a VPN. */
+  listBrowsers: () => invoke<BrowserKind[]>("browser_list"),
+  browserWindows: () => invoke<BrowserWindow[]>("browser_windows"),
+
   listSyncPairs: () => invoke<SyncPair[]>("sync_list"),
   /** `folderId` is a folder just picked. Without it the pair keeps its own. */
   saveSyncPair: (id: string | null, input: SyncPairInput, folderId: string | null) =>
@@ -315,6 +338,8 @@ export const ipc = {
   addNote: (note: NoteInput) => invoke<Note>("note_add", { note }),
   markNotesSeen: () => invoke<void>("notes_seen"),
   clearNotes: () => invoke<void>("notes_clear"),
+  /** Only shows when the user is looking at something else. */
+  callOver: (title: string, detail: string) => invoke<void>("notice_call", { title, detail }),
   tryNotice: (title: string, detail: string) => invoke<void>("notice_try", { title, detail }),
   saveChat: (id: string | null, input: ChatInput) => invoke<ChatView>("chat_save", { id, input }),
   deleteChat: (id: string) => invoke<void>("chat_delete", { id }),

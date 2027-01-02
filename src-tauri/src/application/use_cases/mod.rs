@@ -1,8 +1,10 @@
 pub mod backup;
+pub mod browsing;
 pub mod catalog;
 pub mod configs;
 pub mod connections;
 pub mod credentials;
+pub mod destinations;
 pub mod edits;
 mod folders;
 pub mod imports;

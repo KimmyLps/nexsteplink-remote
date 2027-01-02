@@ -18,6 +18,7 @@ import { loadRollouts, rolloutUpdated } from "./rancher";
 import { refreshLogs } from "./logs";
 import { loadReleaseRuns, releaseUpdated } from "./release";
 import { loadRound, roundUpdated } from "./round";
+import { browserUpdated, destinationUpdated } from "./destinations";
 import { noteVpnEnd, readVpnStatuses, vpnUpdated } from "./vpns";
 import { ask, focusedPane, get, patchPane, say, serverOf, set, tr, type Pane, type PaneStatus, type Tab } from "./store";
 
@@ -470,6 +471,12 @@ export function handleEvent(event: AppEvent): void {
       return;
     case "vpn.updated":
       vpnUpdated(event.payload);
+      break;
+    case "destination.updated":
+      destinationUpdated(event.payload);
+      break;
+    case "browser.updated":
+      browserUpdated(event.payload);
       return;
     case "sync.updated":
       syncUpdated(event.payload);

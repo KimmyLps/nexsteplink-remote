@@ -10,7 +10,10 @@ use crate::{
         credential_vault::OsCredentialStore,
         logging,
         platform::{
-            self, browser::SystemBrowser, local_shell::NativeShell, notices::SystemNotices,
+            self,
+            browser::{OwnWindows, SystemBrowser},
+            local_shell::NativeShell,
+            notices::SystemNotices,
             package::package_data_dir,
         },
         rancher::HttpsRancher,
@@ -88,6 +91,7 @@ fn start_core(app: &App) -> AppResult<Arc<AppState>> {
         desktop: Arc::new(notices(app)),
         vpn: Arc::new(VpnClient),
         browser: Arc::new(SystemBrowser),
+        windows: Arc::new(OwnWindows::new(&data_dir)),
     };
     let core = AppState::start(&data_dir, adapters, CoreConfig::default());
     tauri::async_runtime::block_on(core).map(Arc::new)
@@ -113,7 +117,10 @@ fn open_window(app: &App, core: Arc<AppState>) -> tauri::Result<()> {
     ));
     // After the window can hear about it.
     let (vpns, tunnels) = (core.vpns.clone(), core.tunnels.clone());
+    let (destinations, browsing) = (core.destinations.clone(), core.browsing.clone());
     tauri::async_runtime::spawn(async move {
+        destinations.refresh().await;
+        browsing.tidy().await;
         vpns.start_with_app().await;
         tunnels.start_with_app().await;
     });

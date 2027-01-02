@@ -91,6 +91,8 @@ const THAI: Record<ErrorCode, string> = {
   VPN_PROPOSAL: "gateway กับโปรแกรมไม่มีวิธีเข้ารหัสที่ตรงกัน",
   VPN_CLIENT_REQUIRED: "gateway นี้รับเฉพาะ FortiClient ที่องค์กรดูแล ถามผู้ดูแล VPN",
   VPN_NO_ROUTE: "VPN นี้ไปไม่ถึงที่อยู่นี้",
+  VPN_OFF: "คุณเพิ่งปิด VPN นี้ เปิดในโปรแกรมก่อนใช้ต่อ",
+  BROWSER_MISSING: "เปิดเบราว์เซอร์ไม่ได้ ต้องมี Edge, Chrome, Firefox, Brave, Vivaldi หรือ Opera ในเครื่องนี้",
   VPN_FAILED: "เปิด VPN ไม่สำเร็จ",
   DB_BUSY: "ฐานข้อมูลกำลังถูกใช้อยู่ ลองอีกครั้ง",
   DB_FAILED: "บันทึกข้อมูลไม่สำเร็จ",

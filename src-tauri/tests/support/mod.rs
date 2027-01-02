@@ -142,6 +142,7 @@ impl TestApp {
             desktop: notices.clone(),
             vpn: vpns.clone(),
             browser: vpns.clone(),
+            windows: vpns.clone(),
         };
         let state = Arc::new(
             AppState::start(&dir.path().join("data"), adapters, config)
