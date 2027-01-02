@@ -12,6 +12,7 @@ use nex_remote_lib::{
     events::EventBody,
 };
 use openssh_support::OpenSsh;
+use std::sync::atomic::Ordering;
 use support::*;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -104,6 +105,13 @@ async fn a_local_tunnel_carries_data_comes_back_and_stops() {
     state(&mut app, id, TunnelState::On).await;
     let dial = async || TcpStream::connect(("127.0.0.1", port)).await;
     assert_eq!(shout(dial().await.unwrap()).await, "HELLO");
+
+    // Another user of this computer has no business here.
+    app.vpns.only_strangers.store(true, Ordering::Relaxed);
+    let mut stranger = dial().await.unwrap();
+    let _ = stranger.write_all(b"hello").await;
+    assert!(stranger.read_u8().await.is_err());
+    app.vpns.only_strangers.store(false, Ordering::Relaxed);
 
     // The server goes away. A program that connects meanwhile waits for the new connection.
     let connection = app.state.connections.acquire(request(server, None)).await;

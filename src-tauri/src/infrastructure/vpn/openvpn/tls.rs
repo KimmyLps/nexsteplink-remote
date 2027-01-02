@@ -1,13 +1,15 @@
 //! Checks the gateway by the issuers in the file, not by the ones this computer knows, and by the
 //! same rules as OpenVPN itself.
 
+use super::lock;
 use crate::{
     domain::{
+        rancher::CertificateTrust,
         secret::Secret,
         vpn::openvpn::{NameCheck, OvpnProfile, ServerCert},
     },
     error::{AppError, AppResult},
-    infrastructure::certificate::ring_provider,
+    infrastructure::certificate::{Presented, ring_provider},
 };
 use rustls::{
     CertificateError, ClientConfig, DigitallySignedStruct, Error, PeerMisbehaved, RootCertStore,
@@ -20,7 +22,7 @@ use rustls::{
     pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime, pem::PemObject},
     server::ParsedCertificate,
 };
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use x509_cert::{
     Certificate, Version,
     der::{
@@ -54,13 +56,23 @@ struct Checker {
     issuers: Vec<CertificateDer<'static>>,
     name: Option<NameCheck>,
     needs_server_cert: Option<ServerCert>,
+    doubt: Arc<Doubt>,
+}
+
+/// What the user is asked when nothing in the file tells the gateway from others with a certificate
+/// of the same issuer.
+#[derive(Debug, Default)]
+pub(super) struct Doubt {
+    pub accepted: Mutex<Option<CertificateTrust>>,
+    /// The certificate that is waiting for an answer.
+    pub shown: Mutex<Option<Presented>>,
 }
 
 fn unreadable(what: &str) -> AppError {
     AppError::validation(format!("The {what} can't be read."))
 }
 
-fn checker(profile: &OvpnProfile) -> AppResult<Checker> {
+fn checker(profile: &OvpnProfile, doubt: Arc<Doubt>) -> AppResult<Checker> {
     let mut roots = RootCertStore::empty();
     let mut issuers = Vec::new();
     for certificate in CertificateDer::pem_slice_iter(profile.ca.as_bytes()) {
@@ -82,11 +94,12 @@ fn checker(profile: &OvpnProfile) -> AppResult<Checker> {
         issuers,
         name: profile.name.clone(),
         needs_server_cert: profile.needs_server_cert,
+        doubt,
     })
 }
 
-pub(super) fn config(profile: &OvpnProfile) -> AppResult<Arc<ClientConfig>> {
-    let checker = checker(profile)?;
+pub(super) fn config(profile: &OvpnProfile, doubt: Arc<Doubt>) -> AppResult<Arc<ClientConfig>> {
+    let checker = checker(profile, doubt)?;
     let builder = ClientConfig::builder_with_provider(checker.provider.clone())
         .with_safe_default_protocol_versions()
         .map_err(|_| AppError::internal())?
@@ -355,6 +368,20 @@ impl Checker {
         Err(problem)
     }
 
+    /// Whether the user has accepted this very certificate. If not, they will be asked.
+    fn is_accepted(&self, leaf: &CertificateDer<'_>) -> bool {
+        let shown = Presented::read(leaf, &[]);
+        let accepted = lock(&self.doubt.accepted);
+        if accepted
+            .as_ref()
+            .is_some_and(|one| one.fingerprint == shown.fingerprint)
+        {
+            return true;
+        }
+        *lock(&self.doubt.shown) = Some(shown);
+        false
+    }
+
     /// What the file asks for beyond a known issuer.
     fn check(&self, leaf: &CertificateDer<'_>) -> Result<(), Error> {
         let parsed = Certificate::from_der(leaf).map_err(bad)?;
@@ -365,7 +392,14 @@ impl Checker {
             })
         });
         let fits = match self.needs_server_cert {
-            None => true,
+            // The file names the gateway, or has its certificate. If not, one that isn't for
+            // servers could be that of another user.
+            None => {
+                self.name.is_some()
+                    || usages == Some(true)
+                    || self.issuers.iter().any(|issuer| issuer == leaf)
+                    || self.is_accepted(leaf)
+            }
             Some(ServerCert::Usage) => usages == Some(true),
             Some(ServerCert::Netscape) => {
                 let old = extension(&parsed, &NETSCAPE_TYPE).map(|value| {
@@ -520,8 +554,17 @@ mod tests {
 
     /// What becomes of a gateway with `chain` when the file holds `issuer` and `lines`.
     fn shown(issuer: &str, lines: &str, chain: &[&str]) -> Result<(), CertificateError> {
+        doubted(issuer, lines, chain, &Arc::default())
+    }
+
+    fn doubted(
+        issuer: &str,
+        lines: &str,
+        chain: &[&str],
+        doubt: &Arc<Doubt>,
+    ) -> Result<(), CertificateError> {
         let text = format!("client\nremote a\n{lines}\n<ca>\n{issuer}</ca>\n");
-        let checker = checker(&OvpnProfile::read(&text).unwrap()).unwrap();
+        let checker = checker(&OvpnProfile::read(&text).unwrap(), doubt.clone()).unwrap();
         let chain: Vec<_> = chain
             .iter()
             .map(|one| CertificateDer::from_pem_slice(one.as_bytes()).unwrap())
@@ -554,18 +597,49 @@ mod tests {
         assert_eq!(shown(&both, "", &[server]), Ok(()));
         let chain = [certificate!("below"), certificate!("middle")];
         assert_eq!(shown(ISSUER, "remote-cert-tls server", &chain), Ok(()));
-        // No word about a purpose, another purpose that nobody asked about, and the oldest form.
+        let netscape = [certificate!("netscape")];
+        assert_eq!(shown(ISSUER, "ns-cert-type server", &netscape), Ok(()));
+        let own = certificate!("self");
+        assert_eq!(shown(own, "verify-x509-name gate name", &[own]), Ok(()));
+    }
+
+    /// No word about a purpose, another purpose, and the oldest form.
+    #[test]
+    fn asks_about_one_that_anybody_with_the_same_issuer_could_show() {
         for plain in [
             certificate!("first"),
             certificate!("client"),
             certificate!("netscape"),
         ] {
-            assert_eq!(shown(ISSUER, "", &[plain]), Ok(()));
+            let doubt = Arc::default();
+            let seen = |doubt| doubted(ISSUER, "", &[plain], doubt);
+            assert_eq!(seen(&doubt), Err(CertificateError::InvalidPurpose));
+            let asked = lock(&doubt.shown).take().unwrap();
+            *lock(&doubt.accepted) = Some(CertificateTrust {
+                fingerprint: asked.fingerprint,
+                issuer: None,
+            });
+            assert_eq!(seen(&doubt), Ok(()));
+            // Accepting one says nothing about the next.
+            let other = doubted(ISSUER, "", &[certificate!("nsclient")], &doubt);
+            assert_eq!(other, Err(CertificateError::InvalidPurpose));
+            assert!(lock(&doubt.shown).is_some());
         }
-        let netscape = [certificate!("netscape")];
-        assert_eq!(shown(ISSUER, "ns-cert-type server", &netscape), Ok(()));
+        // The file has the gateway's own certificate, or names it.
         let own = certificate!("self");
-        assert_eq!(shown(own, "verify-x509-name gate name", &[own]), Ok(()));
+        assert_eq!(shown(own, "", &[own]), Ok(()));
+        let named = shown(
+            ISSUER,
+            "verify-x509-name gate name",
+            &[certificate!("server")],
+        );
+        assert_eq!(named, Ok(()));
+        // What the file does ask for isn't up to the user.
+        let doubt = Arc::default();
+        let client = [certificate!("client")];
+        let refused = doubted(ISSUER, "remote-cert-tls server", &client, &doubt);
+        assert_eq!(refused, Err(CertificateError::InvalidPurpose));
+        assert!(lock(&doubt.shown).is_none());
     }
 
     /// Routers write the whole subject into the file, with the address somewhere in the middle.

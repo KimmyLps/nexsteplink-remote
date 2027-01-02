@@ -30,7 +30,7 @@
 | Import | `import_sources`, `import_read`, `import_pick`, `import_add` |
 | On connect | `on_connect_list`, `on_connect_save` |
 | Tunnel | `tunnel_list`, `tunnel_save`, `tunnel_delete`, `tunnel_start`, `tunnel_stop`, `tunnel_statuses` |
-| VPN | `vpn_list`, `vpn_read`, `vpn_pick`, `vpn_save`, `vpn_delete`, `vpn_restore`, `vpn_password_forget`, `vpn_start`, `vpn_stop`, `vpn_answer`, `vpn_statuses` |
+| VPN | `vpn_list`, `vpn_read`, `vpn_pick`, `vpn_save`, `vpn_delete`, `vpn_restore`, `vpn_password_forget`, `vpn_start`, `vpn_stop`, `vpn_answer`, `vpn_notes`, `vpn_statuses` |
 | ปลายทางของโปรแกรมอื่น | `destination_list`, `destination_statuses`, `destination_save`, `destination_delete`, `destination_retry`, `destination_port`, `destination_test`, `destination_open`, `rancher_page_open`, `browser_list`, `browser_windows`, `notice_call` |
 | Sync | `sync_list`, `sync_save`, `sync_delete`, `sync_compare`, `sync_run`, `sync_cancel`, `sync_close`, `sync_runs` |
 | Rancher | `rancher_list`, `rancher_connect`, `rancher_delete`, `rancher_clusters`, `rancher_load`, `rancher_mark`, `workload_detail`, `workload_log`, `workload_change`, `rollout_list`, `rollout_dismiss` |

@@ -132,7 +132,12 @@ def serve(stream):
 
         known = next((c for c in cookies if f"SVPNCOOKIE={c}" in headers.get("cookie", "")), None)
         if url.path == "/remote/logincheck":
-            if form.get("code") == "123456" and form.get("magic") == "1-777":
+            if form.get("username") == "joined":
+                if form.get("credential") == "good & well123456":
+                    welcome()
+                else:
+                    reply("200 OK", "ret=0,redir=/remote/login", "Set-Cookie: SVPNCOOKIE=; path=/")
+            elif form.get("code") == "123456" and form.get("magic") == "1-777":
                 welcome()
             elif "code" not in form and form.get("credential") == "good & well":
                 reply("200 OK", QUESTION)

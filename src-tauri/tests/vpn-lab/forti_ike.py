@@ -1,6 +1,7 @@
 """Stands in for the parts of a FortiGate's IPsec that strongSwan doesn't have: asking for a code.
 
 IKEv1 (main mode) asks with a second XAuth question, and IKEv2 with FortiGate's own addition to EAP.
+The user "joined" has to put the code right behind the password instead.
 SSO tokens come from `forti_ssl.py` through a file. Written from what other open clients describe,
 not from a real FortiGate. Only IKE is here: no packets go through.
 `forti_ike.py address`.
@@ -21,6 +22,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 ADDRESS = sys.argv[1]
 KEY, USER, PASSWORD, CODE = b"shared & secret", b"kim", "good & well", b"123456"
+JOINED = b"joined"
 VENDOR_CODES = bytes.fromhex("c1dc4350476b98a429b91781914ca43e")
 
 
@@ -198,6 +200,14 @@ class V1:
             name, size = struct.unpack("!HH", content[at : at + 4])
             given[name] = content[at + 4 : at + 4 + size]
             at += 4 + size
+        if self.stage == "password" and given[16521] == JOINED:
+            # Asks the same again without a word, three times in all.
+            self.tries = getattr(self, "tries", 0) + 1
+            fine = given[16522] == PASSWORD.encode() + CODE
+            if not fine and self.tries < 3:
+                return [self.question(1, b"\x40\x88\0\0\x40\x89\0\0\x40\x8a\0\0")]
+            self.stage = "done"
+            return [self.question(3, struct.pack("!HH", 16527 | 0x8000, fine))]
         if self.stage == "password" and given[16522] == PASSWORD.encode() and given[16521] == USER:
             self.stage = "code"
             text = b"Please enter token code:"
@@ -286,7 +296,10 @@ class V2:
         assert code == 2
         if self.stage == "identity" and kind == 1:
             self.name, self.challenge, self.stage = data, os.urandom(16), "password"
-            self.password = PASSWORD if data == USER else token(data)
+            if data == JOINED:
+                self.password = PASSWORD + CODE.decode()
+            else:
+                self.password = PASSWORD if data == USER else token(data)
             body = b"\x10" + self.challenge + b"gate"
             return self.ask(26, struct.pack("!BBH", 1, 9, 4 + len(body)) + body)
         if self.stage == "password" and kind == 26:
@@ -297,6 +310,9 @@ class V2:
             text = b"S=" + proof.hex().upper().encode() + b" M=ok"
             return self.ask(26, struct.pack("!BBH", 3, 9, 4 + len(text)) + text)
         if self.stage == "right" and data == b"\3":
+            if self.name == JOINED:
+                self.stage = "over"
+                return (48, struct.pack("!BBH", 3, number, 4))
             if not self.extended:
                 return (48, struct.pack("!BBH", 4, number, 4))
             self.stage = "again" if self.name == USER else "over"

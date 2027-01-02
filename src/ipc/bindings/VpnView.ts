@@ -12,7 +12,12 @@ export type VpnView = { id: VpnId, summary: VpnSummary,
 /**
  * The file or the pre-shared key is there. Settings that came from a backup have neither.
  */
-hasKey: boolean, hasPassword: boolean, name: string, kind: VpnKind, gateway: string, port: number, auth: VpnAuth, username: string | null, startsWithApp: boolean, 
+hasKey: boolean, hasPassword: boolean, name: string, kind: VpnKind, gateway: string, port: number, auth: VpnAuth, 
+/**
+ * The gateway wants the code right behind the password instead of asking for it. Only for
+ * FortiGate: OpenVPN's file or the lack of a question there says so.
+ */
+joinsCode: boolean, username: string | null, startsWithApp: boolean, 
 /**
  * Only for IPsec.
  */

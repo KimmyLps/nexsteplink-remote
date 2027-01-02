@@ -38,7 +38,9 @@ pub struct Rancher {
 pub struct CertificateTrust {
     /// SHA-256 of the certificate the user compared.
     pub fingerprint: String,
-    /// The issuer's own certificate, when Rancher sent it. Renewals signed by it need no question.
+    /// The issuer's own certificate, when it came along. Renewals signed by it need no question,
+    /// so it isn't taken from a file.
+    #[serde(skip)]
     pub issuer: Option<Vec<u8>>,
 }
 
@@ -1267,6 +1269,14 @@ mod tests {
             },
             "status": { "phase": "Running", "containerStatuses": [status] },
         })
+    }
+
+    #[test]
+    fn a_file_brings_no_issuer_along() {
+        let file = r#"{"fingerprint":"A1:B2","issuer":[48]}"#;
+        let trust: CertificateTrust = serde_json::from_str(file).unwrap();
+        assert_eq!(trust.fingerprint, "A1:B2");
+        assert_eq!(trust.issuer, None);
     }
 
     #[test]

@@ -7,9 +7,11 @@ use rustls::{
     client::{
         WebPkiServerVerifier,
         danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
+        verify_server_cert_signed_by_trust_anchor,
     },
     crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature},
     pki_types::{CertificateDer, ServerName, UnixTime},
+    server::ParsedCertificate,
 };
 use rustls_platform_verifier::Verifier;
 use sha2::{Digest, Sha256};
@@ -36,8 +38,24 @@ fn fingerprint(certificate: &[u8]) -> String {
     pairs.join(":")
 }
 
+fn has_signed(issuer: &CertificateDer<'_>, leaf: &CertificateDer<'_>) -> bool {
+    let mut roots = RootCertStore::empty();
+    roots.add(issuer.clone().into_owned()).is_ok()
+        && ParsedCertificate::try_from(leaf).is_ok_and(|leaf| {
+            let algorithms = ring_provider().signature_verification_algorithms.all;
+            verify_server_cert_signed_by_trust_anchor(
+                &leaf,
+                &roots,
+                &[],
+                UnixTime::now(),
+                algorithms,
+            )
+            .is_ok()
+        })
+}
+
 impl Presented {
-    fn read(leaf: &CertificateDer<'_>, others: &[CertificateDer<'_>]) -> Self {
+    pub(super) fn read(leaf: &CertificateDer<'_>, others: &[CertificateDer<'_>]) -> Self {
         let parsed = Certificate::from_der(leaf).ok();
         let content = parsed.as_ref().map(Certificate::tbs_certificate);
         let issuer = content.map(|content| content.issuer());
@@ -46,6 +64,9 @@ impl Presented {
             let subject = other.and_then(|other| other.tbs_certificate().subject().to_der().ok());
             subject.is_some() && subject == issuer.and_then(|issuer| issuer.to_der().ok())
         };
+        // Anyone can send a certificate with the right name next to the real one.
+        let mut issuers = others.iter().filter(is_issuer);
+        let signer = issuers.find(|other| has_signed(other, leaf));
         // Names come from the server, so they are shortened and cleaned before being shown.
         let name = issuer.map(ToString::to_string).unwrap_or_default();
         let common = name
@@ -59,7 +80,7 @@ impl Presented {
                 .filter(|c| !c.is_control())
                 .take(120)
                 .collect(),
-            issuer: others.iter().find(is_issuer).map(|one| one.to_vec()),
+            issuer: signer.map(|one| one.to_vec()),
             valid_until: content
                 .map(|content| content.validity().not_after.to_date_time().to_string()),
         }
@@ -206,5 +227,56 @@ impl ServerCertVerifier for Checker {
         self.provider
             .signature_verification_algorithms
             .supported_schemes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, DnType, IsCa, KeyPair};
+
+    const HOST: &str = "gateway.test";
+
+    /// Each one has the same name, and a key of its own.
+    fn issuer() -> CertifiedIssuer<'static, KeyPair> {
+        let mut issuer = CertificateParams::new(Vec::new()).unwrap();
+        let name = &mut issuer.distinguished_name;
+        name.push(DnType::CommonName, "Company issuer");
+        issuer.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        CertifiedIssuer::self_signed(issuer, KeyPair::generate().unwrap()).unwrap()
+    }
+
+    fn signed_by(issuer: &CertifiedIssuer<'static, KeyPair>) -> Vec<u8> {
+        let key = KeyPair::generate().unwrap();
+        let own = CertificateParams::new(vec![HOST.to_owned()]).unwrap();
+        own.signed_by(&key, issuer).unwrap().der().to_vec()
+    }
+
+    /// What is remembered once the user accepts what was shown.
+    fn accepted(certificates: &[&[u8]]) -> CertificateTrust {
+        let shown = check(None, certificates, HOST).unwrap_err().unwrap();
+        CertificateTrust {
+            fingerprint: shown.fingerprint,
+            issuer: shown.issuer,
+        }
+    }
+
+    #[test]
+    fn a_renewal_by_the_same_issuer_needs_no_question() {
+        let issuer = issuer();
+        let trust = accepted(&[&signed_by(&issuer), issuer.der()]);
+        assert!(check(Some(trust), &[&signed_by(&issuer)], HOST).is_ok());
+    }
+
+    #[test]
+    fn an_issuer_that_only_has_the_right_name_is_not_remembered() {
+        let (real, other) = (issuer(), issuer());
+        let own = signed_by(&real);
+        let trust = accepted(&[&own, other.der()]);
+        assert!(check(Some(trust.clone()), &[&own], HOST).is_ok());
+        assert!(check(Some(trust), &[&signed_by(&other), other.der()], HOST).is_err());
+        // The one that did sign it is found behind the other.
+        let trust = accepted(&[&own, other.der(), real.der()]);
+        assert_eq!(trust.issuer.as_deref(), Some(&real.der()[..]));
     }
 }

@@ -581,6 +581,8 @@ pub(super) struct Asked<'a> {
     pub sign_in: &'a SignIn,
     /// The only group that aggressive mode offers, as it takes no more.
     pub group: u16,
+    /// The user has codes, and the gateway asks for them by themselves.
+    pub takes_codes: bool,
 }
 
 /// How signing in went.
@@ -591,6 +593,7 @@ pub(super) enum Outcome {
 }
 
 struct Session<'a> {
+    observer: &'a dyn VpnObserver,
     udp: &'a mut Udp,
     one: Phase1,
     /// Sent again when nothing comes, as the gateway may never have got it.
@@ -619,7 +622,15 @@ pub(super) async fn connect(
         IkeMode::Aggressive => aggressive(udp, asked).await?,
         IkeMode::Main => main(udp, asked).await?,
     };
+    observer.note(format!(
+        "phase 1 is up: AES-{} {:?}, DH {}, DPD {}",
+        begun.one.key.len() * 8,
+        begun.one.digest,
+        begun.group,
+        begun.has_presence,
+    ));
     let mut session = Session {
+        observer,
         udp,
         one: begun.one,
         last: begun.last,
@@ -628,7 +639,7 @@ pub(super) async fn connect(
         group: begun.group,
     };
     observer.step(VpnStep::SignIn);
-    if !session.sign_in(observer, asked.sign_in).await? {
+    if !session.sign_in(asked).await? {
         return Ok(Outcome::Refused);
     }
     observer.step(VpnStep::GetAddress);
@@ -992,18 +1003,23 @@ impl Session<'_> {
                     self.udp.send(&here).await?;
                 } else if let Some(error) = problem(kind) {
                     tracing::info!(kind, "the gateway refused");
+                    self.observer.note(format!("the gateway sent error {kind}"));
                     return Err(error);
                 }
             }
             if payloads.all(DELETE).any(|body| body.get(4) == Some(&1)) {
+                self.observer.note("the gateway closed phase 1".into());
                 return Err(refused());
             }
         }
     }
 
     /// Answers XAuth's questions. Returns whether the gateway was content.
-    async fn sign_in(&mut self, observer: &dyn VpnObserver, user: &SignIn) -> AppResult<bool> {
-        let mut gave_password = false;
+    async fn sign_in(&mut self, asked: &Asked<'_>) -> AppResult<bool> {
+        let observer = self.observer;
+        let user = asked.sign_in;
+        let takes_codes = asked.takes_codes;
+        let (mut gave_password, mut gave_code) = (false, false);
         loop {
             // The gateway may have to ask another server before it knows.
             let next = self.next(TRANSACTION, None, &[], TRY * 7).await;
@@ -1023,9 +1039,15 @@ impl Session<'_> {
             let number = [*a, *b];
             let asked = attributes(rest);
             let value = |wanted| asked.iter().find(|(kind, _)| *kind == wanted);
+            observer.note(format!(
+                "XAuth {}: {}",
+                name_of_message(*kind),
+                names(&asked)
+            ));
             let (kind, answer, over) = match *kind {
                 SET => {
                     let status = value(XAUTH_STATUS).and_then(|(_, value)| number_of(value));
+                    observer.note(format!("XAuth result: {status:?}"));
                     let answer = status.map(|_| attribute(XAUTH_STATUS, &[]));
                     (
                         TAKEN,
@@ -1037,10 +1059,22 @@ impl Session<'_> {
                     let prompt = value(XAUTH_MESSAGE)
                         .map(|(_, text)| String::from_utf8_lossy(text).trim().to_owned())
                         .filter(|text| !text.is_empty());
-                    // FortiGate asks for the code with the same question as for the password.
                     let wants = |kind| value(kind).is_some();
-                    let code = if gave_password || !wants(XAUTH_PASSWORD) && wants(XAUTH_CODE) {
-                        Some(observer.code(false, prompt).await?)
+                    let only_code = !wants(XAUTH_PASSWORD) && wants(XAUTH_CODE);
+                    // FortiGate repeats its question without a word when it didn't accept the
+                    // password. Some gateways ask for the code like that, so one is tried.
+                    let is_repeat = gave_password && !only_code && prompt.is_none();
+                    if is_repeat && (gave_code || !takes_codes) {
+                        observer.note("the same question again: the sign-in was refused".into());
+                        let over = delete(1, &[&self.one.spis]);
+                        let over = self.one.inform(Payloads::default().with(DELETE, over));
+                        self.udp.send(&over).await?;
+                        return Ok(false);
+                    }
+                    let code = if gave_password || only_code {
+                        let code = observer.code(gave_code, prompt).await?;
+                        gave_code = true;
+                        Some(code)
                     } else {
                         None
                     };
@@ -1060,6 +1094,14 @@ impl Session<'_> {
                         }
                     }
                     gave_password = true;
+                    observer.note(format!(
+                        "answered with {}",
+                        if gave_code {
+                            "the code"
+                        } else {
+                            "the password field"
+                        }
+                    ));
                     (REPLY, answer, None)
                 }
                 _ => continue,
@@ -1087,6 +1129,13 @@ impl Session<'_> {
         let answer = self.next(TRANSACTION, Some(&talk), &[], TRY * 2).await?;
         let body = answer.payloads.get(CONFIG).and_then(|body| body.get(4..));
         let given = body.and_then(|body| read_given(&attributes(body)));
+        if let Some(given) = &given {
+            self.observer.note(format!(
+                "the gateway gave an address, {} name servers and {} networks",
+                given.dns.len(),
+                given.networks.len()
+            ));
+        }
         given.ok_or_else(|| failed("the gateway gave no address"))
     }
 
@@ -1115,6 +1164,10 @@ impl Session<'_> {
         for networks in choices {
             'groups: for group in &groups {
                 let mut esp = Esp::default();
+                self.observer.note(format!(
+                    "phase 2: {} networks, DH {group:?}",
+                    networks.len()
+                ));
                 for network in &networks {
                     match self.quick(&esp, given.address, *network, *group).await {
                         Ok(agreed) => esp.add(agreed).ok_or_else(no_proposal)?,
@@ -1157,6 +1210,29 @@ impl Session<'_> {
         self.send(last).await?;
         Ok(agreed)
     }
+}
+
+fn name_of_message(kind: u8) -> String {
+    match kind {
+        ASK => "question".into(),
+        SET => "status".into(),
+        kind => format!("message {kind}"),
+    }
+}
+
+/// What a message speaks of, without what it says.
+fn names(asked: &[(u16, &[u8])]) -> String {
+    let names = asked.iter().map(|(kind, value)| match *kind {
+        16520 => format!("type {}", number(value).unwrap_or_default()),
+        XAUTH_USER => "user name".into(),
+        XAUTH_PASSWORD => "password".into(),
+        XAUTH_CODE => "passcode".into(),
+        XAUTH_MESSAGE => "text".into(),
+        XAUTH_STATUS => "status".into(),
+        XAUTH_ANSWER => "answer".into(),
+        kind => format!("attribute {kind}"),
+    });
+    names.collect::<Vec<_>>().join(", ")
 }
 
 fn number_of(value: &[u8]) -> Option<u32> {

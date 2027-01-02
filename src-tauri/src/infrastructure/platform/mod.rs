@@ -6,6 +6,7 @@ pub mod imports;
 pub mod local_shell;
 pub mod notices;
 pub mod package;
+pub mod programs;
 pub mod title_bar;
 
 use std::{io, path::Path};

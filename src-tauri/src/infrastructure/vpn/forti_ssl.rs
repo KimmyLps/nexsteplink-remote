@@ -5,7 +5,7 @@ use super::{
     crypto::random,
     failed,
     gateway::{Gateway, Return, Secure, decode, encode, escape},
-    lock, no_answer,
+    joined, lock, no_answer,
 };
 use crate::{
     application::ports::{SignIn, VpnObserver},
@@ -48,6 +48,7 @@ pub(super) struct FortiSsl {
     gateway: Arc<Gateway>,
     realm: String,
     auth: VpnAuth,
+    joins_code: bool,
     /// What the gateway knows the signed-in user by.
     cookie: Mutex<Option<String>>,
 }
@@ -83,6 +84,7 @@ impl FortiSsl {
             )),
             realm: content.realm().unwrap_or_default().to_owned(),
             auth: content.auth,
+            joins_code: content.joins_code,
             cookie: Mutex::default(),
         }
     }
@@ -124,7 +126,11 @@ impl FortiSsl {
         const PATH: &str = "/remote/logincheck";
         let mut refused = false;
         loop {
-            let SignIn { username, password } = observer.sign_in(refused).await?;
+            let SignIn { username, password } = if self.joins_code {
+                joined(observer, refused, None).await?
+            } else {
+                observer.sign_in(refused).await?
+            };
             let form = encode(&[
                 ("username", &username),
                 ("credential", password.expose()),
@@ -135,6 +141,19 @@ impl FortiSsl {
                 .ask(http, observer, "POST", PATH, None, Some(&form))
                 .await?;
             let mut result = read_sign_in(&answer)?;
+            observer.note(format!(
+                "sign-in page answered {}: {}",
+                answer.status,
+                match &result {
+                    SignedIn::Cookie(_) => "accepted",
+                    SignedIn::Refused => "refused",
+                    SignedIn::Code { .. } => "asks for a code",
+                }
+            ));
+            if self.joins_code && matches!(result, SignedIn::Code { .. }) {
+                // The password went with a code that can't be used again.
+                result = SignedIn::Refused;
+            }
             let mut wrong = false;
             while let SignedIn::Code {
                 fields,

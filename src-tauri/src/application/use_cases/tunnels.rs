@@ -1,10 +1,13 @@
 //! Saved SSH tunnels: ports that lead through a server, kept open until the user stops them.
 
-use super::connections::{ConnectionService, ManagedConnection, OpenRequest, lock};
+use super::{
+    connections::{ConnectionService, ManagedConnection, OpenRequest, lock},
+    destinations::arrival,
+};
 use crate::{
     application::{
         lifecycle::Lifecycle,
-        ports::{TunnelRepository, TunnelStream},
+        ports::{LocalPrograms, TunnelRepository, TunnelStream},
     },
     domain::{
         ids::{AttemptId, ServerId, TunnelId},
@@ -56,6 +59,7 @@ struct Active {
 pub struct TunnelService {
     repository: Arc<dyn TunnelRepository>,
     connections: Arc<ConnectionService>,
+    programs: Arc<dyn LocalPrograms>,
     events: Arc<dyn EventBus>,
     lifecycle: Lifecycle,
     /// Tunnels that are running or have failed.
@@ -73,12 +77,14 @@ impl TunnelService {
     pub fn new(
         repository: Arc<dyn TunnelRepository>,
         connections: Arc<ConnectionService>,
+        programs: Arc<dyn LocalPrograms>,
         events: Arc<dyn EventBus>,
         lifecycle: Lifecycle,
     ) -> Arc<Self> {
         Arc::new(Self {
             repository,
             connections,
+            programs,
             events,
             lifecycle,
             active: Mutex::default(),
@@ -407,8 +413,8 @@ impl TunnelService {
         // Dropped on return, which ends every connection still open.
         let mut streams = JoinSet::new();
         let arrival = async |incoming: &mut Incoming| match entrance {
-            Entrance::Here(listener) => match listener.accept().await {
-                Ok((stream, _)) => {
+            Entrance::Here(listener) => match arrival(listener, &*self.programs).await {
+                Ok(stream) => {
                     let _ = stream.set_nodelay(true);
                     Some(Box::new(stream) as TunnelStream)
                 }

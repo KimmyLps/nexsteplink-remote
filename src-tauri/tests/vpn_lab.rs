@@ -24,6 +24,8 @@ const BEHIND: (&str, u16) = ("10.10.0.10", 7000);
 
 #[derive(Default)]
 struct User {
+    /// Kim when empty.
+    name: &'static str,
     passwords: Vec<&'static str>,
     codes: Vec<&'static str>,
     log: Mutex<Vec<String>>,
@@ -54,6 +56,11 @@ impl VpnObserver for User {
         self.say(format!("step {step:?}"));
     }
 
+    fn note(&self, line: String) {
+        println!("{line}");
+        self.say(format!("note {line}"));
+    }
+
     async fn certificate(&self, certificate: UnknownCertificate) -> AppResult<CertificateTrust> {
         self.say("certificate");
         Ok(certificate.trust)
@@ -64,7 +71,12 @@ impl VpnObserver for User {
         self.say(format!("password refused {refused}"));
         let password = self.passwords.get(times).ok_or_else(AppError::cancelled)?;
         Ok(SignIn {
-            username: "kim".into(),
+            username: if self.name.is_empty() {
+                "kim"
+            } else {
+                self.name
+            }
+            .into(),
             password: Secret::new((*password).into()),
         })
     }
@@ -119,6 +131,7 @@ fn from_file(kind: VpnKind, text: String) -> VpnRequest {
                 port,
                 auth,
                 username: None,
+                joins_code: false,
                 starts_with_app: false,
                 ike: None,
             },
@@ -292,6 +305,31 @@ async fn openvpn_from_a_router() {
     }
 }
 
+/// Nothing in the file tells this gateway from another user with a certificate of the same issuer.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn openvpn_asks_who_it_talks_to() {
+    let file = lab("ovpn-doubtful.ovpn");
+    let user = Arc::new(User {
+        passwords: vec!["good", "good"],
+        ..User::default()
+    });
+    let link = connect(from_file(VpnKind::Openvpn, file.clone()), &user).await;
+    let link = link.unwrap();
+    assert_eq!(user.heard("certificate"), 1);
+    assert_eq!(*user.log.lock().unwrap().last().unwrap(), "step GetAddress");
+    use_it(&*link, "ovpn").await;
+    // What was accepted holds for the next time.
+    link.resume(user.clone()).await.unwrap();
+    use_it(&*link, "ovpn").await;
+    link.close().await;
+    assert_eq!(user.heard("certificate"), 1);
+
+    let file = format!("{file}\nremote-cert-tls server\n");
+    let error = connect(from_file(VpnKind::Openvpn, file), &user).await;
+    assert_eq!(error.err().unwrap().code, ErrorCode::VpnCertificatePurpose);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn openvpn_with_old_settings() {
@@ -337,6 +375,7 @@ fn forti(kind: VpnKind, gateway: &str, port: u16, auth: VpnAuth) -> VpnRequest {
                 port,
                 auth,
                 username: Some("kim".into()),
+                joins_code: false,
                 starts_with_app: false,
                 ike: None,
             },
@@ -554,6 +593,79 @@ async fn ipsec_with_codes() {
         assert_eq!(user.heard("password refused true"), 2);
         assert_eq!(user.heard(&format!("prompt Some({prompt:?})")), 2);
         link.close().await;
+    }
+}
+
+/// Both behind each other in one field, as some organisations set it up.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn a_code_right_behind_the_password() {
+    let old = IkeSettings {
+        version: IkeVersion::V1,
+        mode: IkeMode::Main,
+        ..IkeSettings::default()
+    };
+    let new = IkeSettings::default();
+    let user = |passwords, codes| {
+        Arc::new(User {
+            name: "joined",
+            passwords,
+            codes,
+            ..User::default()
+        })
+    };
+    let right = "good & well";
+    for settings in [Some(old.clone()), Some(new), None] {
+        let mut request = match settings {
+            Some(settings) => with_codes(settings, VpnAuth::Code),
+            None => forti(VpnKind::FortiSsl, SSL, 10443, VpnAuth::Code),
+        };
+        request.vpn.content.joins_code = true;
+        let user = user(vec![right; 2], vec!["000000", "123456"]);
+        let link = connect(request, &user).await.unwrap();
+        // One question for each try, and the password is never called wrong.
+        assert_eq!(user.heard("code refused false"), 1);
+        assert_eq!(user.heard("code refused true"), 1);
+        assert_eq!(user.heard("password refused true"), 0);
+        link.close().await;
+    }
+
+    // The user types both into the one field for the password.
+    let both = user(vec!["good & well000000", "good & well123456"], vec![]);
+    let link = connect(with_codes(old.clone(), VpnAuth::Password), &both).await;
+    link.unwrap().close().await;
+    assert_eq!(
+        (both.heard("password refused true"), both.heard("code")),
+        (1, 0)
+    );
+
+    // Set to be asked for the code alone, the user hears that it doesn't work.
+    let apart = user(vec![right], vec!["123456"]);
+    let error = connect(with_codes(old, VpnAuth::Code), &apart).await.err();
+    assert_eq!(error.unwrap().code, ErrorCode::Cancelled);
+    // The code alone is tried once, and then it is the sign-in that is wrong.
+    assert_eq!(
+        (
+            apart.heard("code refused"),
+            apart.heard("password refused true")
+        ),
+        (1, 1)
+    );
+    // What people copy to ask for help holds nothing that is theirs.
+    for user in [both, apart] {
+        let log = user.log.lock().unwrap().join("\n");
+        let notes: Vec<_> = log
+            .lines()
+            .filter(|line| line.starts_with("note "))
+            .collect();
+        assert!(
+            notes
+                .iter()
+                .any(|line| line.contains("the sign-in was refused"))
+        );
+        for secret in [right, "123456", "joined", SHARED, SSL] {
+            assert!(notes.iter().all(|line| !line.contains(secret)), "{secret}");
+        }
     }
 }
 

@@ -357,7 +357,7 @@ mod tests {
                 Teams,
                 "https://default1.aa.environment.api.powerplatform.com:443/powerautomate/x?sig=b",
             ),
-            (Telegram, "110201543:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"),
+            (Telegram, "1:not-a-real-key-only-a-test"),
             (Line, "an-access-token-that-is-long-enough/+="),
         ];
         for (service, secret) in good {
@@ -373,7 +373,7 @@ mod tests {
             (Discord, "https://notdiscord.com/api/webhooks/1/abc"),
             (Discord, "https://discord.com/channels/1"),
             (Teams, "https://example.com/workflows"),
-            (Telegram, "AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"),
+            (Telegram, "not-a-real-key-only-a-test"),
             (Telegram, "1:../../x/aaaaaaaaaaaaaaaaaaaaaaa"),
             (Line, "short"),
             (Line, "with\nnew line in the middle of it"),

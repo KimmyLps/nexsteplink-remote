@@ -845,6 +845,7 @@ pub(super) async fn connect(
     let key = loop {
         if let Some(kind) = error_of(&question) {
             tracing::info!(kind, "the gateway ended the sign-in");
+            observer.note(format!("the gateway ended the sign-in with {kind}"));
             return Ok(Outcome::Refused);
         }
         let next = eap.take(
@@ -852,6 +853,7 @@ pub(super) async fn connect(
                 .get(EAP)
                 .ok_or_else(|| failed("no sign-in was asked for"))?,
         );
+        observer.note(format!("EAP: {}", next.name()));
         let message = match next {
             Next::Send(message) => message,
             Next::Code(prompt) => {
@@ -880,6 +882,7 @@ pub(super) async fn connect(
     let answer = exchange(udp, ike, &payloads).await?;
     if let Some(kind) = error_of(&answer) {
         tracing::info!(kind, "the gateway ended the attempt");
+        observer.note(format!("the gateway ended the attempt with {kind}"));
         return match kind {
             AUTH_FAILED => Ok(Outcome::Refused),
             NO_PROPOSAL => Err(no_proposal()),

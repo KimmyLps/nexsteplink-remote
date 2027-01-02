@@ -33,6 +33,19 @@ pub(super) enum Next {
     Strange,
 }
 
+impl Next {
+    /// What it is, without what it holds.
+    pub(super) fn name(&self) -> String {
+        match self {
+            Self::Send(message) => format!("answered method {}", message.get(4).unwrap_or(&0)),
+            Self::Code(_) => "asked for a code".into(),
+            Self::Refused => "refused".into(),
+            Self::Done(_) => "accepted".into(),
+            Self::Strange => "unknown message".into(),
+        }
+    }
+}
+
 pub(super) struct Eap<'a> {
     username: &'a str,
     password: &'a str,

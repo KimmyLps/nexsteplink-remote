@@ -115,6 +115,7 @@
     "allow-vpn-start",
     "allow-vpn-stop",
     "allow-vpn-answer",
+    "allow-vpn-notes",
     "allow-vpn-statuses",
     "allow-browser-list",
     "allow-browser-windows",
