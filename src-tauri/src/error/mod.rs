@@ -100,6 +100,28 @@ pub enum ErrorCode {
     /// An Office 365 connector link, which Microsoft has turned off.
     ChatLinkRetired,
     ChatFailed,
+    /// The VPN that this goes through was deleted. Nothing goes around it.
+    VpnGone,
+    /// The VPN is off and only the user can sign in to it.
+    VpnSignInNeeded,
+    VpnUnreachable,
+    /// The certificate isn't one this computer or the user has accepted, or isn't the gateway's.
+    VpnCertificate,
+    /// The gateway turned the account away after it signed in.
+    VpnRefused,
+    VpnNoSsl,
+    /// The gateway wants a new sign-in.
+    VpnExpired,
+    /// The file or the pre-shared key isn't on this computer.
+    VpnKeyMissing,
+    VpnSharedKey,
+    /// The gateway and the app have no way to protect the data in common.
+    VpnProposal,
+    /// Only a FortiClient that the organisation manages is let in.
+    VpnClientRequired,
+    /// The address isn't one that this VPN leads to.
+    VpnNoRoute,
+    VpnFailed,
     DbBusy,
     DbFailed,
     BackupInvalid,
@@ -120,6 +142,7 @@ impl ErrorCode {
                 | Self::DbBusy
                 | Self::RancherUnreachable
                 | Self::ChatUnreachable
+                | Self::VpnUnreachable
         )
     }
 
@@ -180,7 +203,7 @@ pub enum ErrorDetails {
     },
 }
 
-#[derive(Debug, Clone, thiserror::Error, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, TS)]
 #[error("{message}")]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

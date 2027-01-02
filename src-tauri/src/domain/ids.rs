@@ -62,4 +62,5 @@ id_types!(
     ChatId,
     LogSourceId,
     LogSetId,
+    VpnId,
 );
