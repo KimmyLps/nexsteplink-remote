@@ -8,7 +8,7 @@ import type { LogPage } from "../ipc/bindings/LogPage";
 import type { LogPlace } from "../ipc/bindings/LogPlace";
 import type { LogSource } from "../ipc/bindings/LogSource";
 import { asAppError } from "../ipc/client";
-import { logParts, placeKey, placeText, requestId, searchMarks } from "../lib/logs";
+import { logParts, originText, placeKey, placeText, requestId, searchMarks, splitOrigin } from "../lib/logs";
 import { errorText } from "../state/errors";
 import {
   answerSource,
@@ -369,6 +369,11 @@ function Lines({ page }: { page: LogPage }) {
   const isLive = until === null;
   const marks = useMemo(() => searchMarks(text), [text]);
   const sources = new Map(page.sources.map((source) => [source.id, source]));
+  // As wide as the longest name on screen, so that a line of a log takes one line here too.
+  const widest = page.lines.reduce((most, { sourceId, origin }) => {
+    const place = sources.get(sourceId)?.place;
+    return place ? Math.max(most, `${sourceName(place)} ${originText(place, origin)}`.length) : most;
+  }, 0);
   const last = page.lines.at(-1)?.id;
   useLayoutEffect(() => {
     const box = list.current;
@@ -387,6 +392,7 @@ function Lines({ page }: { page: LogPage }) {
       <div
         ref={list}
         className="lgl mono"
+        style={{ "--n": `${widest + 1}ch` } as React.CSSProperties}
         tabIndex={0}
         role="log"
         aria-live="off"
@@ -459,14 +465,16 @@ const Row = memo(
     const t = useText();
     const { id, at, level, origin, text } = line;
     const name = sourceName(place);
-    const detail = origin ?? (place.kind === "file" ? place.path.split("/").at(-1) : placeText(place));
+    const [start, end] = splitOrigin(originText(place, origin));
     return (
       <div className={`lgr ${LOOKS[level]} ${isOpen ? "on" : ""}`} data-line={id} style={{ "--s": color } as React.CSSProperties}>
-        <button className="lgt" aria-expanded={isOpen} title={new Date(at).toLocaleString("en-GB")} onClick={() => openLine(isOpen ? null : id)}>
+        <button className="lgt" aria-expanded={isOpen} title={`${new Date(at).toLocaleString("en-GB")}\n${name} ${start}${end}`} onClick={() => openLine(isOpen ? null : id)}>
           <i />
           <span className="mut">{clock(at)}</span>
-          <span className="lgn full">
-            <b>{name}</b> <span className="mut">{detail}</span>
+          <span className="lgn">
+            <b>{name}</b>
+            <span className="mut">{start}</span>
+            <span className="mut">{end}</span>
           </span>
         </button>
         <span className="lgm">
