@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nex Remote: one workspace for all your servers</title>
+    <meta name="description" content="A free, open source desktop app for managing servers. SSH terminals, files, tunnels, monitoring, Docker and releases in one window, on Windows, macOS and Linux." />
+    <meta name="theme-color" content="#06161b" />
+    <link rel="canonical" href="https://kimmylps.github.io/nexsteplink-remote/" />
+    <link rel="icon" type="image/png" sizes="32x32" href="../src-tauri/icons/32x32.png" />
+    <link rel="apple-touch-icon" href="../src-tauri/icons/128x128@2x.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Nex Remote" />
+    <meta property="og:description" content="One workspace. All your servers. Free and open source, for Windows, macOS and Linux." />
+    <meta property="og:url" content="https://kimmylps.github.io/nexsteplink-remote/" />
+    <meta property="og:image" content="https://kimmylps.github.io/nexsteplink-remote/social.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Nex Remote: one workspace, all your servers" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Nex Remote",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Windows 10, Windows 11, macOS 13, Linux",
+        "description": "Desktop app for managing servers: SSH terminals, files, tunnels, monitoring, Docker and releases in one window.",
+        "url": "https://kimmylps.github.io/nexsteplink-remote/",
+        "downloadUrl": "https://github.com/KimmyLps/nexsteplink-remote/releases/latest",
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+      }
+    </script>
+    <link rel="stylesheet" href="./style.css" />
+    <noscript>
+      <style>
+        .stage { height: auto; }
+        .view { position: relative; height: auto; padding: 140px 24px 80px; }
+        .intro { position: relative; inset: auto; translate: none; }
+        .win, .still, .tour, .all { display: none !important; }
+      </style>
+    </noscript>
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <a class="skip" href="#tour">Skip to content</a>
+
+    <header class="bar">
+      <a class="brand" href="#top">
+        <svg viewBox="58 58 140 140" aria-hidden="true"><path d="M60 196V60h36l56 86v50h-14L96 131v65z" /><rect class="cursor" x="159" y="60" width="37" height="136" rx="4" /></svg>
+        Nex Remote
+      </a>
+      <nav aria-label="Main">
+        <a href="#tour">Tour</a>
+        <a href="#vpn">VPN</a>
+        <a href="#release">Releases</a>
+        <a href="#security">Security</a>
+        <a href="https://github.com/KimmyLps/nexsteplink-remote">GitHub</a>
+        <a class="get" href="#download">Download</a>
+      </nav>
+    </header>
+
+    <main id="top">
+      <section class="stage" aria-labelledby="title">
+        <div class="view">
+          <canvas class="hall" aria-hidden="true"></canvas>
+          <div class="intro">
+            <h1 id="title">One workspace. All your servers.</h1>
+            <p>
+              Nex Remote is a free, open source desktop app. Terminals, files, tunnels, monitoring, Docker and
+              releases share one window and one list of servers.
+            </p>
+            <div class="acts">
+              <a class="btn main" id="get" href="#download">Download</a>
+              <a class="btn" href="https://github.com/KimmyLps/nexsteplink-remote">View source on GitHub</a>
+            </div>
+            <p class="small">Windows, macOS and Linux. <span id="version"></span></p>
+          </div>
+
+          <div class="win" id="demo" role="group" aria-label="Demo: one command sent to three servers">
+            <div class="wbar">
+              <svg viewBox="58 58 140 140" aria-hidden="true"><path d="M60 196V60h36l56 86v50h-14L96 131v65z" /><rect x="159" y="60" width="37" height="136" rx="4" /></svg>
+              <b>4 servers</b>
+              <span>Sample data</span>
+            </div>
+            <div class="panes">
+              <div class="pane prod" data-host="web-01">
+                <p class="name-tag"><i></i>web-01 <em>Production</em></p>
+                <pre></pre>
+              </div>
+              <div class="pane" data-host="api-staging" data-user="deploy" data-path="/srv/api">
+                <p class="name-tag"><i></i>api-staging <em>Staging</em></p>
+                <pre></pre>
+              </div>
+              <div class="pane" data-host="worker-staging" data-user="deploy" data-path="/srv/api">
+                <p class="name-tag"><i></i>worker-staging <em>Staging</em></p>
+                <pre></pre>
+              </div>
+              <div class="pane" data-host="build-runner" data-user="ci" data-path="~">
+                <p class="name-tag"><i></i>build-runner <em>Dev</em></p>
+                <pre></pre>
+              </div>
+            </div>
+            <div class="send">
+              <span>Send to 3 servers</span>
+              <button type="button" data-run="uptime -p">uptime -p</button>
+              <button type="button" data-run="df -h /">df -h /</button>
+              <button type="button" data-run="systemctl is-active docker">systemctl is-active docker</button>
+            </div>
+          </div>
+
+          <button class="still" type="button" aria-pressed="false">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path class="pa" d="M4 3h3v10H4zM9 3h3v10H9z" /><path class="pl" d="M5 3l8 5-8 5z" /></svg>
+            <span>Pause motion</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="tour" id="tour" aria-labelledby="tour-h">
+        <div class="head">
+          <h2 id="tour-h">The whole job happens in one window</h2>
+          <p>Add a server once. Its terminal, files, tunnels and charts all use the same connection details.</p>
+        </div>
+        <div class="walk">
+          <div class="steps" id="steps"></div>
+          <div class="frame">
+            <div class="shots" id="shots"></div>
+            <div class="under">
+              <span>Servers, names and numbers are made up.</span>
+              <button type="button" class="hue" aria-pressed="false">Show the app's real colours</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="vpn" id="vpn" aria-labelledby="vpn-h">
+        <div class="head">
+          <h2 id="vpn-h">Several VPNs at once, each for its own servers</h2>
+          <p>
+            WireGuard, OpenVPN and FortiGate run inside the app. Your browser, calls and everything else keep their
+            usual connection. If a VPN is off, its servers wait for it. They are never tried without it.
+          </p>
+        </div>
+        <div class="routes" id="routes">
+          <div class="row">
+            <button type="button" role="switch" aria-checked="true"><i></i><span>WireGuard<small>Head office</small></span></button>
+            <div class="wire"><b></b></div>
+            <p><strong>db-primary</strong><small>Connected</small></p>
+          </div>
+          <div class="row">
+            <button type="button" role="switch" aria-checked="true"><i></i><span>OpenVPN<small>Customer A</small></span></button>
+            <div class="wire"><b></b></div>
+            <p><strong>crm-web</strong><small>Connected</small></p>
+          </div>
+          <div class="row">
+            <button type="button" role="switch" aria-checked="false"><i></i><span>FortiGate<small>Customer B</small></span></button>
+            <div class="wire"><b></b></div>
+            <p><strong>erp-api</strong><small>Waiting for its VPN</small></p>
+          </div>
+          <div class="row rest">
+            <div class="name"><span>Everything else<small>Browser, mail, calls</small></span></div>
+            <div class="wire"><b></b></div>
+            <p><strong>Internet</strong><small>Your usual connection</small></p>
+          </div>
+        </div>
+        <p class="note">New in version 1.2. FortiGate works with SSL VPN and IPsec. It has been tested against simulated gateways, so <a href="https://github.com/KimmyLps/nexsteplink-remote/issues">tell us</a> how yours behaves.</p>
+      </section>
+
+      <section class="release" id="release" aria-labelledby="rel-h">
+        <div class="head">
+          <h2 id="rel-h">From git pull to running pods in one run</h2>
+          <p>
+            Nex Remote builds on your own build server, pushes the image and changes the version in Rancher. Then it
+            watches the new pods and shows their log if one fails.
+          </p>
+        </div>
+        <div class="run" id="run" data-state="idle">
+          <div class="pick">
+            <p><strong>storefront-web</strong><span>Running <output id="ver">1.4.1</output></span></p>
+            <div>
+              <button type="button" class="btn" data-go="UAT">Release 1.4.2 to UAT</button>
+              <button type="button" class="btn main" data-go="Production">Release 1.4.2 to Production</button>
+            </div>
+          </div>
+          <ol>
+            <li><b></b><strong>Pull the code</strong><span>git pull --ff-only</span></li>
+            <li><b></b><strong>Build the image</strong><span>docker build</span></li>
+            <li><b></b><strong>Push the image</strong><span>docker push</span></li>
+            <li><b></b><strong>Change the version</strong><span>Rancher, storefront-web</span></li>
+            <li><b></b><strong>Watch the new pods</strong><span class="pods"><i></i><i></i><i></i> 3 pods</span></li>
+          </ol>
+          <div class="say" aria-live="polite"><p>Try it with this sample app.</p></div>
+        </div>
+      </section>
+
+      <section class="safe" id="security" aria-labelledby="sec-h">
+        <h2 id="sec-h">Your servers are nobody else's business</h2>
+        <dl>
+          <div><dt>No account</dt><dd>Your server list lives in a database on your computer. There is nothing to sign up for.</dd></div>
+          <div><dt>Passwords stay in the system keychain</dt><dd>Windows, macOS or your Linux desktop keeps them. They are never written to the app's own files.</dd></div>
+          <div><dt>Identity comes first</dt><dd>Every server's host key is checked before anything is sent to it, including each jump server on the way.</dd></div>
+          <div><dt>Production asks first</dt><dd>Releases to Production and commands sent to several servers there wait for your yes.</dd></div>
+          <div><dt>Move in one encrypted file</dt><dd>Take servers, tunnels and settings to another computer without a cloud in between.</dd></div>
+          <div><dt>Built in the open</dt><dd>GitHub Actions builds every installer from the public source, and you can <a href="#verify">check that yours matches</a>.</dd></div>
+        </dl>
+      </section>
+
+      <section class="all" aria-labelledby="all-h">
+        <h2 id="all-h">Everything in the box</h2>
+        <div class="cols" id="all"></div>
+      </section>
+
+      <section class="down" id="download" aria-labelledby="down-h">
+        <h2 id="down-h">Download Nex Remote</h2>
+        <div class="files">
+          <article data-os="windows">
+            <h3>Windows</h3>
+            <p>Windows 10 and 11, 64-bit</p>
+            <a class="btn" href="https://github.com/KimmyLps/nexsteplink-remote/releases/latest/download/Nex-Remote-windows-x64-setup.exe">Installer (.exe)</a>
+            <details>
+              <summary>If Windows shows a warning</summary>
+              <p>The installer isn't signed with a paid certificate yet. Choose <b>More info</b>, then <b>Run anyway</b>.</p>
+              <p>A PC with Smart App Control turned on blocks it completely. Please leave that protection on, because Windows may not let you turn it back on without a reset.</p>
+            </details>
+          </article>
+          <article data-os="macos">
+            <h3>macOS</h3>
+            <p>macOS 13 or newer, Apple silicon and Intel</p>
+            <a class="btn" href="https://github.com/KimmyLps/nexsteplink-remote/releases/latest/download/Nex-Remote-macos-universal.dmg">Disk image (.dmg)</a>
+            <details>
+              <summary>Opening it the first time</summary>
+              <p>Drag the app to Applications and try to open it once. Then go to <b>System Settings</b>, <b>Privacy &amp; Security</b> and choose <b>Open Anyway</b>.</p>
+              <p>The Mac version passes automated tests but has had little use by hand. Reports are very welcome.</p>
+            </details>
+          </article>
+          <article data-os="linux">
+            <h3>Linux</h3>
+            <p>Ubuntu 24.04, Debian 13, Fedora 40 or newer, 64-bit Intel and AMD</p>
+            <div class="three">
+              <a class="btn" href="https://github.com/KimmyLps/nexsteplink-remote/releases/latest/download/Nex-Remote-linux-x64.deb">.deb</a>
+              <a class="btn" href="https://github.com/KimmyLps/nexsteplink-remote/releases/latest/download/Nex-Remote-linux-x64.rpm">.rpm</a>
+              <a class="btn" href="https://github.com/KimmyLps/nexsteplink-remote/releases/latest/download/Nex-Remote-linux-x64.AppImage">AppImage</a>
+            </div>
+            <details>
+              <summary>Running the AppImage</summary>
+              <p>Make the file executable first: <code>chmod +x Nex-Remote-linux-x64.AppImage</code></p>
+            </details>
+          </article>
+        </div>
+        <div class="verify" id="verify">
+          <p>Check that a file is the one GitHub built, with the <a href="https://cli.github.com">GitHub CLI</a>:</p>
+          <div class="cmd"><code>gh attestation verify Nex-Remote-linux-x64.deb --repo KimmyLps/nexsteplink-remote</code><button type="button" data-copy>Copy</button></div>
+        </div>
+      </section>
+
+      <section class="open" aria-labelledby="open-h">
+        <div>
+          <h2 id="open-h">Read it, change&nbsp;it, make it&nbsp;yours</h2>
+          <p>
+            Nex Remote is licensed under Apache 2.0. The core is Rust on Tauri 2, the interface is React and
+            TypeScript, and your data sits in SQLite. Bug reports, ideas and pull requests are welcome.
+          </p>
+          <ul>
+            <li><a href="https://github.com/KimmyLps/nexsteplink-remote/blob/main/CONTRIBUTING.md">Contributing guide</a></li>
+            <li><a href="https://github.com/KimmyLps/nexsteplink-remote/tree/main/docs/specs">Architecture and specifications</a></li>
+            <li><a href="https://github.com/KimmyLps/nexsteplink-remote/discussions">Discussions</a></li>
+          </ul>
+        </div>
+        <div class="cmd tall"><code>git clone https://github.com/KimmyLps/nexsteplink-remote
+cd nexsteplink-remote
+npm install
+npm run tauri dev</code><button type="button" data-copy>Copy</button></div>
+      </section>
+    </main>
+
+    <footer>
+      <p>Nex Remote by NexStepLink</p>
+      <nav aria-label="Footer">
+        <a href="https://github.com/KimmyLps/nexsteplink-remote/releases">All releases</a>
+        <a href="https://github.com/KimmyLps/nexsteplink-remote/blob/main/SECURITY.md">Report a security problem</a>
+        <a href="https://github.com/KimmyLps/nexsteplink-remote/blob/main/LICENSE">License</a>
+      </nav>
+    </footer>
+  </body>
+</html>

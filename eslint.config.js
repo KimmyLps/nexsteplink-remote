@@ -3,7 +3,7 @@ import { defineConfig } from "eslint/config";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(
-  { ignores: ["src/ipc/bindings"] },
+  { ignores: ["src/ipc/bindings", "website/dist"] },
   tseslint.configs.recommendedTypeChecked,
   hooks.configs.flat.recommended,
   { languageOptions: { parserOptions: { projectService: true } } },
