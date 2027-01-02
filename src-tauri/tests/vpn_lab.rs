@@ -77,6 +77,7 @@ impl VpnObserver for User {
         Ok(Secret::new((*code).into()))
     }
 
+    #[allow(clippy::zombie_processes)]
     fn browser(&self, url: &str) -> AppResult<()> {
         self.say("browser");
         let url = url.to_owned();
@@ -429,5 +430,99 @@ async fn ipsec_main_mode() {
     let user = kim();
     let link = connect(ipsec(settings, SHARED), &user).await.unwrap();
     use_it(&*link, "ipsec").await;
+    keep_talking(&*link, 8).await;
+    link.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn ipsec_with_a_shared_key() {
+    let settings = IkeSettings {
+        peer_id: Some("staff".into()),
+        ..IkeSettings::default()
+    };
+    let error = connect(ipsec(settings.clone(), "other"), &kim())
+        .await
+        .err();
+    assert_eq!(error.unwrap().code, ErrorCode::VpnSharedKey);
+
+    let user = Arc::new(User {
+        passwords: vec!["wrong", "good & well"],
+        ..User::default()
+    });
+    let link = connect(ipsec(settings, SHARED), &user).await.unwrap();
+    println!("{:?}", link.summary());
+    assert_eq!(user.heard("password refused true"), 1);
+    use_it(&*link, "ipsec").await;
+    // Long enough for new keys for packets three times, and for IKE itself once or twice.
+    keep_talking(&*link, 32).await;
+    link.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn ipsec_with_a_certificate() {
+    let settings = IkeSettings {
+        proof: IkeProof::Certificate,
+        group: Some(31),
+        ..IkeSettings::default()
+    };
+    let user = kim();
+    let mut request = ipsec(settings, "");
+    request.key = None;
+    let link = connect(request, &user).await.unwrap();
+    assert_eq!(user.heard("certificate"), 1);
+    use_it(&*link, "ipsec").await;
+    keep_talking(&*link, 8).await;
+    link.close().await;
+}
+
+/// The stand-in for what only FortiGate does. No packets go through it.
+fn with_codes(ike: IkeSettings, auth: VpnAuth) -> VpnRequest {
+    let mut request = forti(VpnKind::FortiIpsec, SSL, 500, auth);
+    request.vpn.content.ike = Some(ike);
+    request.key = Some(Secret::new(SHARED.into()));
+    request
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn ipsec_with_codes() {
+    let old = IkeSettings {
+        version: IkeVersion::V1,
+        mode: IkeMode::Main,
+        ..IkeSettings::default()
+    };
+    for (settings, prompt) in [
+        (old, "Please enter token code:"),
+        (IkeSettings::default(), "Enter token code"),
+    ] {
+        let user = Arc::new(User {
+            passwords: vec!["wrong", "good & well", "good & well"],
+            codes: vec!["000000", "123456"],
+            ..User::default()
+        });
+        let request = with_codes(settings, VpnAuth::Code);
+        let link = connect(request, &user).await.unwrap();
+        assert_eq!(link.summary().address.as_deref(), Some("10.97.0.9"));
+        assert_eq!(user.heard("password refused true"), 2);
+        assert_eq!(user.heard(&format!("prompt Some({prompt:?})")), 2);
+        link.close().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn ipsec_with_sso() {
+    let settings = IkeSettings {
+        sso_port: Some(10443),
+        ..IkeSettings::default()
+    };
+    let user = Arc::new(User::default());
+    let link = connect(with_codes(settings, VpnAuth::Sso), &user)
+        .await
+        .unwrap();
+    assert_eq!((user.heard("browser"), user.heard("password")), (1, 0));
+    assert_eq!(link.summary().networks, ["10.10.0.0/24"]);
     link.close().await;
 }

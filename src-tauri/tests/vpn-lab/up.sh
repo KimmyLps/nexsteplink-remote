@@ -9,6 +9,7 @@ LAB=${LAB:-/tmp/vpn-lab}
 "$HERE/down.sh"
 mkdir -p "$LAB"
 cd "$LAB"
+rm -f sso-tokens
 
 openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -subj /CN=labca -days 30 2>/dev/null
 cert() { # name, extensions
@@ -117,6 +118,7 @@ charon {
     kernel-libipsec { load = 100 }
     vici { socket = unix://$LAB/vici } }
   filelog { all { path = $LAB/swan.log
+    flush_line = yes
     default = 1
     ike = 2
     cfg = 2 } }
@@ -150,13 +152,15 @@ connections {
     proposals=aes256-sha256-modp1536,aes256gcm16-prfsha384-ecp384
     pools=split
     rekey_time=14s
+    over_time=10s
     local { auth=psk }
     remote { auth=eap-mschapv2
       id=staff
       eap_id=%any }
     children { n { local_ts=10.10.0.0/24
       esp_proposals=aes256-sha256-modp1536
-      rekey_time=6s } } }
+      rekey_time=6s
+      life_time=12s } } }
   certificate { version=2
     proposals=aes256gcm16-prfsha384-x25519
     pools=plain
@@ -187,7 +191,8 @@ STRONGSWAN_CONF="$LAB/strongswan.conf" ip netns exec ipsec /usr/lib/ipsec/charon
 sleep 2
 STRONGSWAN_CONF="$LAB/strongswan.conf" SWANCTL_DIR="$LAB/swan" ip netns exec ipsec \
   swanctl --load-all --uri "unix://$LAB/vici" >swanctl.log 2>&1
-# FortiGate SSL VPN, 203.0.113.14
+# FortiGate SSL VPN and IPsec with codes and SSO, 203.0.113.14
 ip netns exec ssl python3 "$HERE/forti_ssl.py" 203.0.113.14 10443 gate.pem gate.key >ssl.log 2>&1 &
+ip netns exec ssl python3 "$HERE/forti_ike.py" 203.0.113.14 >ike.log 2>&1 &
 sleep 1
 echo "the lab is up"

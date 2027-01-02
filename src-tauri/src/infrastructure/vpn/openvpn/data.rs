@@ -40,6 +40,8 @@ impl Cipher {
 /// What both directions need, in the order in which OpenVPN makes them.
 pub(super) type KeyMaterial = Zeroizing<[u8; 256]>;
 
+// There are only a few of these, and every packet needs one.
+#[allow(clippy::large_enum_variant)]
 enum Lock {
     Aead {
         key: aead::LessSafeKey,
@@ -199,11 +201,10 @@ pub(super) fn mark(compression: Option<Compression>, mut packet: Vec<u8>) -> Vec
                 packet.push(moved);
             }
         }
-        Some(Compression::V2) => {
-            if packet.first() == Some(&V2_MARK) {
-                packet.splice(0..0, [V2_MARK, 0]);
-            }
+        Some(Compression::V2) if packet.first() == Some(&V2_MARK) => {
+            packet.splice(0..0, [V2_MARK, 0]);
         }
+        Some(Compression::V2) => {}
     }
     packet
 }

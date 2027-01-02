@@ -186,9 +186,7 @@ impl Inner {
     /// Does whatever is due, and says how long there is nothing more to do.
     fn run(&mut self) -> Option<Duration> {
         // Without a gateway time stands still, so nothing counts as lost on the way.
-        if self.device.outgoing.is_none() {
-            return None;
-        }
+        self.device.outgoing.as_ref()?;
         let now = self.now();
         self.interface
             .poll(now, &mut self.device, &mut self.sockets);
@@ -451,9 +449,7 @@ impl Stack {
                     // The slot is free again either way.
                     query.handle = None;
                     Poll::Ready(result.ok().and_then(|found| {
-                        found.iter().find_map(|address| match address {
-                            IpAddress::Ipv4(address) => Some(*address),
-                        })
+                        found.iter().map(|IpAddress::Ipv4(address)| *address).next()
                     }))
                 }
             }

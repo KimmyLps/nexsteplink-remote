@@ -147,6 +147,14 @@ def serve(stream):
         elif url.path == "/remote/saml/auth_id" and query.get("id") in sign_ins:
             sign_ins.discard(query["id"])
             welcome()
+        elif url.path == "/saml_login":
+            # The same for IPsec, where a number of the client's own stands for the attempt.
+            reply("200 OK", f'<script>window.location="/saml?uid={form["UID"]}";</script>')
+        elif url.path == "/saml":
+            token = secrets.token_hex(16)
+            with open("sso-tokens", "a") as tokens:
+                print(query["uid"], token, file=tokens)
+            reply("302 Found", "", f"Location: http://127.0.0.1:8020/?tokenid={token}&username=kim")
         elif url.path == "/remote/fortisslvpn_xml" and known:
             reply("200 OK", SETTINGS)
         elif url.path == "/remote/sslvpn-tunnel" and known:

@@ -62,6 +62,8 @@ pub(super) fn shortened(digest: Digest) -> usize {
     }
 }
 
+// There are only a few of these, and every packet needs one.
+#[allow(clippy::large_enum_variant)]
 enum Keys {
     Gcm {
         key: LessSafeKey,

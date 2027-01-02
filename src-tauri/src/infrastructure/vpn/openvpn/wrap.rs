@@ -19,6 +19,8 @@ const CAN_RESEND: u32 = 0x0f00_0000;
 
 type Key = Zeroizing<[u8; 256]>;
 
+// There are only a few of these.
+#[allow(clippy::large_enum_variant)]
 pub(super) enum Wrap {
     None,
     Auth {

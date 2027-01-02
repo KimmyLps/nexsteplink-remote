@@ -180,7 +180,8 @@ impl Talk {
         let (acks, mut rest) = rest
             .split_at_checked(usize::from(*count) * 4)
             .ok_or_else(cut)?;
-        for number in acks.chunks_exact(4).filter_map(number) {
+        for number in acks.as_chunks::<4>().0 {
+            let number = u32::from_be_bytes(*number);
             self.out.retain(|piece| piece.number != number);
         }
         if *count != 0 {
