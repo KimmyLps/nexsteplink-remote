@@ -1,6 +1,9 @@
 //! Establishes, shares and closes SSH transports.
 
-use super::credentials::CredentialService;
+use super::{
+    credentials::CredentialService,
+    vpns::{Asking, VpnService},
+};
 use crate::{
     application::{config::CoreConfig, lifecycle::Lifecycle, ports::*},
     domain::{
@@ -50,6 +53,7 @@ struct PendingKey {
     server_id: ServerId,
     hostname: String,
     port: u16,
+    vpn_id: Option<VpnId>,
     key: PresentedKey,
 }
 
@@ -86,6 +90,8 @@ pub struct ManagedConnection {
     pub id: ConnectionId,
     pub server: ServerProfile,
     pub transport: Arc<dyn SshTransport>,
+    /// The VPN that the way here starts with.
+    pub vpn_id: Option<VpnId>,
     host_key: PresentedKey,
     /// Kept open for as long as this connection, which runs inside it.
     via: Option<Arc<ManagedConnection>>,
@@ -123,6 +129,7 @@ pub struct ConnectionService {
     trust: Arc<dyn HostTrustRepository>,
     history: Arc<dyn HistoryRepository>,
     credentials: Arc<CredentialService>,
+    vpns: Arc<VpnService>,
     events: Arc<dyn EventBus>,
     lifecycle: Lifecycle,
     prompt_timeout: Duration,
@@ -141,6 +148,7 @@ impl ConnectionService {
         trust: Arc<dyn HostTrustRepository>,
         history: Arc<dyn HistoryRepository>,
         credentials: Arc<CredentialService>,
+        vpns: Arc<VpnService>,
         events: Arc<dyn EventBus>,
         lifecycle: Lifecycle,
         config: &CoreConfig,
@@ -151,6 +159,7 @@ impl ConnectionService {
             trust,
             history,
             credentials,
+            vpns,
             events,
             lifecycle,
             prompt_timeout: config.prompt_timeout,
@@ -304,7 +313,7 @@ impl ConnectionService {
         while let Some(connection) = next {
             let server = &connection.server;
             let records = self.trust.find(&server.hostname, server.port).await?;
-            let decision = evaluate(&records, &connection.host_key);
+            let decision = evaluate(&records, connection.vpn_id, &connection.host_key);
             if !matches!(decision, TrustDecision::Trusted { .. }) {
                 return Ok(false);
             }
@@ -324,6 +333,18 @@ impl ConnectionService {
         let typed = request.secret.filter(|_| is_for_this);
         let auth = self.auth_material(&server, typed.clone()).await?;
         let known = self.trust.find(&server.hostname, server.port).await?;
+        let vpn_id = match &via {
+            Some(via) => via.vpn_id,
+            None => server.vpn_id,
+        };
+        // May ask the user, so it comes before anything that has to be done in time.
+        let vpn = match (&via, server.vpn_id) {
+            (None, Some(vpn)) => {
+                let asking = if quiet { Asking::Nobody } else { Asking::User };
+                Some(self.vpns.ensure(vpn, asking).await?)
+            }
+            _ => None,
+        };
         let _permit = self
             .handshakes
             .acquire()
@@ -340,6 +361,7 @@ impl ConnectionService {
             service: self.clone(),
             reporter: reporter.clone(),
             server: server.clone(),
+            vpn_id,
             verified: Mutex::default(),
             quiet,
         });
@@ -362,10 +384,13 @@ impl ConnectionService {
                     keepalive: Duration::from_secs(server.keepalive_interval.into()),
                     known_algorithms: known
                         .into_iter()
-                        .filter(|record| record.status == TrustStatus::Trusted)
+                        .filter(|record| {
+                            record.status == TrustStatus::Trusted && record.vpn_id == vpn_id
+                        })
                         .map(|record| record.key.algorithm)
                         .collect(),
                     via: via.as_ref().map(|via| via.transport.clone()),
+                    vpn,
                 },
                 observer.clone(),
             )
@@ -402,6 +427,7 @@ impl ConnectionService {
         let connection = Arc::new(ManagedConnection {
             id: ConnectionId::new(),
             transport,
+            vpn_id,
             host_key,
             via,
             history_id: history.id,
@@ -489,6 +515,7 @@ impl ConnectionService {
             server_id: Some(pending.server_id),
             hostname: pending.hostname,
             port: pending.port,
+            vpn_id: pending.vpn_id,
             key: pending.key,
             status: TrustStatus::Trusted,
             first_seen_at: now,
@@ -557,6 +584,7 @@ struct AttemptObserver {
     service: Arc<ConnectionService>,
     reporter: Arc<StateReporter>,
     server: ServerProfile,
+    vpn_id: Option<VpnId>,
     verified: Mutex<Option<PresentedKey>>,
     quiet: bool,
 }
@@ -579,7 +607,7 @@ impl ConnectObserver for AttemptObserver {
     async fn verify_host_key(&self, key: PresentedKey) -> AppResult<()> {
         let (hostname, port) = (&self.server.hostname, self.server.port);
         let records = self.service.trust.find(hostname, port).await?;
-        let (code, message, trusted_fingerprints) = match evaluate(&records, &key) {
+        let (code, message, trusted_fingerprints) = match evaluate(&records, self.vpn_id, &key) {
             TrustDecision::Trusted { record_id } => {
                 self.service
                     .trust
@@ -626,6 +654,7 @@ impl ConnectObserver for AttemptObserver {
                 server_id: self.server.id,
                 hostname: hostname.clone(),
                 port,
+                vpn_id: self.vpn_id,
                 key,
             };
             keys.push((id, pending));

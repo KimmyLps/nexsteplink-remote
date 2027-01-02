@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+mod vpn;
+
 use async_trait::async_trait;
 use nex_remote_lib::{
     app::{Adapters, AppState},
@@ -30,6 +32,7 @@ use std::{
     time::Duration,
 };
 use tempfile::TempDir;
+pub use vpn::*;
 
 pub const SIZE: TerminalSize = TerminalSize {
     columns: 80,
@@ -105,6 +108,7 @@ pub struct TestApp {
     pub state: Arc<AppState>,
     pub vault: Arc<FakeVault>,
     pub notices: Arc<FakeNotices>,
+    pub vpns: Arc<FakeVpns>,
     pub events: Subscription,
     pub dir: Arc<TempDir>,
 }
@@ -122,6 +126,7 @@ impl TestApp {
     pub async fn start_with_chats(dir: Arc<TempDir>, config: CoreConfig, chats: String) -> Self {
         let vault = Arc::new(FakeVault::default());
         let notices = Arc::new(FakeNotices::default());
+        let vpns = Arc::new(FakeVpns::default());
         let adapters = Adapters {
             vault: vault.clone(),
             connector: Arc::new(RusshConnector),
@@ -135,6 +140,8 @@ impl TestApp {
             rancher: Arc::new(HttpsRancher::default()),
             chats: Arc::new(HttpsChats::with_stand_in(&chats)),
             desktop: notices.clone(),
+            vpn: vpns.clone(),
+            browser: vpns.clone(),
         };
         let state = Arc::new(
             AppState::start(&dir.path().join("data"), adapters, config)
@@ -146,6 +153,7 @@ impl TestApp {
             state,
             vault,
             notices,
+            vpns,
             dir,
         }
     }
@@ -216,6 +224,7 @@ pub fn server_input(port: u16, auth_method: AuthMethod, key: Option<&Path>) -> S
         auth_method,
         identity_path: key.map(|path| path.to_str().unwrap().into()),
         jump_server_id: None,
+        vpn_id: None,
         connect_timeout: 10,
         keepalive_interval: 0,
         terminal_type: "xterm-256color".into(),

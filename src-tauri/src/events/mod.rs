@@ -15,6 +15,7 @@ use crate::domain::{
     sync::SyncRun,
     transfer::TransferJob,
     tunnel::TunnelStatus,
+    vpn::VpnStatus,
 };
 use serde::Serialize;
 use ts_rs::TS;
@@ -35,6 +36,8 @@ pub enum EventBody {
     TransferUpdated(TransferJob),
     #[serde(rename = "tunnel.updated")]
     TunnelUpdated(TunnelStatus),
+    #[serde(rename = "vpn.updated")]
+    VpnUpdated(VpnStatus),
     #[serde(rename = "sync.updated")]
     SyncUpdated(SyncRun),
     #[serde(rename = "rollout.updated")]

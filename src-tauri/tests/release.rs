@@ -61,6 +61,7 @@ fn trust(address: &str, trust: Option<String>) -> RancherConnect {
         address: address.to_owned(),
         token: Secret::new(TOKEN.to_owned()),
         trust,
+        vpn_id: None,
     }
 }
 

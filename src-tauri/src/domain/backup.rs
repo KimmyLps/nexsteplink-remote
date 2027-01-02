@@ -20,6 +20,7 @@ use super::{
     sync::SyncPair,
     text_enum,
     tunnel::Tunnel,
+    vpn::Vpn,
 };
 use crate::error::{AppError, AppResult, ErrorCode};
 use serde::{Deserialize, Serialize, Serializer};
@@ -27,7 +28,9 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use ts_rs::TS;
 
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
+/// What versions before VPNs can read. They would reach servers behind one directly.
+const VERSION_WITHOUT_VPNS: u32 = 1;
 const MIN_PASSPHRASE: usize = 12;
 
 text_enum!(
@@ -36,6 +39,7 @@ text_enum!(
         Servers => "servers",
         Releases => "releases",
         Ranchers => "ranchers",
+        Vpns => "vpns",
         Snippets => "snippets",
         Tunnels => "tunnels",
         Watch => "watch",
@@ -45,10 +49,11 @@ text_enum!(
 );
 
 impl BackupSection {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Servers,
         Self::Releases,
         Self::Ranchers,
+        Self::Vpns,
         Self::Snippets,
         Self::Tunnels,
         Self::Watch,
@@ -92,6 +97,7 @@ impl Look {
 pub struct Belongings {
     pub groups: Vec<ServerGroup>,
     pub tags: Vec<ServerTag>,
+    pub vpns: Vec<Vpn>,
     pub servers: Vec<ServerProfile>,
     pub on_connect: Vec<OnConnect>,
     pub apps: Vec<ReleaseApp>,
@@ -118,6 +124,7 @@ impl Belongings {
             BackupSection::Servers => self.servers.len(),
             BackupSection::Releases => self.apps.len(),
             BackupSection::Ranchers => self.ranchers.len(),
+            BackupSection::Vpns => self.vpns.len(),
             BackupSection::Snippets => self.snippets.len(),
             BackupSection::Tunnels => self.tunnels.len() + self.sync_pairs.len(),
             BackupSection::Watch => self.log_sets.len() + self.chats.len(),
@@ -147,6 +154,7 @@ impl Belongings {
                     self.ranchers.clear();
                     self.marks.clear();
                 }
+                BackupSection::Vpns => self.vpns.clear(),
                 BackupSection::Snippets => self.snippets.clear(),
                 BackupSection::Tunnels => {
                     self.tunnels.clear();
@@ -195,7 +203,20 @@ impl Belongings {
         let ranchers = self.ranchers.iter().filter_map(|one| one.token_ref.clone());
         let chats = self.chats.iter().map(|one| one.secret_ref.clone());
         let logins = self.logins.iter().map(|one| one.secret_ref.clone());
-        servers.chain(ranchers).chain(chats).chain(logins).collect()
+        let vpns = self
+            .vpns
+            .iter()
+            .flat_map(|one| [one.key_ref.clone(), one.password_ref.clone()])
+            .flatten();
+        let all = servers.chain(ranchers).chain(chats).chain(logins);
+        all.chain(vpns).collect()
+    }
+
+    fn mentions_vpns(&self) -> bool {
+        !self.vpns.is_empty()
+            || self.servers.iter().any(|one| one.vpn_id.is_some())
+            || self.ranchers.iter().any(|one| one.vpn_id.is_some())
+            || self.hosts.iter().any(|one| one.vpn_id.is_some())
     }
 }
 
@@ -233,7 +254,11 @@ pub fn unusable() -> AppError {
 impl BackupFile {
     pub fn new(holds: Belongings, secrets: Vec<CarriedSecret>, made_at: i64) -> Self {
         Self {
-            version: VERSION,
+            version: if holds.mentions_vpns() {
+                VERSION
+            } else {
+                VERSION_WITHOUT_VPNS
+            },
             made_at,
             holds,
             secrets,
@@ -275,7 +300,12 @@ impl Belongings {
             (server.name, server.hostname) = (input.name, input.hostname);
             (server.username, server.terminal_type) = (input.username, input.terminal_type);
             (server.notes, server.tag_ids) = (input.notes, input.tag_ids);
+            server.vpn_id = input.vpn_id;
         }
+        self.vpns = each(self.vpns, |mut one| {
+            (one.content, _) = one.content.validated(None)?;
+            Ok(one)
+        })?;
         self.on_connect = each(self.on_connect, OnConnect::validated)?;
         self.snippets = each(self.snippets, |mut one| {
             one.content = one.content.validated()?;
@@ -341,6 +371,7 @@ fn server_input(server: &ServerProfile) -> ServerInput {
         auth_method: server.auth_method,
         identity_path: server.identity_path,
         jump_server_id: server.jump_server_id,
+        vpn_id: server.vpn_id,
         connect_timeout: server.connect_timeout,
         keepalive_interval: server.keepalive_interval,
         terminal_type: server.terminal_type,
@@ -392,6 +423,7 @@ pub enum BackupChoice {
 #[ts(export)]
 pub enum ClashKind {
     Server,
+    Vpn,
     App,
     Mark,
     Snippet,
@@ -408,6 +440,7 @@ text_enum!(
     ClashField {
         Address => "address",
         Jump => "jump",
+        Vpn => "vpn",
         SignIn => "signIn",
         Key => "key",
         Environment => "environment",
@@ -477,6 +510,10 @@ pub struct BackupTodo {
     pub folders: Vec<String>,
     /// Servers that run commands by themselves on connecting.
     pub commands: Vec<String>,
+    /// VPNs that need their file or key again.
+    pub vpns: Vec<String>,
+    /// Servers and Ranchers whose VPN is neither here nor in the file.
+    pub without_vpn: Vec<String>,
     /// Left out, because a server or Rancher they use is neither here nor in the file.
     pub skipped: Vec<String>,
     /// Hosts with another fingerprint here. The one on this computer stays.
@@ -499,6 +536,7 @@ pub struct BackupPreview {
 pub struct Added {
     pub groups: Vec<GroupId>,
     pub tags: Vec<TagId>,
+    pub vpns: Vec<VpnId>,
     pub servers: Vec<ServerId>,
     /// Commands on connect of servers that were here before.
     pub on_connect: Vec<ServerId>,
@@ -852,6 +890,12 @@ pub fn merge(
         |one, other, _| is_named(&one.name, &other.name),
     );
     pairs.add(
+        &holds.vpns,
+        &here.vpns,
+        |one| one.id,
+        |one, other, _| is_named(&one.content.name, &other.content.name),
+    );
+    pairs.add(
         &holds.servers,
         &here.servers,
         |one| one.id,
@@ -938,6 +982,41 @@ pub fn merge(
         counts: HashMap::new(),
     };
 
+    /* VPNs, before what goes through them */
+    let mut vpns = holds.vpns;
+    for vpn in &mut vpns {
+        // Nothing secret goes to another gateway than the one it was given for.
+        let mine = here.vpns.iter().find(|one| one.id == vpn.id);
+        if let Some(mine) = mine.filter(|mine| mine.content.connects_like(&vpn.content)) {
+            vpn.key_ref.clone_from(&mine.key_ref);
+            vpn.password_ref.clone_from(&mine.password_ref);
+            vpn.trust.clone_from(&mine.trust);
+        }
+    }
+    joining.join(
+        BackupSection::Vpns,
+        ClashKind::Vpn,
+        (vpns, &here.vpns),
+        |one| one.id,
+        |one| one.content.name.clone(),
+        |a, b| a.content == b.content,
+        |a, b| {
+            let mut changes = Changes(Vec::new());
+            let gateway = |one: &Vpn| format!("{}:{}", one.content.gateway, one.content.port);
+            changes.add(ClashField::Address, None, gateway(a), gateway(b));
+            changes.0
+        },
+        |all| &mut all.vpns,
+        |added| &mut added.vpns,
+    );
+    let vpn_names: HashMap<VpnId, String> = here
+        .vpns
+        .iter()
+        .chain(&joining.save.vpns)
+        .map(|one| (one.id, one.content.name.clone()))
+        .collect();
+    let vpn_name = |id: VpnId| vpn_names.get(&id).cloned().unwrap_or_else(|| "?".into());
+
     /* Servers, with what belongs to them */
     let groups = sort(
         in_order(holds.groups, &here.groups),
@@ -987,7 +1066,7 @@ pub fn merge(
         found.filter(|one| !one.commands.is_empty())
     };
     let is_same_server = |a: &ServerProfile, b: &ServerProfile| {
-        server_changes(a, b, server_name).is_empty()
+        server_changes(a, b, server_name, vpn_name).is_empty()
             && a.connect_timeout == b.connect_timeout
             && a.keepalive_interval == b.keepalive_interval
             && a.terminal_type == b.terminal_type
@@ -1002,7 +1081,7 @@ pub fn merge(
             commands_of(&here.on_connect, mine.id),
             commands_of(&holds.on_connect, mine.id),
         );
-        let mut changes = Changes(server_changes(&mine, &theirs, server_name));
+        let mut changes = Changes(server_changes(&mine, &theirs, server_name, vpn_name));
         let lines = |one: &Option<OnConnect>| {
             one.as_ref()
                 .map_or_else(String::new, |one| one.commands.join("\n"))
@@ -1024,7 +1103,7 @@ pub fn merge(
                     }));
                 }
                 // A password never goes to another place than the one it was given for.
-                let is_there = address(&mine) == address(&theirs);
+                let is_there = address(&mine) == address(&theirs) && mine.vpn_id == theirs.vpn_id;
                 let kept = (is_there && mine.auth_method == theirs.auth_method)
                     .then(|| mine.credential_ref.clone())
                     .flatten();
@@ -1354,7 +1433,8 @@ pub fn merge(
         let mut known = here
             .hosts
             .iter()
-            .filter(|one| one.hostname == host.hostname && one.port == host.port);
+            .filter(|one| one.hostname == host.hostname && one.port == host.port)
+            .filter(|one| one.vpn_id == host.vpn_id);
         let twin = known.clone().find(|one| one.key == host.key);
         if twin.is_some_and(|one| one.status == host.status) {
             count.1 += 1;
@@ -1412,6 +1492,20 @@ pub fn merge(
             todo.tokens.push(rancher.address.as_str().to_owned());
         }
     }
+    let needs_key = |one: &&Vpn| one.key_ref.is_none() && one.content.needs_key();
+    let names = joining.save.vpns.iter().filter(needs_key);
+    todo.vpns = names.map(|one| one.content.name.clone()).collect();
+    let is_lost = |id: Option<VpnId>| id.is_some_and(|id| !vpn_names.contains_key(&id));
+    for server in &joining.save.servers {
+        if is_lost(server.vpn_id) {
+            todo.without_vpn.push(server.name.clone());
+        }
+    }
+    for rancher in &joining.save.ranchers {
+        if is_lost(rancher.vpn_id) {
+            todo.without_vpn.push(rancher.address.as_str().to_owned());
+        }
+    }
     for chat in &joining.save.chats {
         if joining.added.chats.contains(&chat.id) && lacks(chat.id.to_string()) {
             todo.chats.push(chat.name.clone());
@@ -1457,6 +1551,7 @@ fn server_changes(
     here: &ServerProfile,
     file: &ServerProfile,
     server_name: impl Fn(ServerId) -> String,
+    vpn_name: impl Fn(VpnId) -> String,
 ) -> Vec<ClashChange> {
     let mut changes = Changes(Vec::new());
     let mut add = |field, text: &dyn Fn(&ServerProfile) -> String| {
@@ -1465,6 +1560,9 @@ fn server_changes(
     add(ClashField::Address, &address);
     add(ClashField::Jump, &|one| {
         one.jump_server_id.map(&server_name).unwrap_or_default()
+    });
+    add(ClashField::Vpn, &|one| {
+        one.vpn_id.map(&vpn_name).unwrap_or_default()
     });
     add(ClashField::SignIn, &|one| one.auth_method.as_str().into());
     add(ClashField::Key, &|one| {
@@ -1499,6 +1597,7 @@ mod tests {
             credential_ref: None,
             identity_path: None,
             jump_server_id: None,
+            vpn_id: None,
             connect_timeout: 15,
             keepalive_interval: 30,
             terminal_type: "xterm-256color".into(),
@@ -1596,6 +1695,7 @@ mod tests {
             server_id: None,
             hostname: "h".into(),
             port: 22,
+            vpn_id: None,
             key: crate::domain::host_trust::PresentedKey {
                 algorithm: "ssh-ed25519".into(),
                 fingerprint: format!("SHA256:{key}"),

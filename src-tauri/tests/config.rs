@@ -43,6 +43,7 @@ async fn start() -> (TestApp, FakeRancher, ReleaseAppId, [DeployTarget; 2]) {
         address: rancher.address.clone(),
         token: Secret::new(TOKEN.to_owned()),
         trust,
+        vpn_id: None,
     };
     let service = &app.state.rancher;
     let error = service.connect(request(None)).await.unwrap_err();

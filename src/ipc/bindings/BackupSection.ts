@@ -3,4 +3,4 @@
 /**
  * What the user ticks, in the order of the page.
  */
-export type BackupSection = "servers" | "releases" | "ranchers" | "snippets" | "tunnels" | "watch" | "hosts" | "look";
+export type BackupSection = "servers" | "releases" | "ranchers" | "vpns" | "snippets" | "tunnels" | "watch" | "hosts" | "look";

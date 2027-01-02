@@ -19,6 +19,7 @@ mod terminal;
 mod title_bar;
 mod tunnels;
 mod updates;
+mod vpns;
 
 use crate::{app::AppState, events::Subscription};
 use std::sync::Arc;
@@ -120,6 +121,17 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         tunnels::tunnel_start,
         tunnels::tunnel_stop,
         tunnels::tunnel_statuses,
+        vpns::vpn_list,
+        vpns::vpn_read,
+        vpns::vpn_pick,
+        vpns::vpn_save,
+        vpns::vpn_delete,
+        vpns::vpn_restore,
+        vpns::vpn_password_forget,
+        vpns::vpn_start,
+        vpns::vpn_stop,
+        vpns::vpn_answer,
+        vpns::vpn_statuses,
         sync::sync_list,
         sync::sync_save,
         sync::sync_delete,
@@ -171,6 +183,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         releases::round_go_back,
         rancher::rancher_list,
         rancher::rancher_connect,
+        rancher::rancher_go_through,
         rancher::rancher_delete,
         rancher::rancher_clusters,
         rancher::rancher_load,

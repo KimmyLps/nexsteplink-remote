@@ -1,10 +1,10 @@
 //! A shell in a container, over the WebSocket that Kubernetes offers for `exec`.
 
-use super::{Line, bearer, failed};
+use super::{Line, MAX_ANSWER_BYTES, TIMEOUT, bearer, failed, inside::lost};
 use crate::{
     application::ports::{
         ApiAnswer, PodShellAnswer, RancherAccess, Shell, ShellEvent, ShellReader, ShellWriter,
-        TerminalSize,
+        TerminalSize, TunnelStream, VpnLink,
     },
     error::{AppError, AppResult, ErrorCode},
 };
@@ -13,7 +13,7 @@ use futures_util::{
     SinkExt, StreamExt,
     stream::{SplitSink, SplitStream},
 };
-use reqwest::{StatusCode, Upgraded, header};
+use reqwest::{StatusCode, header};
 use serde::Deserialize;
 use std::{sync::Arc, time::Duration};
 use tokio::{
@@ -44,7 +44,7 @@ const MAX_UNANSWERED: u8 = 3;
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
 
-type Sink = Arc<Mutex<SplitSink<WebSocketStream<Upgraded>, Message>>>;
+type Sink = Arc<Mutex<SplitSink<WebSocketStream<TunnelStream>, Message>>>;
 
 /// Kubernetes' `Status`, as far as it says how a command ended.
 #[derive(Deserialize)]
@@ -95,6 +95,76 @@ pub(super) async fn open(
 ) -> AppResult<PodShellAnswer> {
     let key = generate_key();
     *line.refused() = None;
+    let stream = match &access.vpn {
+        Some((_, vpn)) => inside(line, access, vpn.as_ref(), path, &key).await?,
+        None => outside(line, access, path, &key).await?,
+    };
+    match stream {
+        Ok(stream) => start(stream, size).await,
+        Err(refused) => Ok(PodShellAnswer::Refused(refused)),
+    }
+}
+
+/// A connection that carries a WebSocket, or why there is none.
+type Upgrade = Result<TunnelStream, ApiAnswer>;
+
+fn check_upgrade(key: &str, accepted: Option<&[u8]>, protocol: Option<&[u8]>) -> AppResult<()> {
+    if accepted == Some(derive_accept_key(key.as_bytes()).as_bytes())
+        && protocol == Some(PROTOCOL.as_bytes())
+    {
+        return Ok(());
+    }
+    Err(AppError::new(
+        ErrorCode::RancherFailed,
+        "Something between this computer and Rancher doesn't let terminals through.",
+    ))
+}
+
+async fn inside(
+    line: &Line,
+    access: &RancherAccess,
+    vpn: &dyn VpnLink,
+    path: &str,
+    key: &str,
+) -> AppResult<Upgrade> {
+    let token = bearer(access)?;
+    let headers = [
+        ("Authorization", token.to_str().map_err(|_| failed())?),
+        ("Connection", "Upgrade"),
+        ("Upgrade", "websocket"),
+        ("Sec-WebSocket-Version", "13"),
+        ("Sec-WebSocket-Key", key),
+        ("Sec-WebSocket-Protocol", PROTOCOL),
+    ];
+    let mut connection = line.connect(access, vpn).await?;
+    let asking = async {
+        connection.send("GET", path, &headers, None).await?;
+        let mut answer = connection.head().await?;
+        if answer.status != 101 {
+            connection.body(&mut answer, MAX_ANSWER_BYTES).await?;
+        }
+        Ok(answer)
+    };
+    let answer = timeout(TIMEOUT, asking)
+        .await
+        .unwrap_or_else(|_| Err(std::io::ErrorKind::TimedOut.into()))
+        .map_err(|error| lost(&error))?;
+    if answer.status != 101 {
+        return Ok(Err(ApiAnswer {
+            status: answer.status,
+            body: answer.body,
+        }));
+    }
+    let says = |name| answer.header(name).map(str::as_bytes);
+    check_upgrade(
+        key,
+        says("sec-websocket-accept"),
+        says("sec-websocket-protocol"),
+    )?;
+    Ok(Ok(Box::new(connection.into_stream())))
+}
+
+async fn outside(line: &Line, access: &RancherAccess, path: &str, key: &str) -> AppResult<Upgrade> {
     let answer = line
         .client
         .get(format!("https://{}{path}", access.address.as_str()))
@@ -102,14 +172,13 @@ pub(super) async fn open(
         .header(header::CONNECTION, "Upgrade")
         .header(header::UPGRADE, "websocket")
         .header(header::SEC_WEBSOCKET_VERSION, "13")
-        .header(header::SEC_WEBSOCKET_KEY, &key)
+        .header(header::SEC_WEBSOCKET_KEY, key)
         .header(header::SEC_WEBSOCKET_PROTOCOL, PROTOCOL)
         .send()
         .await
         .map_err(|error| line.error(&access.address, &error))?;
     if answer.status() != StatusCode::SWITCHING_PROTOCOLS {
-        let answer = line.whole(&access.address, answer).await?;
-        return Ok(PodShellAnswer::Refused(answer));
+        return line.whole(&access.address, answer).await.map(Err);
     }
     let says = |name| {
         answer
@@ -117,18 +186,19 @@ pub(super) async fn open(
             .get(name)
             .map(header::HeaderValue::as_bytes)
     };
-    if says(header::SEC_WEBSOCKET_ACCEPT) != Some(derive_accept_key(key.as_bytes()).as_bytes())
-        || says(header::SEC_WEBSOCKET_PROTOCOL) != Some(PROTOCOL.as_bytes())
-    {
-        return Err(AppError::new(
-            ErrorCode::RancherFailed,
-            "Something between this computer and Rancher doesn't let terminals through.",
-        ));
-    }
+    check_upgrade(
+        key,
+        says(header::SEC_WEBSOCKET_ACCEPT),
+        says(header::SEC_WEBSOCKET_PROTOCOL),
+    )?;
     let stream = answer
         .upgrade()
         .await
         .map_err(|error| line.error(&access.address, &error))?;
+    Ok(Ok(Box::new(stream)))
+}
+
+async fn start(stream: TunnelStream, size: TerminalSize) -> AppResult<PodShellAnswer> {
     let config = WebSocketConfig::default().max_message_size(Some(MAX_MESSAGE_BYTES));
     let socket = WebSocketStream::from_raw_socket(stream, Role::Client, Some(config)).await;
     let (sink, stream) = socket.split();
@@ -179,7 +249,7 @@ enum Received {
 }
 
 struct PodReader {
-    stream: SplitStream<WebSocketStream<Upgraded>>,
+    stream: SplitStream<WebSocketStream<TunnelStream>>,
     sink: Sink,
     ping: Interval,
     unanswered: u8,

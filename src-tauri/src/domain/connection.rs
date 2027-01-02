@@ -1,5 +1,5 @@
 use super::{
-    ids::ServerId,
+    ids::{ServerId, VpnId},
     server::{AuthMethod, ServerProfile},
 };
 use crate::error::ErrorCode;
@@ -52,6 +52,7 @@ pub struct ConnectionKey {
     credential_ref: Option<String>,
     identity_path: Option<String>,
     jump_server_id: Option<ServerId>,
+    vpn_id: Option<VpnId>,
 }
 
 impl From<&ServerProfile> for ConnectionKey {
@@ -65,6 +66,7 @@ impl From<&ServerProfile> for ConnectionKey {
             credential_ref: server.credential_ref.clone(),
             identity_path: server.identity_path.clone(),
             jump_server_id: server.jump_server_id,
+            vpn_id: server.vpn_id,
         }
     }
 }

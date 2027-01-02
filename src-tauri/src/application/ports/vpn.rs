@@ -1,7 +1,6 @@
 use super::TunnelStream;
 use crate::{
     domain::{
-        ids::VpnId,
         rancher::CertificateTrust,
         secret::Secret,
         vpn::{Vpn, VpnStep, VpnSummary},
@@ -77,13 +76,7 @@ pub trait VpnLink: Send + Sync {
     async fn close(&self);
 }
 
-/// Opens streams through VPNs by id, turning them on first when needed.
-#[async_trait]
-pub trait VpnRoutes: Send + Sync {
-    async fn open(&self, vpn: VpnId, host: &str, port: u16) -> AppResult<TunnelStream>;
-}
-
-/// Opens a web page in the user's own browser.
+/// Opens a web page in the user's own browser. Only pages over HTTPS.
 pub trait WebBrowser: Send + Sync {
     fn open(&self, url: &str) -> AppResult<()>;
 }

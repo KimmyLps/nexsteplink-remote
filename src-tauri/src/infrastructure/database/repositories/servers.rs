@@ -2,7 +2,7 @@ use super::{get, parse, parse_optional, require_change};
 use crate::{
     application::ports::{GroupRepository, ImportBatch, ServerRepository, TagRepository},
     domain::{
-        ids::{GroupId, ServerId, TagId},
+        ids::{GroupId, ServerId, TagId, VpnId},
         now_ms,
         server::{
             AuthMethod, DeletedGroup, DeletedTag, Environment, ServerGroup, ServerPlace,
@@ -33,6 +33,7 @@ fn server(row: &SqliteRow, tag_ids: Vec<TagId>) -> AppResult<ServerProfile> {
         credential_ref: get(row, "credential_ref")?,
         identity_path: get(row, "identity_ref")?,
         jump_server_id: parse_optional(row, "jump_server_id", |id| ServerId::parse(id).ok())?,
+        vpn_id: parse_optional(row, "vpn_id", |id| VpnId::parse(id).ok())?,
         connect_timeout: get(row, "connect_timeout")?,
         keepalive_interval: get(row, "keepalive_interval")?,
         terminal_type: get(row, "terminal_type")?,
@@ -61,8 +62,8 @@ pub(super) async fn insert_server(
 ) -> AppResult<()> {
     sqlx::query(
         "INSERT INTO servers (id, group_id, name, environment, is_pinned, hostname, port, username, auth_method, credential_ref,
-            identity_ref, connect_timeout, keepalive_interval, terminal_type, notes, created_at, updated_at, jump_server_id, keeps_work)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            identity_ref, connect_timeout, keepalive_interval, terminal_type, notes, created_at, updated_at, jump_server_id, keeps_work, vpn_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(server.id.to_string())
     .bind(server.group_id.map(|id| id.to_string()))
@@ -83,6 +84,7 @@ pub(super) async fn insert_server(
     .bind(server.updated_at)
     .bind(server.jump_server_id.map(|id| id.to_string()))
     .bind(server.keeps_work)
+    .bind(server.vpn_id.map(|id| id.to_string()))
     .execute(&mut **tx)
     .await
     .map_err(db_error)?;
@@ -97,7 +99,7 @@ pub(super) async fn update_server(
     let result = sqlx::query(
         "UPDATE servers SET group_id = ?, name = ?, environment = ?, is_pinned = ?, hostname = ?, port = ?, username = ?, auth_method = ?,
             identity_ref = ?, connect_timeout = ?, keepalive_interval = ?, terminal_type = ?, notes = ?,
-            updated_at = ?, jump_server_id = ?, keeps_work = ?
+            updated_at = ?, jump_server_id = ?, keeps_work = ?, vpn_id = ?
          WHERE id = ?",
     )
     .bind(server.group_id.map(|id| id.to_string()))
@@ -116,6 +118,7 @@ pub(super) async fn update_server(
     .bind(server.updated_at)
     .bind(server.jump_server_id.map(|id| id.to_string()))
     .bind(server.keeps_work)
+    .bind(server.vpn_id.map(|id| id.to_string()))
     .bind(server.id.to_string())
     .execute(&mut **tx)
     .await

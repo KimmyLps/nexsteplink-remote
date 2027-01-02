@@ -1,5 +1,5 @@
 use super::{
-    ids::{GroupId, ServerId, TagId},
+    ids::{GroupId, ServerId, TagId, VpnId},
     required_text, text_enum,
 };
 use crate::error::{AppError, AppResult, ErrorCode};
@@ -44,6 +44,9 @@ pub struct ServerProfile {
     pub identity_path: Option<String>,
     /// The saved server this one is reached through.
     pub jump_server_id: Option<ServerId>,
+    /// The VPN inside the app that leads to it. Only for servers that are reached directly.
+    #[serde(default)]
+    pub vpn_id: Option<VpnId>,
     pub connect_timeout: u32,
     pub keepalive_interval: u32,
     pub terminal_type: String,
@@ -73,6 +76,8 @@ pub struct ServerView {
     pub identity_path: Option<String>,
     /// The saved server this one is reached through.
     pub jump_server_id: Option<ServerId>,
+    /// The VPN inside the app that leads to it. Only for servers that are reached directly.
+    pub vpn_id: Option<VpnId>,
     pub connect_timeout: u32,
     pub keepalive_interval: u32,
     pub terminal_type: String,
@@ -96,6 +101,7 @@ impl From<ServerProfile> for ServerView {
             auth_method: server.auth_method,
             identity_path: server.identity_path,
             jump_server_id: server.jump_server_id,
+            vpn_id: server.vpn_id,
             connect_timeout: server.connect_timeout,
             keepalive_interval: server.keepalive_interval,
             terminal_type: server.terminal_type,
@@ -122,6 +128,8 @@ pub struct ServerInput {
     pub identity_path: Option<String>,
     /// The saved server this one is reached through.
     pub jump_server_id: Option<ServerId>,
+    /// The VPN inside the app that leads to it. Only for servers that are reached directly.
+    pub vpn_id: Option<VpnId>,
     pub connect_timeout: u32,
     pub keepalive_interval: u32,
     pub terminal_type: String,
@@ -180,6 +188,9 @@ impl ServerInput {
             return Err(AppError::validation(
                 "Notes must be 4000 characters or fewer.",
             ));
+        }
+        if self.jump_server_id.is_some() {
+            self.vpn_id = None;
         }
         self.tag_ids.sort();
         self.tag_ids.dedup();

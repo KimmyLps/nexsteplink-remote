@@ -25,6 +25,14 @@ folders: Array<string>,
  */
 commands: Array<string>, 
 /**
+ * VPNs that need their file or key again.
+ */
+vpns: Array<string>, 
+/**
+ * Servers and Ranchers whose VPN is neither here nor in the file.
+ */
+withoutVpn: Array<string>, 
+/**
  * Left out, because a server or Rancher they use is neither here nor in the file.
  */
 skipped: Array<string>, 

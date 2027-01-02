@@ -3,7 +3,7 @@ use crate::{
     application::ports::HostTrustRepository,
     domain::{
         host_trust::{HostTrustRecord, PresentedKey, TrustStatus},
-        ids::{ServerId, TrustRecordId},
+        ids::{ServerId, TrustRecordId, VpnId},
     },
     error::AppResult,
     infrastructure::database::db_error,
@@ -19,6 +19,10 @@ fn record(row: &SqliteRow) -> AppResult<HostTrustRecord> {
         server_id: parse_optional(row, "server_id", |id| ServerId::parse(id).ok())?,
         hostname: get(row, "hostname")?,
         port: get(row, "port")?,
+        vpn_id: match get(row, "vpn_id")? {
+            "" => None,
+            _ => Some(parse(row, "vpn_id", |id| VpnId::parse(id).ok())?),
+        },
         key: PresentedKey {
             algorithm: get(row, "algorithm")?,
             fingerprint: get(row, "fingerprint")?,
@@ -92,9 +96,9 @@ pub(super) async fn write_trust(
     // The server may have been deleted while the question was open; trust belongs to the host.
     sqlx::query(
         "INSERT INTO host_trust_records (id, server_id, hostname, port, algorithm, fingerprint, public_key,
-            trust_status, first_seen_at, last_verified_at)
-         VALUES (?, (SELECT id FROM servers WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (hostname, port, algorithm, fingerprint) DO UPDATE SET
+            trust_status, first_seen_at, last_verified_at, vpn_id)
+         VALUES (?, (SELECT id FROM servers WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (hostname, port, vpn_id, algorithm, fingerprint) DO UPDATE SET
             trust_status = excluded.trust_status, last_verified_at = excluded.last_verified_at",
     )
     .bind(record.id.to_string())
@@ -107,6 +111,7 @@ pub(super) async fn write_trust(
     .bind(record.status.as_str())
     .bind(record.first_seen_at)
     .bind(record.last_verified_at)
+    .bind(record.vpn_id.map(|id| id.to_string()).unwrap_or_default())
     .execute(executor)
     .await
     .map_err(db_error)?;

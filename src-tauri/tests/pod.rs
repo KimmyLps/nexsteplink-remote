@@ -35,6 +35,7 @@ impl Setup {
             address: rancher.address.clone(),
             token: Secret::new(TOKEN.to_owned()),
             trust,
+            vpn_id: None,
         };
         let error = app.state.rancher.connect(request(None)).await.unwrap_err();
         let Some(ErrorDetails::Certificate { fingerprint, .. }) = error.details.as_deref() else {

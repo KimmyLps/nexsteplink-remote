@@ -6,7 +6,7 @@ use crate::{
         lifecycle::Lifecycle,
         ports::{
             ChatApi, CredentialStore, DesktopNotices, ImportPlaces, LocalShell, RancherApi,
-            SshConnector,
+            SshConnector, VpnConnector, WebBrowser,
         },
         use_cases::{
             backup::BackupService,
@@ -28,6 +28,7 @@ use crate::{
             sync::SyncService,
             transfers::TransferService,
             tunnels::TunnelService,
+            vpns::VpnService,
         },
     },
     domain::ids::ServerId,
@@ -45,6 +46,8 @@ pub struct Adapters {
     pub rancher: Arc<dyn RancherApi>,
     pub chats: Arc<dyn ChatApi>,
     pub desktop: Arc<dyn DesktopNotices>,
+    pub vpn: Arc<dyn VpnConnector>,
+    pub browser: Arc<dyn WebBrowser>,
 }
 
 pub struct AppState {
@@ -57,6 +60,7 @@ pub struct AppState {
     pub local_files: LocalFileService,
     pub sessions: Arc<SessionService>,
     pub transfers: Arc<TransferService>,
+    pub vpns: Arc<VpnService>,
     pub tunnels: Arc<TunnelService>,
     pub sync: Arc<SyncService>,
     pub rancher: Arc<RancherService>,
@@ -112,12 +116,22 @@ impl AppState {
         };
         library.tidy().await?;
 
+        let vpns = VpnService::new(
+            Arc::new(SqliteVpns(pool.clone())),
+            credentials.clone(),
+            adapters.vpn,
+            adapters.browser,
+            events.clone(),
+            lifecycle.clone(),
+            config.prompt_timeout,
+        );
         let connections = ConnectionService::new(
             adapters.connector,
             servers.clone(),
             trust,
             history,
             credentials.clone(),
+            vpns.clone(),
             events.clone(),
             lifecycle.clone(),
             &config,
@@ -138,6 +152,7 @@ impl AppState {
             adapters.rancher,
             Arc::new(SqliteRanchers(pool.clone())),
             credentials.clone(),
+            vpns.clone(),
             events.clone(),
             lifecycle.clone(),
             Pace {
@@ -199,6 +214,7 @@ impl AppState {
             Arc::new(EncryptedFiles),
             credentials,
             releases.clone(),
+            vpns.clone(),
             tunnels.clone(),
             sync.clone(),
         );
@@ -212,6 +228,7 @@ impl AppState {
             local_files: LocalFileService::default(),
             sessions,
             transfers,
+            vpns,
             tunnels,
             sync,
             rancher,
@@ -242,6 +259,7 @@ impl AppState {
             tracing::warn!("some work did not stop in time; remote operations may be incomplete");
         }
         self.backup.finish().await;
+        self.vpns.finish().await;
         self.database.close().await;
         finished
     }
