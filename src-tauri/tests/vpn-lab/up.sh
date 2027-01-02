@@ -113,6 +113,12 @@ reneg-sec 0
 script-security 2
 auth-user-pass-verify $HERE/check.py via-file
 verify-client-cert require"
+# Shows the certificate of an ordinary user, as somebody who poses as the gateway could.
+ovpn 1198 udp 10.95.0.0 "ca router-ca.pem
+cert router-client.pem
+key router-client.key
+tls-auth ta.key 0
+$AUTH"
 inline() { printf '<%s>\n%s\n</%s>\n' "$1" "$(cat "$2")" "$1"; }
 {
   printf 'client\ndev tun\nremote 203.0.113.6 1194 udp\nauth-user-pass\nremote-cert-tls server\n'
@@ -134,6 +140,10 @@ inline() { printf '<%s>\n%s\n</%s>\n' "$1" "$(cat "$2")" "$1"; }
   inline ca router-ca.pem; inline cert router-client.pem; inline key router-client.key
   inline tls-auth ta.key
 } >ovpn-router.ovpn
+{
+  printf 'client\ndev tun\nremote 203.0.113.6 1198 udp\nauth-user-pass\nkey-direction 1\n'
+  inline ca router-ca.pem; inline tls-auth ta.key
+} >ovpn-doubtful.ovpn
 # IPsec, 203.0.113.10. Two ways of IKEv1 and two of IKEv2, with keys that change often.
 mkdir -p swan/x509ca swan/x509 swan/private
 cp ca.pem swan/x509ca/; cp gate.pem swan/x509/; cp gate.key swan/private/

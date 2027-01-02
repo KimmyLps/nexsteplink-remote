@@ -44,6 +44,7 @@ pub struct DestinationService {
     repository: Arc<dyn DestinationRepository>,
     tunnels: Arc<dyn TunnelRepository>,
     vpns: Arc<VpnService>,
+    programs: Arc<dyn LocalPrograms>,
     events: Arc<dyn EventBus>,
     lifecycle: Lifecycle,
     /// Every destination that has a port.
@@ -57,6 +58,7 @@ impl DestinationService {
         repository: Arc<dyn DestinationRepository>,
         tunnels: Arc<dyn TunnelRepository>,
         vpns: Arc<VpnService>,
+        programs: Arc<dyn LocalPrograms>,
         events: Arc<dyn EventBus>,
         lifecycle: Lifecycle,
     ) -> Arc<Self> {
@@ -64,6 +66,7 @@ impl DestinationService {
             repository,
             tunnels,
             vpns,
+            programs,
             events,
             lifecycle,
             active: Mutex::default(),
@@ -327,8 +330,8 @@ impl DestinationService {
                 biased;
                 () = cancel.cancelled() => return,
                 Some(_) = streams.join_next(), if has_streams => {}
-                arrived = listener.accept(), if streams.len() < MAX_STREAMS => match arrived {
-                    Ok((near, _)) => {
+                arrived = arrival(&listener, &*self.programs), if streams.len() < MAX_STREAMS => match arrived {
+                    Ok(near) => {
                         let (service, cancel) = (self.clone(), cancel.clone());
                         let (vpn, host) = (content.vpn_id, content.host.clone());
                         let port = content.port;
@@ -380,6 +383,20 @@ impl DestinationService {
         self.update(id, cancel, |status| {
             status.connections = status.connections.saturating_sub(1);
         });
+    }
+}
+
+/// The next connection from a program that may use the app's ports. Others are closed at once.
+pub(super) async fn arrival(
+    listener: &TcpListener,
+    programs: &dyn LocalPrograms,
+) -> std::io::Result<TcpStream> {
+    loop {
+        let (stream, from) = listener.accept().await?;
+        if programs.may_enter(from, stream.local_addr()?) {
+            return Ok(stream);
+        }
+        tracing::warn!("another user of this computer tried to use a port of the app");
     }
 }
 

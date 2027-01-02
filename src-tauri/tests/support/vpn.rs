@@ -13,7 +13,11 @@ use nex_remote_lib::{
 };
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    net::SocketAddr,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use tokio::{net::TcpStream, sync::watch};
@@ -47,6 +51,8 @@ pub struct FakeVpns {
     /// Browsers that were opened: the port of their proxy, and the page.
     pub windows: Mutex<Vec<(u16, String)>>,
     pub window_closed: Arc<tokio::sync::Notify>,
+    /// Every connection to a port of the app comes from another user of this computer.
+    pub only_strangers: AtomicBool,
 }
 
 impl FakeVpns {
@@ -147,6 +153,12 @@ impl VpnConnector for FakeVpns {
         });
         self.links.lock().unwrap().push(link.clone());
         Ok(link)
+    }
+}
+
+impl LocalPrograms for FakeVpns {
+    fn may_enter(&self, _: SocketAddr, _: SocketAddr) -> bool {
+        !self.only_strangers.load(Ordering::Relaxed)
     }
 }
 

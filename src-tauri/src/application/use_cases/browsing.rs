@@ -3,7 +3,7 @@
 
 use super::{
     connections::lock,
-    destinations::listen,
+    destinations::{arrival, listen},
     tunnels::{SOCKS_OK, SOCKS_REFUSED, socks_answer, socks_target},
     vpns::{Asking, VpnService},
 };
@@ -69,6 +69,7 @@ pub struct BrowsingService {
     vpns: Arc<VpnService>,
     windows: Arc<dyn BrowserWindows>,
     usual: Arc<dyn WebBrowser>,
+    programs: Arc<dyn LocalPrograms>,
     events: Arc<dyn EventBus>,
     lifecycle: Lifecycle,
     proxies: Mutex<HashMap<VpnId, Proxy>>,
@@ -83,6 +84,7 @@ impl BrowsingService {
         vpns: Arc<VpnService>,
         windows: Arc<dyn BrowserWindows>,
         usual: Arc<dyn WebBrowser>,
+        programs: Arc<dyn LocalPrograms>,
         events: Arc<dyn EventBus>,
         lifecycle: Lifecycle,
     ) -> Arc<Self> {
@@ -92,6 +94,7 @@ impl BrowsingService {
             vpns,
             windows,
             usual,
+            programs,
             events,
             lifecycle,
             proxies: Mutex::default(),
@@ -262,7 +265,7 @@ impl BrowsingService {
             let Ok(place) = room.clone().acquire_owned().await else {
                 return;
             };
-            let Ok((near, _)) = listener.accept().await else {
+            let Ok(near) = arrival(&listener, &*self.programs).await else {
                 tokio::time::sleep(Duration::from_millis(100)).await;
                 continue;
             };

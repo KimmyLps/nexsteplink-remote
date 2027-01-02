@@ -55,7 +55,7 @@ fn has_signed(issuer: &CertificateDer<'_>, leaf: &CertificateDer<'_>) -> bool {
 }
 
 impl Presented {
-    fn read(leaf: &CertificateDer<'_>, others: &[CertificateDer<'_>]) -> Self {
+    pub(super) fn read(leaf: &CertificateDer<'_>, others: &[CertificateDer<'_>]) -> Self {
         let parsed = Certificate::from_der(leaf).ok();
         let content = parsed.as_ref().map(Certificate::tbs_certificate);
         let issuer = content.map(|content| content.issuer());

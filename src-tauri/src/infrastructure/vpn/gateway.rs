@@ -2,17 +2,18 @@
 
 use super::{ANSWER, lock, look_up, no_answer};
 use crate::{
-    application::ports::{UnknownCertificate, VpnObserver},
+    application::ports::{LocalPrograms, UnknownCertificate, VpnObserver},
     domain::rancher::CertificateTrust,
     error::{AppError, AppResult, ErrorCode},
     infrastructure::{
         certificate::{Presented, tls_client},
         http::Http,
+        platform::programs::SameUser,
     },
 };
 use rustls::pki_types::ServerName;
 use std::{
-    net::Ipv4Addr,
+    net::{Ipv4Addr, SocketAddr},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -136,9 +137,12 @@ impl Return {
     pub(super) async fn query(&self, name: &str) -> AppResult<Vec<(String, String)>> {
         let waiting = async {
             loop {
-                let Ok((mut stream, _)) = self.0.accept().await else {
+                let Ok((mut stream, from)) = self.0.accept().await else {
                     continue;
                 };
+                if !SameUser.may_enter(from, SocketAddr::from(BACK)) {
+                    continue;
+                }
                 let asked = tokio::time::timeout(Duration::from_secs(5), request(&mut stream));
                 let Ok(Some(path)) = asked.await else {
                     continue;

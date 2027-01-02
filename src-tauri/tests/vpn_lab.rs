@@ -292,6 +292,31 @@ async fn openvpn_from_a_router() {
     }
 }
 
+/// Nothing in the file tells this gateway from another user with a certificate of the same issuer.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn openvpn_asks_who_it_talks_to() {
+    let file = lab("ovpn-doubtful.ovpn");
+    let user = Arc::new(User {
+        passwords: vec!["good", "good"],
+        ..User::default()
+    });
+    let link = connect(from_file(VpnKind::Openvpn, file.clone()), &user).await;
+    let link = link.unwrap();
+    assert_eq!(user.heard("certificate"), 1);
+    assert_eq!(*user.log.lock().unwrap().last().unwrap(), "step GetAddress");
+    use_it(&*link, "ovpn").await;
+    // What was accepted holds for the next time.
+    link.resume(user.clone()).await.unwrap();
+    use_it(&*link, "ovpn").await;
+    link.close().await;
+    assert_eq!(user.heard("certificate"), 1);
+
+    let file = format!("{file}\nremote-cert-tls server\n");
+    let error = connect(from_file(VpnKind::Openvpn, file), &user).await;
+    assert_eq!(error.err().unwrap().code, ErrorCode::VpnCertificatePurpose);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn openvpn_with_old_settings() {

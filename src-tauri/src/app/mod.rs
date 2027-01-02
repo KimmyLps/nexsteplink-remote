@@ -5,8 +5,8 @@ use crate::{
         config::CoreConfig,
         lifecycle::Lifecycle,
         ports::{
-            BrowserWindows, ChatApi, CredentialStore, DesktopNotices, ImportPlaces, LocalShell,
-            RancherApi, SshConnector, VpnConnector, WebBrowser,
+            BrowserWindows, ChatApi, CredentialStore, DesktopNotices, ImportPlaces, LocalPrograms,
+            LocalShell, RancherApi, SshConnector, VpnConnector, WebBrowser,
         },
         use_cases::{
             backup::BackupService,
@@ -51,6 +51,7 @@ pub struct Adapters {
     pub vpn: Arc<dyn VpnConnector>,
     pub browser: Arc<dyn WebBrowser>,
     pub windows: Arc<dyn BrowserWindows>,
+    pub programs: Arc<dyn LocalPrograms>,
 }
 
 pub struct AppState {
@@ -149,6 +150,7 @@ impl AppState {
             saved_destinations.clone(),
             saved_tunnels.clone(),
             vpns.clone(),
+            adapters.programs.clone(),
             events.clone(),
             lifecycle.clone(),
         );
@@ -158,12 +160,14 @@ impl AppState {
             vpns.clone(),
             adapters.windows,
             adapters.browser,
+            adapters.programs.clone(),
             events.clone(),
             lifecycle.clone(),
         );
         let tunnels = TunnelService::new(
             saved_tunnels,
             connections.clone(),
+            adapters.programs,
             events.clone(),
             lifecycle.clone(),
         );

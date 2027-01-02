@@ -145,6 +145,7 @@ fn dialer(request: VpnRequest) -> AppResult<Box<dyn Dialer>> {
         VpnKind::Openvpn => Box::new(openvpn::Openvpn::new(
             &request.key.ok_or_else(key_missing)?,
             request.vpn.content.auth,
+            request.vpn.trust,
         )?),
         VpnKind::FortiSsl => Box::new(forti_ssl::FortiSsl::new(&request.vpn)),
         VpnKind::FortiIpsec => {

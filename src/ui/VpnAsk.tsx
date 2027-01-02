@@ -198,7 +198,12 @@ function Question({ vpn, question, onCancel }: { vpn: VpnView; question: VpnQues
               "ใบรับรองไม่ตรงกับใบที่คุณเคยเชื่อถือ ผู้ดูแลอาจเปลี่ยนใบใหม่ หรืออาจมีคนดักอยู่ตรงกลาง ถามผู้ดูแลก่อน ยังไม่มีการส่งรหัสผ่านออกไป",
               "It is not the certificate you trusted before. The admin may have replaced it, or someone may be in between. Ask the admin first. Your password has not been sent.",
             )
-          : t(
+          : vpn.kind === "openvpn"
+            ? t(
+                "ใบรับรองนี้มาจากผู้ออกที่อยู่ในไฟล์ แต่ไม่มีอะไรบอกว่าเป็นของ gateway ผู้ใช้คนอื่นของ VPN นี้จึงอาจปลอมเป็น gateway ได้ เทียบลายนิ้วมือกับผู้ดูแลก่อน ยังไม่มีการส่งรหัสผ่านออกไป",
+                "Its issuer is the one in the file, but nothing says that it belongs to the gateway, so another user of this VPN could pose as it. Compare the fingerprint with the admin first. Your password has not been sent.",
+              )
+            : t(
               "ใบรับรองนี้ไม่ได้ออกโดยผู้ออกที่เครื่องคุณรู้จัก ซึ่งพบได้บ่อยกับ VPN ขององค์กร เทียบลายนิ้วมือกับผู้ดูแลก่อน ยังไม่มีการส่งรหัสผ่านออกไป",
               "This certificate was not issued by anyone your computer knows, which is common for company VPNs. Compare the fingerprint with the admin first. Your password has not been sent.",
             )}

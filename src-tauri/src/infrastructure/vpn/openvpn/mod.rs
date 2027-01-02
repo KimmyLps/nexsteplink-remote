@@ -9,11 +9,14 @@ mod wrap;
 use super::{
     ANSWER, Carrier, Dialer, Line, QUEUE, Settings, Wires,
     crypto::{Digest, random},
-    failed, lock, look_up, no_answer, udp_socket,
+    failed,
+    gateway::accept,
+    lock, look_up, no_answer, udp_socket,
 };
 use crate::{
     application::ports::{SignIn, VpnObserver},
     domain::{
+        rancher::CertificateTrust,
         secret::Secret,
         vpn::{
             VpnAuth, VpnStep,
@@ -35,6 +38,7 @@ use std::{
     time::{Duration, Instant},
 };
 use talk::{Heard, SessionId, Talk};
+use tls::Doubt;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpStream, UdpSocket, tcp},
@@ -68,6 +72,7 @@ const GOODBYE: [u8; 17] = [
 pub(super) struct Openvpn {
     profile: OvpnProfile,
     config: Arc<ClientConfig>,
+    doubt: Arc<Doubt>,
     digest: Digest,
     /// Stands in for the password once the gateway gave one out.
     token: Arc<Mutex<Option<SignIn>>>,
@@ -80,8 +85,8 @@ enum Stop {
     Refused(Option<String>),
     /// It asks a question that only a new connection can answer.
     Question(Question),
-    /// The user took so long that the gateway has given up by now.
-    TooLate,
+    /// The user took so long that the gateway has given up by now, or had to be asked about it.
+    Again,
 }
 
 struct Question {
@@ -111,7 +116,11 @@ impl Question {
 }
 
 impl Openvpn {
-    pub(super) fn new(file: &Secret, auth: VpnAuth) -> AppResult<Self> {
+    pub(super) fn new(
+        file: &Secret,
+        auth: VpnAuth,
+        trust: Option<CertificateTrust>,
+    ) -> AppResult<Self> {
         let mut profile = OvpnProfile::read(file.expose())
             .map_err(|_| AppError::validation("The file of this VPN can't be read."))?;
         if auth == VpnAuth::Code && profile.asks_password && profile.static_challenge.is_none() {
@@ -129,8 +138,13 @@ impl Openvpn {
         };
         // Finds keys that can't be used before anything is sent.
         Wrap::new(profile.control.as_ref(), digest)?;
+        let doubt = Arc::new(Doubt {
+            accepted: Mutex::new(trust),
+            shown: Mutex::default(),
+        });
         Ok(Self {
-            config: tls::config(&profile)?,
+            config: tls::config(&profile, doubt.clone())?,
+            doubt,
             digest,
             profile,
             token: Arc::default(),
@@ -200,21 +214,31 @@ impl Openvpn {
         }
         let mut found = Err(no_answer());
         for remote in remotes {
-            found = self.connect(remote, &self.config).await;
+            found = self
+                .connect(remote, &self.config)
+                .await
+                .map(|engine| (engine, &remote.host));
             if found.is_ok() {
                 break;
             }
         }
-        let mut engine = found?;
+        let (mut engine, host) = found?;
         observer.step(VpnStep::Verify);
-        engine.verify().await?;
+        if let Err(error) = engine.verify().await {
+            let shown = lock(&self.doubt.shown).take();
+            let shown = shown.ok_or(error)?;
+            let changed = lock(&self.doubt.accepted).is_some();
+            let trust = accept(observer, host, shown, changed).await?;
+            *lock(&self.doubt.accepted) = Some(trust);
+            return Err(Stop::Again);
+        }
 
         observer.step(VpnStep::SignIn);
         if sign_in.is_none() {
             let started = Instant::now();
             *sign_in = Some(self.sign_in(observer, refused).await?);
             if started.elapsed() > PATIENCE {
-                return Err(Stop::TooLate);
+                return Err(Stop::Again);
             }
         }
         engine.sign_in = sign_in.clone().flatten();
@@ -267,7 +291,7 @@ impl Dialer for Openvpn {
                     }
                     return Err(error);
                 }
-                Err(Stop::TooLate) => {}
+                Err(Stop::Again) => {}
                 Err(Stop::Refused(_)) if by_token => {
                     by_token = false;
                     sign_in = None;

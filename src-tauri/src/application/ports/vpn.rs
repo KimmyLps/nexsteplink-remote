@@ -10,7 +10,11 @@ use crate::{
 };
 use async_trait::async_trait;
 use futures_util::future::BoxFuture;
-use std::{net::Ipv4Addr, sync::Arc, time::Duration};
+use std::{
+    net::{Ipv4Addr, SocketAddr},
+    sync::Arc,
+    time::Duration,
+};
 
 pub struct VpnRequest {
     pub vpn: Vpn,
@@ -83,6 +87,12 @@ pub trait VpnLink: Send + Sync {
 /// Opens a web page in the user's own browser. Only pages over HTTPS.
 pub trait WebBrowser: Send + Sync {
     fn open(&self, url: &str) -> AppResult<()>;
+}
+
+/// The programs on this computer that connect to a port of the app.
+pub trait LocalPrograms: Send + Sync {
+    /// `from` is the program's end of the connection, and `to` the app's.
+    fn may_enter(&self, from: SocketAddr, to: SocketAddr) -> bool;
 }
 
 /// A browser window of the user's own browser, apart from their usual ones.

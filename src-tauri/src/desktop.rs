@@ -15,6 +15,7 @@ use crate::{
             local_shell::NativeShell,
             notices::SystemNotices,
             package::package_data_dir,
+            programs::SameUser,
         },
         rancher::HttpsRancher,
         ssh::RusshConnector,
@@ -92,6 +93,7 @@ fn start_core(app: &App) -> AppResult<Arc<AppState>> {
         vpn: Arc::new(VpnClient),
         browser: Arc::new(SystemBrowser),
         windows: Arc::new(OwnWindows::new(&data_dir)),
+        programs: Arc::new(SameUser),
     };
     let core = AppState::start(&data_dir, adapters, CoreConfig::default());
     tauri::async_runtime::block_on(core).map(Arc::new)

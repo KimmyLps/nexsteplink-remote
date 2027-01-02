@@ -165,6 +165,20 @@ async fn a_program_turns_the_vpn_on_and_keeps_it_on() {
 }
 
 #[tokio::test]
+async fn another_user_of_this_computer_gets_nowhere() {
+    let app = TestApp::start().await;
+    let vpn = add_vpn(&app, "Office", leads_to(DB, 3306, echo("db").await)).await;
+    let db = database(&app, "MySQL UAT", vpn).await;
+    let port = db.content.local_port.unwrap();
+    app.vpns.only_strangers.store(true, Ordering::Relaxed);
+    assert_eq!(talk(&mut connect(port).await).await, None);
+    assert!(!is_on(&app, vpn));
+    // The port is still there for the user's own programs.
+    app.vpns.only_strangers.store(false, Ordering::Relaxed);
+    assert_eq!(talk(&mut connect(port).await).await.unwrap(), "db:hi");
+}
+
+#[tokio::test]
 async fn many_tries_lead_to_one_sign_in() {
     let app = TestApp::start().await;
     let gateway = Gateway {
@@ -410,6 +424,13 @@ async fn a_browser_window_goes_through_the_vpn_only_for_what_is_behind_it() {
         assert_eq!(talk(&mut stream).await.unwrap(), expected, "{host}");
     }
     assert!(through_proxy(proxy, "10.20.0.99", 443).await.is_none());
+
+    // Another user of this computer isn't even greeted.
+    app.vpns.only_strangers.store(true, Ordering::Relaxed);
+    let mut stranger = connect(proxy).await;
+    let _ = stranger.write_all(&[5, 1, 0]).await;
+    assert!(stranger.read_u8().await.is_err());
+    app.vpns.only_strangers.store(false, Ordering::Relaxed);
 
     // What the page uses counts, however long ago it was.
     tokio::time::sleep(Duration::from_millis(400)).await;
