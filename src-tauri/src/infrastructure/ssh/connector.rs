@@ -197,7 +197,17 @@ impl SshConnector for RusshConnector {
                 observer.state(ConnectionState::Connecting)?;
                 through(via.as_ref(), &request).await?
             }
-            None => direct(&request, observer.as_ref()).await?,
+            None => match &request.vpn {
+                Some(vpn) => {
+                    observer.state(ConnectionState::Resolving)?;
+                    observer.state(ConnectionState::Connecting)?;
+                    let opening = vpn.open(&request.hostname, request.port);
+                    tokio::time::timeout(request.timeout, opening)
+                        .await
+                        .map_err(|_| timed_out())??
+                }
+                None => direct(&request, observer.as_ref()).await?,
+            },
         };
 
         observer.state(ConnectionState::VerifyingHost)?;

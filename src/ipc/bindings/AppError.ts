@@ -2,6 +2,7 @@
 import type { ErrorCode } from "./ErrorCode";
 import type { ErrorDetails } from "./ErrorDetails";
 import type { ServerId } from "./ServerId";
+import type { VpnId } from "./VpnId";
 
 export type AppError = { code: ErrorCode, message: string, 
 /**
@@ -11,4 +12,8 @@ retryable: boolean, details: ErrorDetails | null,
 /**
  * The jump server this is about. Missing when it is about the server that was asked for.
  */
-jumpServerId: ServerId | null, };
+jumpServerId: ServerId | null, 
+/**
+ * The VPN this is about, when it is one.
+ */
+vpnId: VpnId | null, };

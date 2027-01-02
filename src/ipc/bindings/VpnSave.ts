@@ -14,6 +14,10 @@ id: VpnId | null, content: VpnInput,
  */
 key: Secret | null, 
 /**
+ * Use the file that was chosen last.
+ */
+hasFile: boolean, 
+/**
  * Every server that goes through it. Others that did no longer do.
  */
 servers: Array<ServerId>, };

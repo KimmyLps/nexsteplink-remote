@@ -1,4 +1,4 @@
-use super::{Shell, TerminalSize};
+use super::{Shell, TerminalSize, VpnLink};
 use crate::{
     domain::{connection::ConnectionState, host_trust::PresentedKey, secret::Secret},
     error::AppResult,
@@ -36,6 +36,8 @@ pub struct ConnectRequest {
     pub known_algorithms: Vec<String>,
     /// The jump server to go through. It also looks up the hostname.
     pub via: Option<Arc<dyn SshTransport>>,
+    /// The VPN to go through when there is no jump server.
+    pub vpn: Option<Arc<dyn VpnLink>>,
 }
 
 /// Callbacks made while connecting.

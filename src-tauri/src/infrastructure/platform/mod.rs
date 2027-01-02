@@ -1,5 +1,6 @@
 //! OS-specific behaviour.
 
+pub mod browser;
 pub mod fonts;
 pub mod imports;
 pub mod local_shell;

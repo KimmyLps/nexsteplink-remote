@@ -658,7 +658,9 @@ fn cannot_connect(error: AppError) -> Ended {
         | ErrorCode::SshAuthFailed
         | ErrorCode::SshHostKeyUnknown
         | ErrorCode::SshHostKeyChanged
-        | ErrorCode::SshHostKeyRevoked => Ended::With(LogState::SignIn),
+        | ErrorCode::SshHostKeyRevoked
+        | ErrorCode::VpnSignInNeeded
+        | ErrorCode::VpnExpired => Ended::With(LogState::SignIn),
         _ if error.retryable => Ended::For(LogState::Lost),
         _ => Ended::With(LogState::Failed { error }),
     }

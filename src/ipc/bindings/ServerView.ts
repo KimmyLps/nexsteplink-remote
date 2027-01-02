@@ -4,6 +4,7 @@ import type { Environment } from "./Environment";
 import type { GroupId } from "./GroupId";
 import type { ServerId } from "./ServerId";
 import type { TagId } from "./TagId";
+import type { VpnId } from "./VpnId";
 
 /**
  * What the frontend may know about a server.
@@ -16,4 +17,8 @@ keepsWork: boolean, hostname: string, port: number, username: string, authMethod
 /**
  * The saved server this one is reached through.
  */
-jumpServerId: ServerId | null, connectTimeout: number, keepaliveInterval: number, terminalType: string, notes: string | null, tagIds: Array<TagId>, };
+jumpServerId: ServerId | null, 
+/**
+ * The VPN inside the app that leads to it. Only for servers that are reached directly.
+ */
+vpnId: VpnId | null, connectTimeout: number, keepaliveInterval: number, terminalType: string, notes: string | null, tagIds: Array<TagId>, };

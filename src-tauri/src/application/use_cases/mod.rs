@@ -20,3 +20,4 @@ pub mod sessions;
 pub mod sync;
 pub mod transfers;
 pub mod tunnels;
+pub mod vpns;

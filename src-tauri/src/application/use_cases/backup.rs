@@ -3,7 +3,7 @@
 
 use super::{
     connections::lock, credentials::CredentialService, releases::ReleaseService, sync::SyncService,
-    tunnels::TunnelService,
+    tunnels::TunnelService, vpns::VpnService,
 };
 use crate::{
     application::ports::{BackupFiles, BelongingsRepository, DatabaseBackup},
@@ -51,18 +51,21 @@ pub struct BackupService {
     files: Arc<dyn BackupFiles>,
     credentials: Arc<CredentialService>,
     releases: Arc<ReleaseService>,
+    vpns: Arc<VpnService>,
     tunnels: Arc<TunnelService>,
     sync: Arc<SyncService>,
     moving: Mutex<Moving>,
 }
 
 impl BackupService {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         database: Arc<dyn DatabaseBackup>,
         belongings: Arc<dyn BelongingsRepository>,
         files: Arc<dyn BackupFiles>,
         credentials: Arc<CredentialService>,
         releases: Arc<ReleaseService>,
+        vpns: Arc<VpnService>,
         tunnels: Arc<TunnelService>,
         sync: Arc<SyncService>,
     ) -> Self {
@@ -72,6 +75,7 @@ impl BackupService {
             files,
             credentials,
             releases,
+            vpns,
             tunnels,
             sync,
             moving: Mutex::default(),
@@ -274,6 +278,14 @@ impl BackupService {
 
     /// Stops what still works with things that have just changed or gone.
     fn settle(&self, changed: &Belongings, gone: &Added) {
+        for vpn in changed
+            .vpns
+            .iter()
+            .map(|vpn| vpn.id)
+            .chain(gone.vpns.iter().copied())
+        {
+            self.vpns.stop(vpn);
+        }
         for tunnel in &changed.tunnels {
             self.tunnels.stop(tunnel.id);
         }

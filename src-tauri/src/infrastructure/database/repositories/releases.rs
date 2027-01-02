@@ -38,6 +38,7 @@ fn rancher(row: &SqliteRow) -> AppResult<Rancher> {
             fingerprint,
             issuer,
         }),
+        vpn_id: parse_optional(row, "vpn_id", |id| VpnId::parse(id).ok())?,
     })
 }
 
@@ -259,12 +260,13 @@ pub(super) async fn write_rancher(
     let trust = rancher.trust.as_ref();
     sqlx::query(
         "INSERT INTO ranchers (id, address, token_ref, token_expires_at, trusted_fingerprint,
-            trusted_issuer, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            trusted_issuer, created_at, updated_at, vpn_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET address = excluded.address,
             token_ref = excluded.token_ref, token_expires_at = excluded.token_expires_at,
             trusted_fingerprint = excluded.trusted_fingerprint,
-            trusted_issuer = excluded.trusted_issuer, updated_at = excluded.updated_at",
+            trusted_issuer = excluded.trusted_issuer, updated_at = excluded.updated_at,
+            vpn_id = excluded.vpn_id",
     )
     .bind(rancher.id.to_string())
     .bind(rancher.address.as_str())
@@ -274,6 +276,7 @@ pub(super) async fn write_rancher(
     .bind(trust.and_then(|trust| trust.issuer.as_ref()))
     .bind(now)
     .bind(now)
+    .bind(rancher.vpn_id.map(|id| id.to_string()))
     .execute(executor)
     .await
     .map_err(db_error)?;

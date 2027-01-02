@@ -1,6 +1,11 @@
 //! Workloads that run in clusters managed by Rancher, read from what its Kubernetes API answers.
 
-use super::{ids::RancherId, image::ImageRef, server::Environment, text_enum};
+use super::{
+    ids::{RancherId, VpnId},
+    image::ImageRef,
+    server::Environment,
+    text_enum,
+};
 use crate::error::{AppError, AppResult};
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -22,6 +27,9 @@ pub struct Rancher {
     pub token_ref: Option<String>,
     pub token_expires_at: Option<String>,
     pub trust: Option<CertificateTrust>,
+    /// The VPN inside the app that leads to it.
+    #[serde(default)]
+    pub vpn_id: Option<VpnId>,
 }
 
 /// What makes a certificate acceptable that this computer doesn't know the issuer of.
@@ -45,6 +53,7 @@ pub struct RancherView {
     /// The token outlives the app.
     pub is_saved: bool,
     pub token_expires_at: Option<String>,
+    pub vpn_id: Option<VpnId>,
 }
 
 /// What the user calls a namespace.

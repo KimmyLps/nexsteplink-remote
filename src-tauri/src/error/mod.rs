@@ -1,6 +1,6 @@
 //! Stable, library-independent errors shared by every layer.
 
-use crate::domain::ids::{PendingKeyId, ServerId};
+use crate::domain::ids::{PendingKeyId, ServerId, VpnId};
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -215,6 +215,8 @@ pub struct AppError {
     pub details: Option<Box<ErrorDetails>>,
     /// The jump server this is about. Missing when it is about the server that was asked for.
     pub jump_server_id: Option<ServerId>,
+    /// The VPN this is about, when it is one.
+    pub vpn_id: Option<VpnId>,
 }
 
 pub type AppResult<T> = Result<T, AppError>;
@@ -227,6 +229,7 @@ impl AppError {
             retryable: code.is_retryable(),
             details: None,
             jump_server_id: None,
+            vpn_id: None,
         }
     }
 

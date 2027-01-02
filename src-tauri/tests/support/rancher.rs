@@ -129,9 +129,19 @@ fn certificates() -> ServerConfig {
 
 async fn answer(stream: impl AsyncRead + AsyncWrite + Unpin, world: &Mutex<World>) {
     let mut stream = BufReader::new(stream);
+    while let Some(next) = answer_one(stream, world).await {
+        stream = next;
+    }
+}
+
+/// Gives the connection back for the next request.
+async fn answer_one<S: AsyncRead + AsyncWrite + Unpin>(
+    mut stream: BufReader<S>,
+    world: &Mutex<World>,
+) -> Option<BufReader<S>> {
     let mut first = String::new();
     if stream.read_line(&mut first).await.unwrap_or(0) == 0 {
-        return;
+        return None;
     }
     let (mut length, mut is_known, mut key) = (0, false, None);
     loop {
@@ -153,7 +163,8 @@ async fn answer(stream: impl AsyncRead + AsyncWrite + Unpin, world: &Mutex<World
     let (method, path) = (words.next().unwrap(), words.next().unwrap());
     if let Some(key) = key.filter(|_| is_known) {
         let path = path.to_owned();
-        return shell(stream, world, &key, path).await;
+        shell(stream, world, &key, path).await;
+        return None;
     }
     let (status, json) = {
         let mut world = world.lock().unwrap();
@@ -164,21 +175,21 @@ async fn answer(stream: impl AsyncRead + AsyncWrite + Unpin, world: &Mutex<World
             (401, json!({ "message": "must authenticate" }))
         }
     };
-    send(stream, status, json).await;
+    send(&mut stream, status, json).await;
+    Some(stream)
 }
 
-async fn send(mut stream: impl AsyncWrite + Unpin, status: u16, json: Value) {
+async fn send(stream: &mut (impl AsyncWrite + Unpin), status: u16, json: Value) {
     let text = match json {
         Value::String(text) => text,
         json => json.to_string(),
     };
     let answer = format!(
-        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
-         Connection: close\r\n\r\n{text}",
+        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{text}",
         text.len()
     );
-    stream.write_all(answer.as_bytes()).await.unwrap();
-    let _ = stream.shutdown().await;
+    let _ = stream.write_all(answer.as_bytes()).await;
+    let _ = stream.flush().await;
 }
 
 /// A shell that repeats what it is told. `exit N` ends it.
@@ -195,7 +206,7 @@ async fn shell(
     };
     let status = match trouble {
         Some(ShellTrouble::Answer(status, said)) => {
-            return send(stream, status, json!({ "message": said })).await;
+            return send(&mut stream, status, json!({ "message": said })).await;
         }
         Some(ShellTrouble::Status(said)) => Some(said),
         None => None,

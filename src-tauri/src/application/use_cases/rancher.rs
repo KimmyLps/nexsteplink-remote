@@ -1,16 +1,20 @@
 //! Reads workloads through Rancher and changes the version they run.
 
-use super::{connections::lock, credentials::CredentialService};
+use super::{
+    connections::lock,
+    credentials::CredentialService,
+    vpns::{Asking, VpnService},
+};
 use crate::{
     application::{
         lifecycle::Lifecycle,
         ports::{
             ApiAnswer, ApiCall, PodShellAnswer, RancherAccess, RancherApi, RancherRepository,
-            Shell, TerminalSize,
+            Shell, TerminalSize, VpnLink,
         },
     },
     domain::{
-        ids::RancherId,
+        ids::{RancherId, VpnId},
         image::{ImageRef, image_tag},
         now_ms,
         rancher::*,
@@ -46,6 +50,8 @@ pub struct RancherConnect {
     pub token: Secret,
     /// The fingerprint that the user compared and accepted.
     pub trust: Option<String>,
+    /// The VPN inside the app that leads to it.
+    pub vpn_id: Option<VpnId>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -111,6 +117,7 @@ pub struct RancherService {
     api: Arc<dyn RancherApi>,
     repository: Arc<dyn RancherRepository>,
     credentials: Arc<CredentialService>,
+    vpns: Arc<VpnService>,
     events: Arc<dyn EventBus>,
     lifecycle: Lifecycle,
     pace: Pace,
@@ -219,6 +226,7 @@ impl RancherService {
         api: Arc<dyn RancherApi>,
         repository: Arc<dyn RancherRepository>,
         credentials: Arc<CredentialService>,
+        vpns: Arc<VpnService>,
         events: Arc<dyn EventBus>,
         lifecycle: Lifecycle,
         pace: Pace,
@@ -227,6 +235,7 @@ impl RancherService {
             api,
             repository,
             credentials,
+            vpns,
             events,
             lifecycle,
             pace,
@@ -244,6 +253,7 @@ impl RancherService {
             id: rancher.id,
             address: rancher.address,
             token_expires_at: rancher.token_expires_at,
+            vpn_id: rancher.vpn_id,
         }
     }
 
@@ -271,12 +281,13 @@ impl RancherService {
                 .and_then(|old| old.trust.clone()),
             address,
             token,
+            vpn: self.link(request.vpn_id, Asking::User).await?,
         };
         let mut checked = self.check(&access).await;
         if let (Err(error), Some(accepted)) = (&checked, &request.trust)
             && let Some(ErrorDetails::Certificate { fingerprint, .. }) = error.details.as_deref()
             && fingerprint == accepted
-            && let Some(trust) = self.api.trust_for(&access.address, accepted).await
+            && let Some(trust) = self.api.trust_for(&access, accepted).await
         {
             access.trust = Some(trust);
             checked = self.check(&access).await;
@@ -301,6 +312,7 @@ impl RancherService {
             token_ref: token_ref.clone(),
             token_expires_at,
             trust: access.trust,
+            vpn_id: request.vpn_id,
         };
         if let Err(error) = self.repository.save(&rancher).await {
             if let Some(reference) = &token_ref {
@@ -312,6 +324,25 @@ impl RancherService {
             self.credentials.discard(&reference).await;
         }
         lock(&self.tokens).insert(id, access.token);
+        Ok(self.view(rancher))
+    }
+
+    async fn link(
+        &self,
+        vpn: Option<VpnId>,
+        asking: Asking,
+    ) -> AppResult<Option<(VpnId, Arc<dyn VpnLink>)>> {
+        match vpn {
+            Some(id) => Ok(Some((id, self.vpns.ensure(id, asking).await?))),
+            None => Ok(None),
+        }
+    }
+
+    /// Changes only the way to it, without asking for the token again.
+    pub async fn go_through(&self, id: RancherId, vpn: Option<VpnId>) -> AppResult<RancherView> {
+        let mut rancher = self.repository.get(id).await?;
+        rancher.vpn_id = vpn;
+        self.repository.save(&rancher).await?;
         Ok(self.view(rancher))
     }
 
@@ -382,6 +413,7 @@ impl RancherService {
             address: rancher.address,
             token,
             trust: rancher.trust,
+            vpn: self.link(rancher.vpn_id, Asking::Page).await?,
         })
     }
 

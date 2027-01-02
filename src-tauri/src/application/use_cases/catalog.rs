@@ -307,6 +307,7 @@ pub(super) fn profile(
         credential_ref,
         identity_path: input.identity_path,
         jump_server_id: input.jump_server_id,
+        vpn_id: input.vpn_id,
         connect_timeout: input.connect_timeout,
         keepalive_interval: input.keepalive_interval,
         terminal_type: input.terminal_type,

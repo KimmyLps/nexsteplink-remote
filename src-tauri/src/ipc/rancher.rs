@@ -1,7 +1,11 @@
 use super::Core;
 use crate::{
     application::use_cases::rancher::{RancherConnect, WorkloadChange},
-    domain::{ids::RancherId, rancher::*, server::Environment},
+    domain::{
+        ids::{RancherId, VpnId},
+        rancher::*,
+        server::Environment,
+    },
     error::AppResult,
 };
 
@@ -13,6 +17,15 @@ pub async fn rancher_list(core: Core<'_>) -> AppResult<Vec<RancherView>> {
 #[tauri::command]
 pub async fn rancher_connect(core: Core<'_>, request: RancherConnect) -> AppResult<RancherView> {
     core.rancher.connect(request).await
+}
+
+#[tauri::command]
+pub async fn rancher_go_through(
+    core: Core<'_>,
+    id: RancherId,
+    vpn_id: Option<VpnId>,
+) -> AppResult<RancherView> {
+    core.rancher.go_through(id, vpn_id).await
 }
 
 #[tauri::command]

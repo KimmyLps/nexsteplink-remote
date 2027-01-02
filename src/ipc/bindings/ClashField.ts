@@ -3,4 +3,4 @@
 /**
  * What differs. The UI names it.
  */
-export type ClashField = "address" | "jump" | "signIn" | "key" | "environment" | "notes" | "commands" | "command" | "route" | "folder" | "server" | "runAs" | "branch" | "image" | "tagRule" | "steps" | "environments";
+export type ClashField = "address" | "jump" | "vpn" | "signIn" | "key" | "environment" | "notes" | "commands" | "command" | "route" | "folder" | "server" | "runAs" | "branch" | "image" | "tagRule" | "steps" | "environments";

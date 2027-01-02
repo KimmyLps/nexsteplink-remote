@@ -10,10 +10,12 @@ use crate::{
         credential_vault::OsCredentialStore,
         logging,
         platform::{
-            self, local_shell::NativeShell, notices::SystemNotices, package::package_data_dir,
+            self, browser::SystemBrowser, local_shell::NativeShell, notices::SystemNotices,
+            package::package_data_dir,
         },
         rancher::HttpsRancher,
         ssh::RusshConnector,
+        vpn::VpnClient,
     },
     ipc,
 };
@@ -84,6 +86,8 @@ fn start_core(app: &App) -> AppResult<Arc<AppState>> {
         rancher: Arc::new(HttpsRancher::default()),
         chats: Arc::new(HttpsChats::default()),
         desktop: Arc::new(notices(app)),
+        vpn: Arc::new(VpnClient),
+        browser: Arc::new(SystemBrowser),
     };
     let core = AppState::start(&data_dir, adapters, CoreConfig::default());
     tauri::async_runtime::block_on(core).map(Arc::new)
@@ -108,8 +112,11 @@ fn open_window(app: &App, core: Arc<AppState>) -> tauri::Result<()> {
         core.events.subscribe(),
     ));
     // After the window can hear about it.
-    let tunnels = core.tunnels.clone();
-    tauri::async_runtime::spawn(async move { tunnels.start_with_app().await });
+    let (vpns, tunnels) = (core.vpns.clone(), core.tunnels.clone());
+    tauri::async_runtime::spawn(async move {
+        vpns.start_with_app().await;
+        tunnels.start_with_app().await;
+    });
     app.manage(core);
     let mut window = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
     // The page's top bar is the title bar. macOS keeps its own buttons, at the left of that bar.

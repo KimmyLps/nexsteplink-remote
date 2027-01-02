@@ -1,12 +1,14 @@
-use super::{Shell, TerminalSize};
+use super::{Shell, TerminalSize, VpnLink};
 use crate::{
     domain::{
+        ids::VpnId,
         rancher::{CertificateTrust, RancherAddress},
         secret::Secret,
     },
     error::AppResult,
 };
 use async_trait::async_trait;
+use std::sync::Arc;
 
 /// How to reach one Rancher.
 #[derive(Clone)]
@@ -14,6 +16,8 @@ pub struct RancherAccess {
     pub address: RancherAddress,
     pub token: Secret,
     pub trust: Option<CertificateTrust>,
+    /// The VPN to go through.
+    pub vpn: Option<(VpnId, Arc<dyn VpnLink>)>,
 }
 
 pub enum ApiCall {
@@ -53,7 +57,7 @@ pub trait RancherApi: Send + Sync {
     /// fingerprint. The token isn't sent before that is settled.
     async fn trust_for(
         &self,
-        address: &RancherAddress,
+        access: &RancherAccess,
         fingerprint: &str,
     ) -> Option<CertificateTrust>;
 }

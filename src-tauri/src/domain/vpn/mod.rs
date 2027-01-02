@@ -111,14 +111,17 @@ pub struct VpnInput {
     pub ike: Option<IkeSettings>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Vpn {
     pub id: VpnId,
     pub content: VpnInput,
     /// For IPsec and SSL VPN, what the gateway said the last time.
     pub summary: VpnSummary,
     /// The file, or the pre-shared key.
+    #[serde(skip)]
     pub key_ref: Option<String>,
+    #[serde(skip)]
     pub password_ref: Option<String>,
     /// The gateway's certificate, when this computer knows none of its issuers.
     pub trust: Option<CertificateTrust>,
@@ -159,6 +162,8 @@ pub struct VpnSave {
     pub content: VpnInput,
     /// The text of the file, or the pre-shared key. Missing to keep the one there is.
     pub key: Option<Secret>,
+    /// Use the file that was chosen last.
+    pub has_file: bool,
     /// Every server that goes through it. Others that did no longer do.
     pub servers: Vec<ServerId>,
 }

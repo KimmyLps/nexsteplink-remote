@@ -8,6 +8,7 @@ use super::{
     notes::write_chat,
     releases::{write_app, write_login, write_mark, write_rancher},
     servers::{insert_server, update_server, write_group, write_tag},
+    vpns::write_vpn,
     *,
 };
 use crate::{
@@ -74,6 +75,7 @@ async fn remove_all(tx: &mut Transaction<'_, Sqlite>, added: &Added) -> AppResul
     let commands = "DELETE FROM server_on_connect WHERE server_id = ?";
     remove(tx, commands, &added.on_connect).await?;
     remove(tx, "DELETE FROM servers WHERE id = ?", &added.servers).await?;
+    remove(tx, "DELETE FROM vpns WHERE id = ?", &added.vpns).await?;
     remove(tx, "DELETE FROM server_tags WHERE id = ?", &added.tags).await?;
     // Children were added after their parents.
     let groups = added.groups.iter().rev();
@@ -114,6 +116,7 @@ impl BelongingsRepository for SqliteBelongings {
         Ok(Belongings {
             groups: SqliteGroups(pool()).list().await?,
             tags: SqliteTags(pool()).list().await?,
+            vpns: SqliteVpns(pool()).list().await?,
             servers: SqliteServers(pool()).list().await?,
             on_connect: SqliteOnConnect(pool()).list().await?,
             apps: SqliteReleases(pool()).list().await?,
@@ -140,6 +143,9 @@ impl BelongingsRepository for SqliteBelongings {
         }
         for tag in &save.tags {
             write_tag(&mut **tx, tag).await?;
+        }
+        for vpn in &save.vpns {
+            write_vpn(&mut **tx, vpn).await?;
         }
         for server in &save.servers {
             write_server(tx, server).await?;

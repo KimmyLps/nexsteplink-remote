@@ -9,6 +9,7 @@ mod monitoring;
 mod notes;
 mod releases;
 mod servers;
+mod vpns;
 
 pub use activity::{SqliteHistory, SqliteTransfers};
 pub use automation::{SqliteLeftWork, SqliteOnConnect, SqliteSyncPairs, SqliteTunnels};
@@ -21,6 +22,7 @@ pub use monitoring::SqliteMonitoring;
 pub use notes::SqliteNotes;
 pub use releases::{SqliteLogins, SqliteRanchers, SqliteReleases};
 pub use servers::{SqliteGroups, SqliteServers, SqliteTags};
+pub use vpns::SqliteVpns;
 
 use super::db_error;
 use crate::error::{AppError, AppResult};

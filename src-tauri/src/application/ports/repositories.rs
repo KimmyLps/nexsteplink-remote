@@ -15,6 +15,7 @@ use crate::{
         sync::SyncPair,
         transfer::TransferJob,
         tunnel::Tunnel,
+        vpn::Vpn,
         workspace::WorkspaceTab,
     },
     error::AppResult,
@@ -64,6 +65,16 @@ pub trait TunnelRepository: Send + Sync {
     async fn get(&self, id: TunnelId) -> AppResult<Tunnel>;
     async fn save(&self, tunnel: &Tunnel) -> AppResult<()>;
     async fn delete(&self, id: TunnelId) -> AppResult<()>;
+}
+
+#[async_trait]
+pub trait VpnRepository: Send + Sync {
+    async fn list(&self) -> AppResult<Vec<Vpn>>;
+    async fn find(&self, id: VpnId) -> AppResult<Option<Vpn>>;
+    /// With `servers`, those go through it from now on and no others.
+    async fn save(&self, vpn: &Vpn, servers: Option<&[ServerId]>) -> AppResult<()>;
+    /// Servers and Ranchers keep pointing to it, so that they aren't tried without it.
+    async fn delete(&self, id: VpnId) -> AppResult<()>;
 }
 
 #[async_trait]
