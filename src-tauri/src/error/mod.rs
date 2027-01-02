@@ -107,6 +107,16 @@ pub enum ErrorCode {
     VpnUnreachable,
     /// The certificate isn't one this computer or the user has accepted, or isn't the gateway's.
     VpnCertificate,
+    /// Nobody that the file names has signed the certificate.
+    VpnCertificateIssuer,
+    /// It belongs to another gateway than the one in the file.
+    VpnCertificateName,
+    /// It has run out, or isn't valid yet.
+    VpnCertificateDate,
+    /// It isn't meant for a gateway.
+    VpnCertificatePurpose,
+    /// It is signed in a way that is no longer safe.
+    VpnCertificateWeak,
     /// The gateway turned the account away after it signed in.
     VpnRefused,
     VpnNoSsl,

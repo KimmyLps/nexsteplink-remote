@@ -179,7 +179,11 @@ impl VpnInput {
             })?;
             self.gateway = profile.gateway;
             self.port = profile.port;
-            self.auth = profile.auth;
+            // Some gateways want a code behind the password, and only the user knows it.
+            let adds_code = self.kind == VpnKind::Openvpn && self.auth == VpnAuth::Code;
+            if !(adds_code && profile.auth == VpnAuth::Password) {
+                self.auth = profile.auth;
+            }
             summary = Some(profile.summary);
         }
         let (host, realm) = split_realm(&self.gateway);

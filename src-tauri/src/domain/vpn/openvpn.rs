@@ -44,6 +44,23 @@ pub enum NameCheck {
     Prefix(String),
 }
 
+/// What the file says about the certificate of the gateway.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerCert {
+    /// It says that it is for servers.
+    Usage,
+    /// The same by older rules, where saying nothing is fine too.
+    Netscape,
+}
+
+/// A one-time code that is asked for together with the password.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Challenge {
+    pub text: String,
+    /// The code goes right behind the password, as if they were one.
+    pub joined: bool,
+}
+
 pub struct OvpnProfile {
     pub remotes: Vec<Remote>,
     pub random_remote: bool,
@@ -58,11 +75,9 @@ pub struct OvpnProfile {
     /// The hash for `tls-auth` and for ciphers that don't protect themselves.
     pub digest: String,
     pub asks_password: bool,
-    /// The question for a one-time code, and whether the code may be seen while typing.
-    pub static_challenge: Option<String>,
+    pub static_challenge: Option<Challenge>,
     pub name: Option<NameCheck>,
-    /// The gateway's certificate has to be one for servers.
-    pub needs_server_cert: bool,
+    pub needs_server_cert: Option<ServerCert>,
     pub compression: Option<Compression>,
     /// Zero for never.
     pub renegotiate_seconds: u64,
@@ -331,10 +346,12 @@ impl OvpnProfile {
                 _ => NameCheck::Subject(value),
             })
         });
-        let needs_server_cert = ["remote-cert-tls", "ns-cert-type"]
-            .iter()
-            .any(|name| first(name).as_deref() == Some("server"))
-            || first("remote-cert-eku").is_some();
+        let is_server = |name| first(name).as_deref() == Some("server");
+        let needs_server_cert = if is_server("remote-cert-tls") || has("remote-cert-eku") {
+            Some(ServerCert::Usage)
+        } else {
+            is_server("ns-cert-type").then_some(ServerCert::Netscape)
+        };
         let compression = match (find("compress"), find("comp-lzo")) {
             (Some(args), _) => match args.first().map(String::as_str) {
                 Some("lzo") => Some(Compression::Lzo),
@@ -401,7 +418,12 @@ impl OvpnProfile {
             digest: first("auth")
                 .map_or_else(|| "SHA1".into(), |digest| digest.to_ascii_uppercase()),
             asks_password,
-            static_challenge: first("static-challenge"),
+            static_challenge: find("static-challenge").and_then(|args| {
+                Some(Challenge {
+                    text: args.first()?.clone(),
+                    joined: args.get(2).is_some_and(|form| form == "concat"),
+                })
+            }),
             name,
             needs_server_cert,
             compression,
@@ -475,6 +497,29 @@ mod tests {
         assert_eq!(shown.auth, VpnAuth::Code);
         assert!(shown.summary.all_traffic && shown.summary.has_scripts);
         assert_eq!(shown.summary.networks, ["10.30.0.0/16"]);
+    }
+
+    #[test]
+    fn codes_and_certificates_as_the_file_wants_them() {
+        let read = |more: &str| {
+            let text = format!("client\nremote a\n{more}\n<ca>\nx\n</ca>\n");
+            OvpnProfile::read(&text).unwrap()
+        };
+        let joined = |line: &str| read(line).static_challenge.unwrap().joined;
+        assert!(!joined("static-challenge \"Your code\" 1"));
+        assert!(!joined("static-challenge \"Your code\" 1 scrv1"));
+        assert!(joined("static-challenge \"Your code\" 1 concat"));
+        let wants = |line: &str| read(line).needs_server_cert;
+        assert_eq!(wants(""), None);
+        assert_eq!(wants("ns-cert-type server"), Some(ServerCert::Netscape));
+        assert_eq!(wants("remote-cert-tls server"), Some(ServerCert::Usage));
+        let long = "verify-x509-name \"C=TH, O=Example, CN=gate, emailAddress=it@example.com\"";
+        assert_eq!(
+            read(long).name,
+            Some(NameCheck::Subject(
+                "C=TH, O=Example, CN=gate, emailAddress=it@example.com".into()
+            ))
+        );
     }
 
     #[test]

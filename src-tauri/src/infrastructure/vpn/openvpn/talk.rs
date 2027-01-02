@@ -1,7 +1,7 @@
 //! One handshake with the gateway: a small reliable channel over packets, TLS inside it, and the
 //! exchange of keys and messages inside that.
 
-use super::{data::KeyMaterial, wrap::HEAD};
+use super::{data::KeyMaterial, tls::TooWeak, wrap::HEAD};
 use crate::{
     application::ports::SignIn,
     error::{AppError, AppResult, ErrorCode},
@@ -366,13 +366,44 @@ pub(super) fn head(kind: u8, key: u8, session: &SessionId) -> [u8; HEAD] {
 
 fn refused(error: rustls::Error) -> AppError {
     tracing::warn!(%error, "OpenVPN handshake");
+    use rustls::CertificateError as Why;
     match error {
-        rustls::Error::InvalidCertificate(_) | rustls::Error::NoCertificatesPresented => {
-            AppError::new(
-                ErrorCode::VpnCertificate,
-                "The gateway's certificate doesn't match the file.",
-            )
+        rustls::Error::InvalidCertificate(why) => {
+            let (code, message) = match why {
+                Why::UnknownIssuer | Why::BadSignature => (
+                    ErrorCode::VpnCertificateIssuer,
+                    "The issuer of the gateway's certificate isn't the one in the file.",
+                ),
+                Why::NotValidForName | Why::NotValidForNameContext { .. } => (
+                    ErrorCode::VpnCertificateName,
+                    "The name in the gateway's certificate isn't the one in the file.",
+                ),
+                Why::Expired
+                | Why::ExpiredContext { .. }
+                | Why::NotValidYet
+                | Why::NotValidYetContext { .. } => (
+                    ErrorCode::VpnCertificateDate,
+                    "The gateway's certificate isn't valid today.",
+                ),
+                Why::InvalidPurpose | Why::InvalidPurposeContext { .. } => (
+                    ErrorCode::VpnCertificatePurpose,
+                    "The gateway's certificate isn't one for servers.",
+                ),
+                Why::Other(ref other) if other.0.is::<TooWeak>() => (
+                    ErrorCode::VpnCertificateWeak,
+                    "The gateway's certificate is signed in a way that is no longer safe.",
+                ),
+                _ => (
+                    ErrorCode::VpnCertificate,
+                    "The gateway's certificate doesn't match the file.",
+                ),
+            };
+            AppError::new(code, message)
         }
+        rustls::Error::NoCertificatesPresented => AppError::new(
+            ErrorCode::VpnCertificate,
+            "The gateway showed no certificate.",
+        ),
         rustls::Error::AlertReceived(_) => AppError::new(
             ErrorCode::VpnRefused,
             "The gateway doesn't accept the certificate in the file.",

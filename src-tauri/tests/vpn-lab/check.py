@@ -33,4 +33,7 @@ if password == "page":
     done = os.environ["auth_control_file"]
     subprocess.Popen(["sh", "-c", f"sleep 2; printf 1 >{done}"], start_new_session=True)
     sys.exit(2)
+# The gateway of a router takes the code right behind the password.
+if os.environ.get("dev") == "tun1197":
+    sys.exit(0 if password == "good123456" else 1)
 sys.exit(0 if password == "good" else 1)

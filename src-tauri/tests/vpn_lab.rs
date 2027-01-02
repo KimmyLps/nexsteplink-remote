@@ -238,7 +238,58 @@ async fn openvpn() {
 
     let other = file.replace("remote-cert-tls server", "verify-x509-name somebody name");
     let error = connect(from_file(VpnKind::Openvpn, other), &user).await;
-    assert_eq!(error.err().unwrap().code, ErrorCode::VpnCertificate);
+    assert_eq!(error.err().unwrap().code, ErrorCode::VpnCertificateName);
+}
+
+/// The whole subject of the gateway's certificate is in the file, which says nothing about codes.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn openvpn_from_a_router() {
+    let file = lab("ovpn-router.ovpn");
+    let sign_in = async |file: &str, auth, passwords, codes| {
+        let user = Arc::new(User {
+            passwords,
+            codes,
+            ..User::default()
+        });
+        let mut request = from_file(VpnKind::Openvpn, file.to_owned());
+        assert_eq!(request.vpn.content.auth, VpnAuth::Password);
+        request.vpn.content.auth = auth;
+        (connect(request, &user).await, user)
+    };
+    // The code is asked for on its own, again after a wrong one.
+    let passwords = vec!["good", "good"];
+    let codes = vec!["654321", "123456"];
+    let (link, user) = sign_in(&file, VpnAuth::Code, passwords, codes).await;
+    let link = link.unwrap();
+    assert_eq!(user.heard("prompt None"), 2);
+    assert_eq!(user.heard("code refused true"), 1);
+    use_it(&*link, "ovpn").await;
+    link.close().await;
+    // Typed the way other programs want it.
+    let (link, _) = sign_in(&file, VpnAuth::Password, vec!["good123456"], vec![]).await;
+    link.unwrap().close().await;
+
+    for (from, to, code) in [
+        (
+            "CN=Cert-server",
+            "CN=Cert-other",
+            ErrorCode::VpnCertificateName,
+        ),
+        ("Example City", "Other City", ErrorCode::VpnCertificateName),
+        (
+            &*lab("router-ca.pem"),
+            &*lab("ca.pem"),
+            ErrorCode::VpnCertificateIssuer,
+        ),
+    ] {
+        let other = file.replace(from.trim(), to.trim());
+        assert_ne!(other, file);
+        let (link, user) = sign_in(&other, VpnAuth::Password, vec!["good123456"], vec![]).await;
+        assert_eq!(link.err().unwrap().code, code);
+        // The password stays here.
+        assert_eq!(user.heard("password"), 0);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
