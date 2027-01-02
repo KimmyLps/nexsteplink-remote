@@ -66,6 +66,10 @@ export function VpnDialog({ vpn, kindTo }: Props) {
   const isSso = auth === "sso";
   const hasOldKey = vpn !== null && vpn.kind === kind && vpn.hasKey;
   const usable = reading?.result === "usable" ? reading : null;
+  const signIn = usable?.auth ?? vpn?.auth ?? "key";
+  // A file that only speaks of a password can still need a code behind it.
+  const mayAddCode = kind === "openvpn" && signIn !== "key" && usable?.auth !== "code";
+  const fileAuth: VpnAuth = !mayAddCode ? signIn : auth === "code" ? "code" : "password";
   const change = (action: () => void) => {
     action();
     setError(null);
@@ -135,7 +139,7 @@ export function VpnDialog({ vpn, kindTo }: Props) {
             kind,
             gateway: isFile ? (usable?.gateway ?? gateway) : gateway.trim(),
             port: isFile ? (usable?.port ?? vpn?.port ?? 1) : (parsePort(port) ?? USUAL_PORTS[kind]!),
-            auth: isFile ? (usable?.auth ?? vpn?.auth ?? "key") : auth,
+            auth: isFile ? fileAuth : auth,
             username: isSso || !username.trim() ? null : username.trim(),
             startsWithApp,
             ike: isSecure ? { ...ike, peerId: ike.peerId?.trim() || null, ssoPort: isSso ? parsePort(ssoPort) : null } : null,
@@ -164,7 +168,6 @@ export function VpnDialog({ vpn, kindTo }: Props) {
   ];
   const isFamily = (one: VpnKind) => one === kind || (one === "forti_ssl" && isSecure);
   const summary = usable?.summary ?? (isFile && !reading && hasOldKey ? vpn.summary : null);
-  const signIn = usable?.auth ?? vpn?.auth ?? "key";
   const needsUser = !isFile || (summary !== null && signIn !== "key");
   return (
     <Modal label={title} width={640}>
@@ -233,8 +236,25 @@ export function VpnDialog({ vpn, kindTo }: Props) {
           <FileSummary
             gateway={`${usable?.gateway ?? vpn?.gateway}:${usable?.port ?? vpn?.port}`}
             summary={summary}
-            auth={signIn}
+            auth={mayAddCode ? null : fileAuth}
           />
+        )}
+        {summary && mayAddCode && (
+          <Choice label={t("เข้าระบบด้วย", "Sign in with")}>
+            <Segments
+              className="wrap"
+              label={t("เข้าระบบด้วย", "Sign in with")}
+              value={fileAuth}
+              options={(["password", "code"] as const).map((one) => [one, authText(one, t)])}
+              onChange={(auth) => change(() => setAuth(auth))}
+            />
+            <span className="mut" style={{ fontWeight: 400 }}>
+              {t(
+                "ถ้าปกติคุณพิมพ์ OTP ต่อท้ายรหัสผ่าน ให้เลือกรหัสผ่านและ OTP โปรแกรมจะถามแยกช่องแล้วต่อให้เอง",
+                "If you usually type the code right behind your password, choose password and code. The app asks for them separately and joins them.",
+              )}
+            </span>
+          </Choice>
         )}
         {!isFile && (
           <>
@@ -383,7 +403,7 @@ function Choice({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function FileSummary({ gateway, summary, auth }: { gateway: string; summary: VpnView["summary"]; auth: VpnAuth }) {
+function FileSummary({ gateway, summary, auth }: { gateway: string; summary: VpnView["summary"]; auth: VpnAuth | null }) {
   const t = useText();
   const { address, networks, dns, allTraffic, hasScripts } = summary;
   const later = t("gateway ให้ตอนเปิด", "Given by the gateway");
@@ -402,8 +422,12 @@ function FileSummary({ gateway, summary, auth }: { gateway: string; summary: Vpn
             <dd className="mono">{dns.join(", ")}</dd>
           </>
         )}
-        <dt>{t("เข้าระบบด้วย", "Signs in with")}</dt>
-        <dd>{authText(auth, t)}</dd>
+        {auth && (
+          <>
+            <dt>{t("เข้าระบบด้วย", "Signs in with")}</dt>
+            <dd>{authText(auth, t)}</dd>
+          </>
+        )}
       </dl>
       {allTraffic && (
         <p>

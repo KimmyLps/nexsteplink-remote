@@ -406,6 +406,48 @@ async fn rancher_and_its_pods_go_through_it() {
     assert_eq!(error.code, ErrorCode::VpnSignInNeeded);
 }
 
+/// Only the user knows that a code goes behind the password. What the file says itself stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_code_can_be_added_to_what_the_file_asks_for() {
+    let app = TestApp::start().await;
+    let vpns = &app.state.vpns;
+    let save = |id, auth, name: &str, file: Option<&str>| VpnSave {
+        id,
+        content: VpnInput {
+            kind: VpnKind::Openvpn,
+            ..ssl(name, auth)
+        },
+        key: file.map(|more| {
+            let text = format!("client\nremote vpn.example.com\n{more}\n<ca>\nx\n</ca>\n");
+            Secret::new(text)
+        }),
+        has_file: false,
+        servers: vec![],
+    };
+    let (password, code) = (VpnAuth::Password, VpnAuth::Code);
+    for (more, chosen, kept) in [
+        ("auth-user-pass", password, [password, code, password]),
+        ("auth-user-pass", code, [code, code, password]),
+        (
+            "auth-user-pass\nstatic-challenge Code 1",
+            password,
+            [code, code, code],
+        ),
+        ("", code, [VpnAuth::Key; 3]),
+    ] {
+        let name = format!("{} {chosen:?}", more.replace('\n', " "));
+        let new = vpns.save(save(None, chosen, &name, Some(more))).await;
+        let new = new.unwrap();
+        assert_eq!(new.content.auth, kept[0], "{name}");
+        // Changed later, without choosing the file again.
+        for (chosen, kept) in [(code, kept[1]), (password, kept[2])] {
+            let later = vpns.save(save(Some(new.id), chosen, &name, None)).await;
+            assert_eq!(later.unwrap().content.auth, kept, "{name}");
+        }
+    }
+    app.state.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn files_keys_and_servers_are_saved_together() {
     let app = TestApp::start().await;

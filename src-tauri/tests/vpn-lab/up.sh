@@ -92,6 +92,27 @@ push \"comp-lzo no\"
 verify-client-cert require"
 ovpn 1196 udp 10.97.0.0 "tls-crypt-v2 v2s.key force-cookie
 $AUTH"
+# The way routers set it up: own issuer, the whole subject in the file, and the code behind the
+# password.
+ABOUT="/C=TH/ST=Example Province/L=Example City/O=Example Co., Ltd./emailAddress=it@example.com"
+openssl req -x509 -newkey rsa:2048 -nodes -keyout router-ca.key -subj "$ABOUT/CN=Cert-CA" \
+  -days 30 -out router-ca.pem 2>/dev/null
+for who in server client; do
+  openssl req -newkey rsa:2048 -nodes -keyout "router-$who.key" -subj "$ABOUT/CN=Cert-$who" \
+    -out router.csr 2>/dev/null
+  printf 'basicConstraints=CA:FALSE\nextendedKeyUsage=%sAuth\n' "$who" >router.ext
+  openssl x509 -req -in router.csr -CA router-ca.pem -CAkey router-ca.key -CAcreateserial \
+    -days 30 -extfile router.ext -out "router-$who.pem" 2>/dev/null
+done
+ovpn 1197 udp 10.96.0.0 "ca router-ca.pem
+cert router-server.pem
+key router-server.key
+tls-auth ta.key 0
+auth SHA1
+reneg-sec 0
+script-security 2
+auth-user-pass-verify $HERE/check.py via-file
+verify-client-cert require"
 inline() { printf '<%s>\n%s\n</%s>\n' "$1" "$(cat "$2")" "$1"; }
 {
   printf 'client\ndev tun\nremote 203.0.113.6 1194 udp\nauth-user-pass\nremote-cert-tls server\n'
@@ -105,6 +126,14 @@ inline() { printf '<%s>\n%s\n</%s>\n' "$1" "$(cat "$2")" "$1"; }
   printf 'client\ndev tun\nremote 203.0.113.6 1196 udp\nauth-user-pass\n'
   inline ca ca.pem; inline tls-crypt-v2 v2c.key
 } >ovpn-v2.ovpn
+{
+  printf 'dev tun\npersist-tun\npersist-key\nauth SHA1\nclient\nresolv-retry infinite\nreneg-sec 0\n'
+  printf 'remote 203.0.113.6 1197 udp\nlport 0\nremote-cert-tls server\nauth-user-pass\n'
+  printf 'verify-x509-name "C=TH, ST=Example Province, L=Example City, O=Example Co., Ltd., '
+  printf 'emailAddress=it@example.com, CN=Cert-server" subject\nkey-direction 1\n'
+  inline ca router-ca.pem; inline cert router-client.pem; inline key router-client.key
+  inline tls-auth ta.key
+} >ovpn-router.ovpn
 # IPsec, 203.0.113.10. Two ways of IKEv1 and two of IKEv2, with keys that change often.
 mkdir -p swan/x509ca swan/x509 swan/private
 cp ca.pem swan/x509ca/; cp gate.pem swan/x509/; cp gate.key swan/private/

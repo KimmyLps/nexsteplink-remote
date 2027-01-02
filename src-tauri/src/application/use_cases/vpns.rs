@@ -230,11 +230,21 @@ impl VpnService {
             ),
             (key, _) => key,
         };
-        let (content, summary) = input.content.validated(key.as_ref())?;
         let old = match input.id {
             Some(id) => Some(self.repository.find(id).await?.ok_or_else(|| gone(id))?),
             None => None,
         };
+        // The file that is kept still decides how to sign in.
+        let kept = match &old {
+            Some(old) if key.is_none() && old.content.kind == input.content.kind => {
+                let kept = self.credentials.read(old.key_ref.as_deref()).await;
+                kept.unwrap_or_default()
+            }
+            _ => None,
+        };
+        let (content, summary) = input.content.validated(key.as_ref().or(kept.as_ref()))?;
+        // What the gateway has told since then is better than the file.
+        let summary = summary.filter(|_| key.is_some());
         let others = self.repository.list().await?;
         let name = content.name.to_lowercase();
         let is_taken =

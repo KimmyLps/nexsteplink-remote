@@ -12,7 +12,7 @@ import { closeOverlays, Modal } from "./parts";
 
 const GAP = { gap: 14 };
 /** Settings of the VPN that may be why. */
-const FIXED_BY_EDITING = new Set(["VPN_KEY_MISSING", "VPN_SHARED_KEY", "VPN_PROPOSAL", "VPN_UNREACHABLE", "VPN_REFUSED", "VPN_CERTIFICATE", "VPN_FAILED"]);
+const FIXED_BY_EDITING = new Set(["VPN_KEY_MISSING", "VPN_SHARED_KEY", "VPN_PROPOSAL", "VPN_UNREACHABLE", "VPN_REFUSED", "VPN_CERTIFICATE", "VPN_CERTIFICATE_ISSUER", "VPN_CERTIFICATE_NAME", "VPN_FAILED"]);
 
 function questionTitle(question: VpnQuestion, name: string): string {
   switch (question.kind) {
@@ -258,7 +258,11 @@ function PasswordForm({ vpn, question, cancel }: { vpn: VpnView; question: Extra
       {vaultAvailable ? (
         <label className="row">
           <input type="checkbox" checked={keeps} onChange={(event) => setKeeps(event.target.checked)} />
-          <span>{t("เก็บไว้ในที่เก็บรหัสของระบบ", "Save in the system keychain")}</span>
+          <span>
+            {vpn.auth === "code"
+              ? t("จำรหัสผ่านไว้ในที่เก็บรหัสของระบบ ครั้งต่อไปถามแค่ OTP", "Save the password in the system keychain and only ask for the code next time")
+              : t("เก็บไว้ในที่เก็บรหัสของระบบ", "Save in the system keychain")}
+          </span>
         </label>
       ) : (
         <p className="y">{t("ที่เก็บรหัสของระบบใช้ไม่ได้ จึงจะถามใหม่ทุกครั้งที่เปิดโปรแกรม", "The system keychain is unavailable, so the app asks again each time it opens.")}</p>
@@ -282,7 +286,11 @@ function CodeForm({ vpn, question, cancel }: { vpn: VpnView; question: Extract<V
     <form className="col" style={GAP} onSubmit={submit}>
       {question.prompt && <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{question.prompt}</p>}
       <label className="fld">
-        <span>{t("รหัสจาก FortiToken หรือแอปยืนยันตัวตน", "Code from FortiToken or your authenticator app")}</span>
+        <span>
+          {vpn.kind === "openvpn"
+            ? t("OTP จากแอปยืนยันตัวตน", "Code from your authenticator app")
+            : t("รหัสจาก FortiToken หรือแอปยืนยันตัวตน", "Code from FortiToken or your authenticator app")}
+        </span>
         <input
           className="inp mono otpi"
           inputMode="numeric"

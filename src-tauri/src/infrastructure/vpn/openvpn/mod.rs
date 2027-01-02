@@ -16,8 +16,8 @@ use crate::{
     domain::{
         secret::Secret,
         vpn::{
-            VpnStep,
-            openvpn::{Compression, OvpnProfile, Remote},
+            VpnAuth, VpnStep,
+            openvpn::{Challenge, Compression, OvpnProfile, Remote},
         },
     },
     error::{AppError, AppResult, ErrorCode},
@@ -111,9 +111,15 @@ impl Question {
 }
 
 impl Openvpn {
-    pub(super) fn new(file: &Secret) -> AppResult<Self> {
-        let profile = OvpnProfile::read(file.expose())
+    pub(super) fn new(file: &Secret, auth: VpnAuth) -> AppResult<Self> {
+        let mut profile = OvpnProfile::read(file.expose())
             .map_err(|_| AppError::validation("The file of this VPN can't be read."))?;
+        if auth == VpnAuth::Code && profile.asks_password && profile.static_challenge.is_none() {
+            profile.static_challenge = Some(Challenge {
+                text: String::new(),
+                joined: true,
+            });
+        }
         let digest = match profile.digest.as_str() {
             "SHA1" | "RSA-SHA1" => Digest::Sha1,
             "SHA256" | "RSA-SHA256" => Digest::Sha256,
@@ -143,11 +149,16 @@ impl Openvpn {
         let Some(challenge) = &self.profile.static_challenge else {
             return observer.sign_in(refused).await.map(Some);
         };
+        let prompt = (!challenge.text.is_empty()).then(|| challenge.text.clone());
         // Nothing says which of the two was wrong. Most often it is the code.
         let sign_in = observer.sign_in(false).await?;
-        let code = observer.code(refused, Some(challenge.clone())).await?;
+        let code = observer.code(refused, prompt).await?;
         let encode = |secret: &Secret| STANDARD.encode(secret.expose());
-        let password = format!("SCRV1:{}:{}", encode(&sign_in.password), encode(&code));
+        let password = if challenge.joined {
+            format!("{}{}", sign_in.password.expose(), code.expose())
+        } else {
+            format!("SCRV1:{}:{}", encode(&sign_in.password), encode(&code))
+        };
         Ok(Some(SignIn {
             username: sign_in.username,
             password: Secret::new(password),
