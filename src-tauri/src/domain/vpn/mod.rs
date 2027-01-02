@@ -105,6 +105,10 @@ pub struct VpnInput {
     pub gateway: String,
     pub port: u16,
     pub auth: VpnAuth,
+    /// The gateway wants the code right behind the password instead of asking for it. Only for
+    /// FortiGate: OpenVPN's file or the lack of a question there says so.
+    #[serde(default)]
+    pub joins_code: bool,
     pub username: Option<String>,
     pub starts_with_app: bool,
     /// Only for IPsec.
@@ -201,6 +205,7 @@ impl VpnInput {
             None | Some("") => None,
             Some(name) => Some(required_text("User name", name, 256)?),
         };
+        self.joins_code &= !self.kind.has_profile() && self.auth == VpnAuth::Code;
         if self.kind != VpnKind::FortiIpsec {
             self.ike = None;
         } else {
@@ -235,7 +240,7 @@ impl VpnInput {
                 vpn.kind,
                 vpn.gateway.clone(),
                 vpn.port,
-                vpn.auth,
+                (vpn.auth, vpn.joins_code),
                 vpn.username.clone(),
                 vpn.ike.clone(),
             )
@@ -596,6 +601,7 @@ mod tests {
             port: 443,
             auth,
             username: Some(" kimmy ".into()),
+            joins_code: false,
             starts_with_app: false,
             ike: None,
         }
@@ -633,6 +639,32 @@ mod tests {
             ("vpn.example.com", None)
         );
         assert!(vpn.ike.is_some());
+    }
+
+    #[test]
+    fn a_code_goes_behind_the_password_only_where_it_can() {
+        let joins = |kind, auth| {
+            let vpn = VpnInput {
+                joins_code: true,
+                ..forti(kind, auth)
+            };
+            vpn.validated(None).unwrap().0.joins_code
+        };
+        assert!(joins(VpnKind::FortiIpsec, VpnAuth::Code));
+        assert!(joins(VpnKind::FortiSsl, VpnAuth::Code));
+        assert!(!joins(VpnKind::FortiIpsec, VpnAuth::Password));
+        assert!(!joins(VpnKind::Openvpn, VpnAuth::Code));
+
+        // VPNs from before this setting.
+        let mut saved = serde_json::to_value(forti(VpnKind::FortiSsl, VpnAuth::Code)).unwrap();
+        saved.as_object_mut().unwrap().remove("joinsCode");
+        let old: VpnInput = serde_json::from_value(saved).unwrap();
+        assert!(!old.joins_code);
+        let new = VpnInput {
+            joins_code: true,
+            ..old.clone()
+        };
+        assert!(!new.connects_like(&old));
     }
 
     #[test]

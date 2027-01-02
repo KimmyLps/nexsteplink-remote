@@ -13,7 +13,7 @@ use crate::{
 use async_trait::async_trait;
 use serde::Serialize;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     path::Path,
     sync::{
         Arc, Mutex,
@@ -29,6 +29,8 @@ use tokio_util::sync::CancellationToken;
 use ts_rs::TS;
 use zeroize::Zeroizing;
 
+/// Lines kept about one attempt.
+const MAX_NOTES: usize = 200;
 const RETRY_SECONDS: [u64; 5] = [1, 2, 5, 10, 30];
 /// How long new work waits for a VPN that has dropped.
 const RETURN_TIME: Duration = Duration::from_secs(30);
@@ -90,6 +92,19 @@ struct Active {
     starts_over: AtomicBool,
     wants_other: AtomicBool,
     page: Mutex<Option<String>>,
+    /// What happened and after how many milliseconds, for when it goes wrong.
+    notes: Mutex<VecDeque<(u128, String)>>,
+    began: Instant,
+}
+
+impl Active {
+    fn note(&self, line: String) {
+        let mut notes = lock(&self.notes);
+        if notes.len() == MAX_NOTES {
+            notes.pop_front();
+        }
+        notes.push_back((self.began.elapsed().as_millis(), line));
+    }
 }
 
 pub struct VpnService {
@@ -109,6 +124,26 @@ pub struct VpnService {
     picked: Mutex<Option<Secret>>,
     /// Can be brought back until the next one, or until the app closes.
     deleted: Mutex<Option<Vpn>>,
+}
+
+/// The settings that decide how it connects, and nothing that says where or as whom.
+fn describe(vpn: &VpnInput) -> String {
+    let mut line = format!(
+        "Nex Remote {}: {:?}, port {}, sign-in {:?}, joined {}",
+        env!("CARGO_PKG_VERSION"),
+        vpn.kind,
+        vpn.port,
+        vpn.auth,
+        vpn.joins_code
+    );
+    if let Some(ike) = &vpn.ike {
+        let has_id = ike.peer_id.is_some();
+        line += &format!(
+            ", IKE {:?}, {:?}, {:?}, DH {:?}, local ID {has_id}",
+            ike.version, ike.mode, ike.proof, ike.group
+        );
+    }
+    line
 }
 
 fn gone(id: VpnId) -> AppError {
@@ -571,6 +606,8 @@ impl VpnService {
                 starts_over: AtomicBool::new(false),
                 wants_other: AtomicBool::new(false),
                 page: Mutex::default(),
+                notes: Mutex::default(),
+                began: Instant::now(),
             });
             all.insert(id, active.clone());
             lock(&self.stopped).remove(&id);
@@ -669,8 +706,19 @@ impl VpnService {
         let vpn = self.repository.find(active.id).await?;
         let vpn = vpn.ok_or_else(|| gone(active.id))?;
         let key = self.credentials.read(vpn.key_ref.as_deref()).await?;
+        active.note(describe(&vpn.content));
         let request = VpnRequest { vpn, key };
-        let link = self.connector.connect(request, observer).await?;
+        let connected = self.connector.connect(request, observer).await;
+        if let Err(error) = &connected {
+            // Other messages can hold what the gateway says about the user.
+            let why = (error.code == ErrorCode::VpnFailed).then_some(error.message.as_str());
+            active.note(format!(
+                "ended: {:?} {}",
+                error.code,
+                why.unwrap_or_default()
+            ));
+        }
+        let link = connected?;
         // It works already, so a problem with keeping things must not end it.
         if let Err(error) = self.remember(active, &link.summary()).await {
             tracing::warn!(code = ?error.code, "what a VPN needs next time was not saved");
@@ -746,6 +794,17 @@ impl VpnService {
     }
 
     /* Questions */
+
+    /// How the last attempt went, to copy for someone who can help. It holds no secrets, names or
+    /// addresses.
+    pub fn notes(&self, id: VpnId) -> Vec<String> {
+        let Some(active) = lock(&self.active).get(&id).cloned() else {
+            return Vec::new();
+        };
+        let notes = lock(&active.notes);
+        let line = |(at, line): &(u128, String)| format!("{:>7.1}s {line}", *at as f64 / 1000.0);
+        notes.iter().map(line).collect()
+    }
 
     pub fn answer(&self, id: VpnId, answer: VpnAnswer) -> AppResult<()> {
         let late = || {
@@ -866,6 +925,10 @@ impl Observer {
             .change(&self.active, VpnState::Asking { step, question }, None);
         let answered = tokio::time::timeout(self.service.prompt_timeout, answer).await;
         *lock(&self.active.answer) = None;
+        self.active.note(match &answered {
+            Ok(Ok(_)) => "the user answered".into(),
+            _ => "the user didn't answer".into(),
+        });
         self.service
             .change(&self.active, VpnState::Starting { step }, None);
         match answered {
@@ -879,10 +942,15 @@ impl Observer {
 impl VpnObserver for Observer {
     fn step(&self, step: VpnStep) {
         *lock(&self.step) = step;
+        self.active.note(format!("step: {step:?}"));
         if !self.is_again {
             self.service
                 .change(&self.active, VpnState::Starting { step }, None);
         }
+    }
+
+    fn note(&self, line: String) {
+        self.active.note(line);
     }
 
     async fn certificate(&self, certificate: UnknownCertificate) -> AppResult<CertificateTrust> {

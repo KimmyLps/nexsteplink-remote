@@ -10,8 +10,11 @@ mod stack;
 mod wireguard;
 
 use crate::{
-    application::ports::{TunnelStream, VpnConnector, VpnLink, VpnObserver, VpnRequest},
-    domain::vpn::{Net, VpnKind, VpnSummary, is_for_one},
+    application::ports::{SignIn, TunnelStream, VpnConnector, VpnLink, VpnObserver, VpnRequest},
+    domain::{
+        secret::Secret,
+        vpn::{Net, VpnKind, VpnSummary, is_for_one},
+    },
     error::{AppError, AppResult, ErrorCode},
 };
 use async_trait::async_trait;
@@ -32,6 +35,22 @@ const QUEUE: usize = 256;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The password with the code right behind it, for gateways with one field for both. Both are asked
+/// for before the gateway hears anything, and every try takes a new code from the user.
+async fn joined(
+    observer: &dyn VpnObserver,
+    refused: bool,
+    prompt: Option<String>,
+) -> AppResult<SignIn> {
+    // Nothing says which of the two was wrong. Most often it is the code.
+    let sign_in = observer.sign_in(false).await?;
+    let code = observer.code(refused, prompt).await?;
+    Ok(SignIn {
+        username: sign_in.username,
+        password: Secret::new(format!("{}{}", sign_in.password.expose(), code.expose())),
+    })
 }
 
 /// One connection to a gateway, ready to move packets.
@@ -263,7 +282,7 @@ fn failed(why: &'static str) -> AppError {
     tracing::warn!(why, "VPN protocol failure");
     AppError::new(
         ErrorCode::VpnFailed,
-        "The VPN gateway answered in a way the app doesn't understand.",
+        format!("The VPN gateway answered in a way the app doesn't understand ({why})."),
     )
 }
 

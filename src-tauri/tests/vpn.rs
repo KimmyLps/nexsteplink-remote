@@ -44,6 +44,7 @@ fn ssl(name: &str, auth: VpnAuth) -> VpnInput {
         gateway: format!("{}.example.com", name.to_lowercase()),
         port: 443,
         auth,
+        joins_code: false,
         username: Some("kim".into()),
         starts_with_app: false,
         ike: None,
@@ -142,6 +143,14 @@ async fn it_asks_what_is_missing_and_remembers_what_it_may() {
     eventually("the password", || asks(state(&app, id), false)).await;
     vpns.answer(id, password("wrong", true)).unwrap();
     eventually("another try", || asks(state(&app, id), true)).await;
+    let notes = vpns.notes(id).join("\n");
+    assert!(
+        notes.contains("FortiSsl") && notes.contains("the user answered"),
+        "{notes}"
+    );
+    for secret in ["wrong", "kim", "example.com"] {
+        assert!(!notes.contains(secret), "{notes}");
+    }
     assert!(app.vault.secrets().is_empty(), "nothing wrong is kept");
     vpns.answer(id, password(PASSWORD, true)).unwrap();
     eventually("the code", || {

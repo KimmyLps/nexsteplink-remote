@@ -11,7 +11,7 @@ use super::{
     crypto::{Digest, random},
     failed,
     gateway::accept,
-    lock, look_up, no_answer, udp_socket,
+    joined, lock, look_up, no_answer, udp_socket,
 };
 use crate::{
     application::ports::{SignIn, VpnObserver},
@@ -164,15 +164,14 @@ impl Openvpn {
             return observer.sign_in(refused).await.map(Some);
         };
         let prompt = (!challenge.text.is_empty()).then(|| challenge.text.clone());
+        if challenge.joined {
+            return joined(observer, refused, prompt).await.map(Some);
+        }
         // Nothing says which of the two was wrong. Most often it is the code.
         let sign_in = observer.sign_in(false).await?;
         let code = observer.code(refused, prompt).await?;
         let encode = |secret: &Secret| STANDARD.encode(secret.expose());
-        let password = if challenge.joined {
-            format!("{}{}", sign_in.password.expose(), code.expose())
-        } else {
-            format!("SCRV1:{}:{}", encode(&sign_in.password), encode(&code))
-        };
+        let password = format!("SCRV1:{}:{}", encode(&sign_in.password), encode(&code));
         Ok(Some(SignIn {
             username: sign_in.username,
             password: Secret::new(password),

@@ -66,6 +66,12 @@ pub fn vpn_answer(core: Core<'_>, id: VpnId, answer: VpnAnswer) -> AppResult<()>
     core.vpns.answer(id, answer)
 }
 
+/// How the last attempt went, without secrets.
+#[tauri::command]
+pub fn vpn_notes(core: Core<'_>, id: VpnId) -> Vec<String> {
+    core.vpns.notes(id)
+}
+
 #[tauri::command]
 pub fn vpn_statuses(core: Core<'_>) -> Vec<VpnStatus> {
     core.vpns.statuses()

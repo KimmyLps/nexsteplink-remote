@@ -32,6 +32,7 @@ fn content(name: &str) -> VpnInput {
         port: 443,
         auth: VpnAuth::Password,
         username: Some("kim".into()),
+        joins_code: false,
         starts_with_app: false,
         ike: None,
     }

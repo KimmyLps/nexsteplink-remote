@@ -45,6 +45,9 @@ pub struct SignIn {
 #[async_trait]
 pub trait VpnObserver: Send + Sync {
     fn step(&self, step: VpnStep);
+    /// Something for whoever looks into an attempt that failed. Never a secret, a name or an
+    /// address, as people send these lines to others.
+    fn note(&self, _line: String) {}
     /// Returns once the user accepts it. Nothing secret is sent before that.
     async fn certificate(&self, certificate: UnknownCertificate) -> AppResult<CertificateTrust>;
     /// The saved password, or what the user types. `refused` after the gateway turned the last

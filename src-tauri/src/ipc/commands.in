@@ -98,6 +98,7 @@
     "vpn_start",
     "vpn_stop",
     "vpn_answer",
+    "vpn_notes",
     "vpn_statuses",
     "destination_list",
     "destination_statuses",

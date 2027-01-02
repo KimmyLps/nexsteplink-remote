@@ -273,6 +273,7 @@ export const ipc = {
   /** Returns at once. Events say how it goes. */
   startVpn: (id: string) => invoke<void>("vpn_start", { id }),
   stopVpn: (id: string) => invoke<void>("vpn_stop", { id }),
+  vpnNotes: (id: string) => invoke<string[]>("vpn_notes", { id }),
   answerVpn: (id: string, answer: VpnAnswer) => invoke<void>("vpn_answer", { id, answer }),
   vpnStatuses: () => invoke<VpnStatus[]>("vpn_statuses"),
 

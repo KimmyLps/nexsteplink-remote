@@ -12,10 +12,10 @@ mod wire;
 use super::{
     Carrier, Dialer, Line, QUEUE, Settings, Wires, failed,
     gateway::{Gateway, accept},
-    lock, look_up, no_answer,
+    joined, lock, look_up, no_answer,
 };
 use crate::{
-    application::ports::{VpnObserver, VpnRequest},
+    application::ports::{SignIn, VpnObserver, VpnRequest},
     domain::{
         rancher::CertificateTrust,
         secret::Secret,
@@ -244,6 +244,7 @@ pub(super) struct Ipsec {
     port: u16,
     settings: IkeSettings,
     auth: VpnAuth,
+    joins_code: bool,
     key: Secret,
     trust: Mutex<Option<CertificateTrust>>,
     /// Where the organisation's own page begins.
@@ -268,17 +269,26 @@ impl Ipsec {
             }),
             settings: content.ike.clone().unwrap_or_default(),
             auth: content.auth,
+            joins_code: content.joins_code,
             trust: Mutex::new(request.vpn.trust.clone()),
             key: request.key.unwrap_or_else(|| Secret::new(String::new())),
             group: AtomicU16::new(0),
         })
     }
 
+    async fn sign_in(&self, observer: &dyn VpnObserver, refused: bool) -> AppResult<SignIn> {
+        if self.joins_code {
+            joined(observer, refused, None).await
+        } else {
+            observer.sign_in(refused).await
+        }
+    }
+
     async fn version_1(&self, to: SocketAddr, observer: &dyn VpnObserver) -> AppResult<Up> {
         let mut wrong = false;
         loop {
             // Asked first, as gateways don't wait long once they have been greeted.
-            let sign_in = observer.sign_in(wrong).await?;
+            let sign_in = self.sign_in(observer, wrong).await?;
             let known = match self.group.load(Ordering::Relaxed) {
                 0 => None,
                 group => Some(group),
@@ -297,12 +307,14 @@ impl Ipsec {
             };
             let last = groups.len() - 1;
             for (index, group) in groups.into_iter().enumerate() {
+                observer.note(format!("IKEv1 {:?} mode, DH {group}", self.settings.mode));
                 let mut udp = Udp::new(to).await?;
                 let asked = v1::Asked {
                     settings: &self.settings,
                     key: self.key.expose().as_bytes(),
                     sign_in: &sign_in,
                     group,
+                    takes_codes: self.auth == VpnAuth::Code && !self.joins_code,
                 };
                 match v1::connect(&mut udp, observer, &asked).await {
                     Ok(v1::Outcome::Connected(control, esp, given)) => {
@@ -338,7 +350,7 @@ impl Ipsec {
         loop {
             let sign_in = match &self.sso {
                 Some(gateway) => sso::sign_in(gateway, observer).await?,
-                None => observer.sign_in(wrong).await?,
+                None => self.sign_in(observer, wrong).await?,
             };
             let judge = Judge {
                 ipsec: self,
@@ -356,7 +368,7 @@ impl Ipsec {
                         .settings
                         .group
                         .unwrap_or(if known == 0 { 14 } else { known }),
-                    takes_codes: self.auth != VpnAuth::Password,
+                    takes_codes: self.auth != VpnAuth::Password && !self.joins_code,
                 };
                 match v2::connect(&mut udp, observer, &asked, &judge).await {
                     Ok(v2::Outcome::Connected {

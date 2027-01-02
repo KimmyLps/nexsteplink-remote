@@ -1,13 +1,16 @@
 // Turning a VPN on, step by step: the same in a pane that waits for it and in a dialog.
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { AppError } from "../ipc/bindings/AppError";
+import type { IkeSettings } from "../ipc/bindings/IkeSettings";
 import type { VpnQuestion } from "../ipc/bindings/VpnQuestion";
 import type { VpnView } from "../ipc/bindings/VpnView";
+import { ipc } from "../ipc/client";
 import { formatDate } from "../lib/format";
 import { VPN_KINDS, VPN_STEPS } from "../lib/vpns";
 import { waitingFor } from "../state/destinations";
-import { errorText } from "../state/errors";
-import { get, set, tr, useStore, useText } from "../state/store";
+import { attempt, errorText } from "../state/errors";
+import { get, say, set, tr, useStore, useText } from "../state/store";
 import { answerVpn, startVpn, stopVpn, vpnOf } from "../state/vpns";
 import { closeOverlays, Modal } from "./parts";
 
@@ -53,7 +56,18 @@ function failTitle({ code }: AppError, name: string): string {
   }
 }
 
-function failAdvice(error: AppError, { kind, port, gateway }: VpnView): string {
+/** A gateway that isn't set up for what it is asked just stays silent. */
+function silentIpsec({ version, mode }: IkeSettings, port: number): string {
+  const used = version === "v2" ? "IKEv2" : `IKEv1 ${mode === "main" ? "Main" : "Aggressive"}`;
+  const other = version === "v2" ? "IKEv1" : "IKEv2";
+  const odd = port !== 500;
+  return tr(
+    `gateway มักเงียบเมื่อการตั้งค่าไม่ตรงกัน VPN นี้ตั้งเป็น ${used} พอร์ต ${port} เทียบกับ FortiClient หรือถามผู้ดูแลว่าต้องเป็น ${other} หรือเปลี่ยน mode ไหม${odd ? " พอร์ตของ IPsec ปกติคือ 500" : ""} ถ้าตรงแล้ว ตรวจอินเทอร์เน็ต และดูว่าเครือข่ายนี้ไม่ปิดกั้น UDP ${port}${odd ? "" : " กับ 4500"}`,
+    `A gateway often stays silent when the settings don’t match. This VPN uses ${used} on port ${port}. Compare with FortiClient or ask the admin whether it should be ${other} or another mode.${odd ? " IPsec normally uses port 500." : ""} If they match, check your internet connection and that this network doesn’t block UDP ${port}${odd ? "" : " and 4500"}.`,
+  );
+}
+
+function failAdvice(error: AppError, { kind, port, gateway, ike }: VpnView): string {
   switch (error.code) {
     case "VPN_UNREACHABLE":
       return kind === "wireguard"
@@ -61,7 +75,9 @@ function failAdvice(error: AppError, { kind, port, gateway }: VpnView): string {
             `WireGuard ไม่บอกสาเหตุเมื่อคีย์ไม่ถูกต้อง แค่ไม่ตอบกลับ ตรวจว่า UDP ${port} ไม่ถูกปิดกั้นในเครือข่ายนี้ และผู้ดูแลเพิ่มคีย์ของคุณแล้ว`,
             `WireGuard gives no reason for a wrong key. It just stays silent. Check that UDP ${port} is not blocked on this network and that the admin has added your key.`,
           )
-        : tr(
+        : ike
+          ? silentIpsec(ike, port)
+          : tr(
             `ตรวจอินเทอร์เน็ตของเครื่องนี้ และดูว่าพอร์ต ${port} ของ ${gateway} ถูกต้อง`,
             `Check this computer’s internet connection and that port ${port} on ${gateway} is right.`,
           );
@@ -157,10 +173,26 @@ export function VpnAsk({ vpnId, error, onCancel, onRetry, onEdit }: Props) {
             )}
             <button className="btn" onClick={onCancel}>{t("ปิด", "Close")}</button>
             <span className="mut mono" style={{ fontSize: 12 }}>{failure.code}</span>
+            {!isOff && <CopyNotes vpnId={vpn.id} />}
           </div>
         </div>
       )}
     </div>
+  );
+}
+
+/** What to send to someone who can help, as the gateway itself seldom says why. */
+function CopyNotes({ vpnId }: { vpnId: string }) {
+  const t = useText();
+  const copy = () =>
+    void attempt(async () => {
+      await writeText((await ipc.vpnNotes(vpnId)).join("\n"));
+      say(tr("คัดลอกบันทึกการต่อแล้ว ไม่มีรหัสผ่าน ชื่อผู้ใช้ หรือที่อยู่ gateway", "Copied the connection log. It has no passwords, user names or gateway address."));
+    });
+  return (
+    <button type="button" className="lnk" style={{ textDecoration: "underline" }} onClick={copy}>
+      {t("คัดลอกบันทึกการต่อ", "Copy the connection log")}
+    </button>
   );
 }
 
@@ -204,9 +236,9 @@ function Question({ vpn, question, onCancel }: { vpn: VpnView; question: VpnQues
                 "Its issuer is the one in the file, but nothing says that it belongs to the gateway, so another user of this VPN could pose as it. Compare the fingerprint with the admin first. Your password has not been sent.",
               )
             : t(
-              "ใบรับรองนี้ไม่ได้ออกโดยผู้ออกที่เครื่องคุณรู้จัก ซึ่งพบได้บ่อยกับ VPN ขององค์กร เทียบลายนิ้วมือกับผู้ดูแลก่อน ยังไม่มีการส่งรหัสผ่านออกไป",
-              "This certificate was not issued by anyone your computer knows, which is common for company VPNs. Compare the fingerprint with the admin first. Your password has not been sent.",
-            )}
+                "ใบรับรองนี้ไม่ได้ออกโดยผู้ออกที่เครื่องคุณรู้จัก ซึ่งพบได้บ่อยกับ VPN ขององค์กร เทียบลายนิ้วมือกับผู้ดูแลก่อน ยังไม่มีการส่งรหัสผ่านออกไป",
+                "This certificate was not issued by anyone your computer knows, which is common for company VPNs. Compare the fingerprint with the admin first. Your password has not been sent.",
+              )}
       </p>
       <div className="fp mono">
         <span className="mut">SHA256</span>
@@ -261,6 +293,12 @@ function PasswordForm({ vpn, question, cancel }: { vpn: VpnView; question: Extra
             "gateway ไม่รับชื่อผู้ใช้หรือรหัสผ่านนี้ ลองเกิน 2 ถึง 3 ครั้งบัญชีอาจถูกล็อก",
             "The gateway did not accept this user or password. Your account may lock after a few tries.",
           )}
+          {vpn.kind === "forti_ipsec" &&
+            t(
+              " ถ้า FortiClient เข้าได้ด้วยรหัสเดียวกัน ให้เทียบ Local ID และ DH group เพราะ gateway อาจพาไปผิดกลุ่ม",
+              " If FortiClient accepts the same password, compare the Local ID and DH group, as the gateway may have picked another group for you.",
+            )}{" "}
+          <CopyNotes vpnId={vpn.id} />
         </p>
       )}
       {vaultAvailable ? (
@@ -312,10 +350,22 @@ function CodeForm({ vpn, question, cancel }: { vpn: VpnView; question: Extract<V
       </label>
       {question.refused && (
         <p className="err" role="alert">
-          {t(
-            "รหัสนี้ไม่ถูกต้องหรือหมดเวลาแล้ว รอให้แอปแสดงรหัสชุดใหม่แล้วใส่อีกครั้ง",
-            "That code is wrong or has run out. Wait for the app to show a new one and try again.",
-          )}
+          {vpn.joinsCode
+            ? t(
+                "gateway ไม่รับรหัสผ่านหรือ OTP นี้ รอให้แอปแสดงรหัสชุดใหม่แล้วใส่อีกครั้ง ลองเกิน 2 ถึง 3 ครั้งบัญชีอาจถูกล็อก",
+                "The gateway did not accept the password or this code. Wait for the app to show a new one and try again. Your account may lock after a few tries.",
+              )
+            : t(
+                "รหัสนี้ไม่ถูกต้องหรือหมดเวลาแล้ว รอให้แอปแสดงรหัสชุดใหม่แล้วใส่อีกครั้ง",
+                "That code is wrong or has run out. Wait for the app to show a new one and try again.",
+              )}
+          {(vpn.kind === "forti_ipsec" || vpn.kind === "forti_ssl") &&
+            !vpn.joinsCode &&
+            t(
+              " ถ้าปกติคุณพิมพ์ OTP ต่อท้ายรหัสผ่าน ให้ยกเลิก แล้วเลือกแบบนั้นในหน้าแก้ไข VPN",
+              " If you usually type the code right behind your password, cancel and choose that on the VPN’s edit page.",
+            )}{" "}
+          <CopyNotes vpnId={vpn.id} />
         </p>
       )}
       <p className="mut">

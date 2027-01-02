@@ -132,6 +132,7 @@ pub fn handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'stat
         vpns::vpn_start,
         vpns::vpn_stop,
         vpns::vpn_answer,
+        vpns::vpn_notes,
         vpns::vpn_statuses,
         destinations::destination_list,
         destinations::destination_statuses,

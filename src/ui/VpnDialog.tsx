@@ -51,6 +51,7 @@ export function VpnDialog({ vpn, kindTo }: Props) {
     return String(own ?? "");
   });
   const [auth, setAuth] = useState<VpnAuth>(vpn && vpn.auth !== "key" ? vpn.auth : "password");
+  const [joinsCode, setJoinsCode] = useState(vpn?.joinsCode ?? false);
   const [username, setUsername] = useState(vpn?.username ?? "");
   const [ike, setIke] = useState<IkeSettings>(vpn?.ike ?? FRESH_IKE);
   const [ssoPort, setSsoPort] = useState(String(vpn?.ike?.ssoPort ?? ""));
@@ -141,6 +142,7 @@ export function VpnDialog({ vpn, kindTo }: Props) {
             port: isFile ? (usable?.port ?? vpn?.port ?? 1) : (parsePort(port) ?? USUAL_PORTS[kind]!),
             auth: isFile ? fileAuth : auth,
             username: isSso || !username.trim() ? null : username.trim(),
+            joinsCode,
             startsWithApp,
             ike: isSecure ? { ...ike, peerId: ike.peerId?.trim() || null, ssoPort: isSso ? parsePort(ssoPort) : null } : null,
           },
@@ -299,6 +301,14 @@ export function VpnDialog({ vpn, kindTo }: Props) {
                 />
               </label>
             </div>
+            {isSecure && port.trim() === "443" && (
+              <p className="y">
+                {t(
+                  "พอร์ต 443 มักเป็นของ SSL VPN หรือหน้าเว็บ ส่วน IPsec ใช้ 500 ถ้าผู้ดูแลไม่ได้บอกให้ใช้ 443 กับ IPsec ให้เว้นช่องพอร์ตว่างไว้",
+                  "Port 443 usually belongs to SSL VPN or a web page, and IPsec uses 500. Leave the port empty unless your admin said 443 is for IPsec.",
+                )}
+              </p>
+            )}
             {isSecure && (
               <IkeForm
                 ike={ike}
@@ -335,6 +345,25 @@ export function VpnDialog({ vpn, kindTo }: Props) {
                 {isSso && isSecure && t(" ใช้ IKEv2", " Uses IKEv2.")}
               </span>
             </Choice>
+            {auth === "code" && (
+              <Choice label={t("ใส่ OTP ใน FortiClient อย่างไร", "How you enter the code in FortiClient")}>
+                <Segments
+                  className="wrap"
+                  label={t("ใส่ OTP ใน FortiClient อย่างไร", "How you enter the code in FortiClient")}
+                  value={joinsCode ? "joined" : "apart"}
+                  options={[
+                    ["apart", t("มีช่องถามแยก", "It asks separately")],
+                    ["joined", t("พิมพ์ต่อท้ายรหัสผ่าน", "Right behind the password")],
+                  ]}
+                  onChange={(way) => change(() => setJoinsCode(way === "joined"))}
+                />
+                {joinsCode && (
+                  <span className="mut" style={{ fontWeight: 400 }}>
+                    {t("โปรแกรมจะถามแค่ OTP แล้วต่อท้ายรหัสผ่านให้เอง", "The app only asks for the code and puts it behind your password.")}
+                  </span>
+                )}
+              </Choice>
+            )}
             {isSso && isSecure && (
               <label className="fld" style={{ maxWidth: 300 }}>
                 <span>{t("พอร์ต SSO ของ gateway", "The gateway’s SSO port")}</span>
